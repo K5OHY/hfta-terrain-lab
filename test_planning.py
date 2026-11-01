@@ -5,10 +5,11 @@ from unittest.mock import patch
 import numpy as np
 from pydantic import ValidationError
 from fastapi import HTTPException
-import engine
 os.environ.setdefault("ENABLE_VERTICALS", "1")  # verticals are hidden in the app but still tested
-import server
-import terrain
+import engine  # noqa: E402
+import server  # noqa: E402
+import terrain  # noqa: E402
+from terrain_lab import model  # noqa: E402
 
 
 class PlanningChecks(unittest.TestCase):
@@ -71,7 +72,7 @@ class PlanningChecks(unittest.TestCase):
         g = np.full(360, -10.)
         g[11] = 8
         g[239] = 25
-        with patch.object(server, "_full", return_value=(g, g, dict(kind="horizontal", note="", used_ft=None))):
+        with patch.object(model, "_full", return_value=(g, g, dict(kind="horizontal", note="", used_ft=None))):
             r = server.analyze(self.flat_request())
         self.assertEqual(r["summary"]["peak"], [25.0, 60.0])
         self.assertTrue(r["summary"]["peak_estimate"])
@@ -80,7 +81,7 @@ class PlanningChecks(unittest.TestCase):
     def test_core_peak_is_not_flagged(self):
         g = np.full(360, -10.)
         g[11] = 8
-        with patch.object(server, "_full", return_value=(g, g, dict(kind="horizontal", note="", used_ft=None))):
+        with patch.object(model, "_full", return_value=(g, g, dict(kind="horizontal", note="", used_ft=None))):
             r = server.analyze(self.flat_request())
         self.assertEqual(r["summary"]["peak"], [8.0, 3.0])
         self.assertFalse(r["summary"]["peak_estimate"])
