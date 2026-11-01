@@ -339,6 +339,7 @@
    "max_error_m": 0.0,
    "rms_error_m": 0.0,
    "reduced": false,
+   "setback_m": 0.0,
    "horizon_source_deg": -0.14,
    "horizon_engine_deg": -0.14
   },

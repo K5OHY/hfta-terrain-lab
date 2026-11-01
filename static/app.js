@@ -544,7 +544,7 @@ function drawTerrain() {
   const rel = d.profile.h_m.map((h) => h * k - base);
   const tops = d.heights_ft.map((h) => toDisp(h));
   const top = Math.max(...tops);
-  const tx = -(R.move / FT_PER_M) / div;
+  const tx = 0;   // the returned profile already includes any setback, with the tower at 0
   const lo = Math.min(0, ...rel), hi = Math.max(top, ...rel), pad = (hi - lo) * 0.12 + 5;
   const range = [lo - pad * 0.6, hi + pad];
   // grey: the detailed profile; navy: the reduced profile the engine actually used

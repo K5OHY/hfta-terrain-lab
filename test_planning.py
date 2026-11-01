@@ -86,6 +86,41 @@ class PlanningChecks(unittest.TestCase):
         self.assertIn(3000.0, rd)                     # the slope break
         self.assertLess(st["max_error_m"], 0.5)
 
+    def test_setback_keeps_far_obstruction_and_shares_geometry(self):
+        """The audit's setback bug: a full 148-point profile plus a setback used to drop the last point."""
+        d = np.linspace(0, 4400, 148)
+        h = np.full(148, 100.0)
+        h[-1] = 400.0                                  # a distant obstruction in the very last sample
+        text = "meters\n" + "\n".join(f"{x:.3f} {y:.3f}" for x, y in zip(d, h))
+        move_ft = 100.0
+        captured = {}
+        real_core = engine._core
+
+        def recording(*args):
+            captured.setdefault("dist_ft", np.ctypeslib.as_array(args[0], shape=(151,)).copy())
+            captured.setdefault("hgt_ft", np.ctypeslib.as_array(args[1], shape=(151,)).copy())
+            return real_core()(*args)
+
+        model._full.cache_clear()
+        model._pattern.cache_clear()
+        with patch.object(engine, "_core", lambda: recording):
+            r = server.analyze(self.flat_request(profile_text=text, move_ft=move_ft))
+        sent = captured["dist_ft"][captured["dist_ft"] > 0]
+        self.assertAlmostEqual(sent.max(), 4400 * engine.FT_PER_M + move_ft, places=1)   # far end kept
+        # core arrays are 0:150 with the profile from index 1, so the last point is at len(sent) + 1
+        self.assertAlmostEqual(captured["hgt_ft"][len(sent) + 1], 400 * engine.FT_PER_M, places=1)
+        self.assertLessEqual(len(sent) + 1, 148)       # tower point + profile within the budget
+        # the returned profile (used by the continuation, horizon readout and .PRO export) is the same geometry
+        self.assertEqual(len(r["profile"]["d_m"]), len(sent) + 1)
+        self.assertAlmostEqual(r["profile"]["d_m"][-1], 4400 + move_ft / engine.FT_PER_M, places=1)
+        self.assertEqual(r["profile"]["h_m"][-1], 400.0)
+        self.assertEqual(r["profile"]["d_m"][0], 0.0)
+        self.assertAlmostEqual(r["profile"]["d_m"][1], move_ft / engine.FT_PER_M, places=1)
+
+    def test_engine_refuses_oversized_profile(self):
+        with self.assertRaises(ValueError):
+            engine.pattern(np.arange(149) * 100.0, np.zeros(149), [35], [1], 14.2)
+
     def test_headerless_profile_keeps_first_row(self):
         d, _ = terrain.parse_pro("0 100\n30 101\n60 99")
         self.assertEqual(d[0], 0)

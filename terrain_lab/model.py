@@ -194,10 +194,20 @@ def get_profile(r: Request):
         raise TerrainUnavailable(f"Couldn't read terrain: {e}")
 
 
-def engine_profile(d_m, h_m, heights_ft, budget=None):
-    """The profile the core actually gets: the dense one reduced to its point budget."""
-    budget = engine.MAX_POINTS if budget is None else budget
-    return profiles.reduce_profile(d_m, h_m, budget, [z / FT_PER_M for z in heights_ft])
+def engine_profile(d_m, h_m, heights_ft, move_ft=0.0):
+    """(d, h, stats): the geometry every calculation uses.
+
+    The dense profile is reduced to the core's point budget, leaving room for
+    the setback point when the tower is moved back, then moved; so the core,
+    the high-angle continuation, the horizon readout and exports all see the
+    same profile, and the far end is never dropped.
+    """
+    move_m = max(0.0, move_ft) / FT_PER_M
+    budget = engine.MAX_POINTS - (1 if move_m > 0 else 0)
+    d, h, st = profiles.reduce_profile(d_m, h_m, budget, [z / FT_PER_M for z in heights_ft])
+    d, h = _moved(d, h, move_m)
+    st["setback_m"] = round(move_m, 2)
+    return d, h, st
 
 
 def analyze(r: Request):
@@ -212,12 +222,14 @@ def analyze(r: Request):
         raise InputError(str(e))
 
     d_src, h_src = np.asarray(d_m, dtype=float), np.asarray(h_m, dtype=float)
-    d_m, h_m, red = engine_profile(d_src, h_src, heights)
+    d_m, h_m, red = engine_profile(d_src, h_src, heights, r.move_ft)
+    d_src, h_src = _moved(d_src, h_src, red["setback_m"])   # same tower position as the engine's profile
     top_m = max(max(heights), 1) / FT_PER_M
     red["horizon_source_deg"] = round(profiles.horizon_deg(d_src, h_src, top_m), 2)
     red["horizon_engine_deg"] = round(profiles.horizon_deg(d_m, h_m, top_m), 2)
+    # the setback is already in the geometry, so the core and continuation get move 0
     gain, flat, info = _full(tuple(d_m), tuple(h_m), tuple(heights), tuple(phases), freq, r.ant,
-                             soil, r.diffraction, r.move_ft)
+                             soil, r.diffraction, 0.0)
     angles = ANGLES
     if info["kind"] == "vertical":
         heights = [info["used_ft"]]
@@ -293,9 +305,9 @@ def sweep(r: Request, step: int = 10):
     terrain.prefetch_area(r.lat, r.lon, r.dist_km * 1000)
     for b in brs:
         d_m, h_m, _ = _profile(round(r.lat, 5), round(r.lon, 5), float(b), round(r.dist_km, 1) * 1000)
-        d_m, h_m, _ = engine_profile(d_m, h_m, heights)
+        d_m, h_m, _ = engine_profile(d_m, h_m, heights, r.move_ft)
         g, f, _ = _full(tuple(d_m), tuple(h_m), tuple(heights), tuple(phases), BANDS[r.band], r.ant,
-                        soil_name(r), r.diffraction, r.move_ft)
+                        soil_name(r), r.diffraction, 0.0)
         rows.append(_r(g - f, 1))
     return {"bearings": brs, "angles": _r(ANGLES), "delta": rows}
 

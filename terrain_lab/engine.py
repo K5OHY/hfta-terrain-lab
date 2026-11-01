@@ -88,9 +88,14 @@ def pattern(dist_ft, height_ft, ant_heights_ft, ant_phases, freq_mhz,
         dist = np.concatenate([[0.0], dist + move_back_ft])
         hgt = np.concatenate([[hgt[0]], hgt])
 
+    if len(dist) > MAX_POINTS:
+        # Never truncate silently: the far end (often the obstruction that matters) would vanish.
+        raise ValueError(f"The core takes at most {MAX_POINTS} profile points; got {len(dist)}"
+                         + (" after the tower setback point" if move_back_ft > 0 else "")
+                         + ". Reduce the profile first (terrain_lab.profiles.reduce_profile).")
     dg0 = np.zeros(151, dtype=np.float32)
     hg0 = np.zeros(151, dtype=np.float32)
-    n = min(len(dist), MAX_POINTS)
+    n = len(dist)
     dg0[1:n + 1] = dist[:n]
     hg0[1:n + 1] = hgt[:n]
 
