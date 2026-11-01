@@ -23,7 +23,7 @@ const S = {
   src: "map", lat: 41.43889, lon: -73.40383, brg: 45, ant: "3el", band: "20m",
   n: 1, hs: [70],                     // antenna heights in feet, bottom to top
   soil: "average", dist: 4.4, low: [1, 10], high: [10, 25], custom: "", move: 0, diff: true,
-  units: "ft", view: "polar", profile_text: null, profile_name: null,
+  units: "ft", view: "polar", profile_text: null, profile_name: null, mhz: null,   // mhz: exact frequency, null = band preset
 };
 let last = null;          // last /api/analyze result, with .req = the settings it was computed for
 let pins = [];
@@ -67,6 +67,7 @@ function readHash() {
     if (w.length === 2 && w.every(Number.isFinite) && w[0] >= 0.25 && w[1] <= 90 && w[0] < w[1]) S[k] = w;
   }
   if (p.get("u") === "m") S.units = "m";
+  if (num("mhz") !== null) S.mhz = num("mhz");
   if (p.get("view") === "rect") S.view = "rect";
 }
 function writeHash(state = S) {
@@ -82,6 +83,7 @@ function writeHash(state = S) {
   if (S.low.join() !== "1,10") p.set("low", S.low.join(","));
   if (S.high.join() !== "10,25") p.set("high", S.high.join(","));
   if (S.units === "m") p.set("u", "m");
+  if (S.mhz) p.set("mhz", S.mhz);
   if (S.view === "rect") p.set("view", "rect");
   history.replaceState(null, "", "#" + p.toString());
 }
@@ -104,14 +106,14 @@ function snapshot() {
   return {
     src: S.src, lat: S.lat, lon: S.lon, brg: S.brg, ant: S.ant, band: S.band, n: S.n, hs: S.hs.slice(),
     soil: S.soil, dist: S.dist, low: S.low.slice(), high: S.high.slice(), custom: S.custom, move: S.move,
-    diff: S.diff, profile_text: S.profile_text, profile_name: S.profile_name, units: S.units,
+    diff: S.diff, profile_text: S.profile_text, profile_name: S.profile_name, units: S.units, mhz: S.mhz,
   };
 }
 
 function payload(R) {
   const body = {
     brg: R.brg, ant: R.ant, band: R.band, h_ft: isVert(R.ant) ? R.hs[0] : Math.max(...R.hs), n: isVert(R.ant) ? 1 : R.n,
-    soil: R.soil, dist_km: R.dist, low: R.low, high: R.high, move_ft: R.move, diffraction: R.diff,
+    soil: R.soil, dist_km: R.dist, low: R.low, high: R.high, move_ft: R.move, diffraction: R.diff, mhz: R.mhz || null,
   };
   if (isVert(R.ant)) {
     /* one vertical: no stack or custom heights */
@@ -321,7 +323,7 @@ function stackNote() {
   const note = document.createElement("p");
   note.className = "hint";
   const hs = [...S.hs].sort((a, b) => a - b);
-  const lamFt = 983.57 / BAND_MHZ[S.band];
+  const lamFt = 983.57 / effMhz();
   if (S.ant === "v_qw") note.textContent = "Ground-mounted with radials, so there's no height to set.";
   else if (S.ant === "v_hw") note.textContent = "Height of the feedpoint, at the center of the dipole.";
   else if (isVert(S.ant)) note.textContent = "Height of the base (feedpoint) above the ground.";
@@ -771,7 +773,20 @@ async function init() {
   bindLayer("terrain-layer", (x) => terrainCursor(x));
   bindLayer("sweep-layer", (x, y) => sweepRead(x, y), (x, y) => { const p = sweepRead(x, y); if (p) setHeading(p.b); });
   $("pattern-chart").on?.("plotly_afterplot", drawCursor);
-  segment("band", S.band, (v) => { S.band = v; stackNote(); schedule(); });
+  segment("band", S.band, (v) => { S.band = v; S.mhz = null; mhzBox(); stackNote(); schedule(); });
+  mhzBox();
+  $("mhz").addEventListener("change", (e) => {
+    const raw = e.target.value.trim(), bi = options.band_info[S.band];
+    if (!raw) { S.mhz = null; mhzBox(); schedule(); return; }
+    const v = Number(raw);
+    if (!Number.isFinite(v) || v < bi.min_mhz || v > bi.max_mhz) {
+      $("mhz-hint").textContent = `${S.band.toUpperCase()} runs ${bi.min_mhz}–${bi.max_mhz} MHz. Pick another band for ${raw} MHz.`;
+      $("mhz-hint").classList.add("bad");
+      return;
+    }
+    S.mhz = v === bi.preset_mhz ? null : v;
+    mhzBox(); stackNote(); schedule();
+  });
   segment("stack", S.n, (v) => setStack(+v));
   segment("units", S.units, setUnits);
   segment("view", S.view, (v) => { S.view = v; writeHash(); if (last) drawPattern(); });
@@ -878,6 +893,21 @@ async function init() {
 }
 
 function inspectAngle() { drawCursor(); }
+
+// exact frequency: empty box = the band's preset; anything else must sit inside the band
+function effMhz() {
+  return S.mhz || (options && options.band_info ? options.band_info[S.band].preset_mhz : BAND_MHZ[S.band]);
+}
+function mhzBox() {
+  if (!options || !options.band_info) return;
+  const bi = options.band_info[S.band];
+  $("mhz").min = bi.min_mhz; $("mhz").max = bi.max_mhz;
+  $("mhz").placeholder = String(bi.preset_mhz);
+  $("mhz").value = S.mhz ? S.mhz : "";
+  $("mhz-hint").classList.remove("bad");
+  $("mhz-hint").textContent = S.mhz ? `Calculating at ${S.mhz} MHz.` :
+    `Using ${bi.preset_mhz} MHz for ${S.band.toUpperCase()}; type an exact frequency (${bi.min_mhz}–${bi.max_mhz}) to change it.`;
+}
 
 // ------------------------------------------------------------------ chart cursors
 // A transparent layer sits over each chart and takes the mouse/touch, so Plotly

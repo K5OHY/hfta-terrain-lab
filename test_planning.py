@@ -188,6 +188,21 @@ class PlanningChecks(unittest.TestCase):
         self.assertEqual(m["high"]["method"], "OpenHFTA")
         self.assertIn("no arrival-angle", m["definitions"]["weighting"])
 
+    def test_exact_frequency(self):
+        preset = server.analyze(self.flat_request())
+        exact = server.analyze(self.flat_request(mhz=14.074))
+        self.assertEqual(preset["freq"], 14.2)
+        self.assertEqual(exact["freq"], 14.074)
+        self.assertNotEqual(preset["gain"], exact["gain"])           # the calculation really used it
+        with self.assertRaises(model.InputError):
+            model.analyze(model.Request.from_dict(self.flat_request(mhz=7.1).model_dump()))   # 7.1 is not in 20m
+        with self.assertRaises(HTTPException):
+            server.analyze(self.flat_request(band="40m", mhz=7.35))  # just past the 40m edge
+        with self.assertRaises(ValidationError):
+            server.Settings(mhz=50.0)                                 # outside the app's 1.8-30 MHz range
+        bi = server.model.options()["band_info"]["17m"]
+        self.assertEqual((bi["min_mhz"], bi["max_mhz"], bi["preset_mhz"]), (18.068, 18.168, 18.1))
+
 
     def test_high_angle_model_matches_flat_two_ray(self):
         import highangle, rays

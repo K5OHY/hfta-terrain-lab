@@ -31,6 +31,11 @@ ENABLE_VERTICALS = os.environ.get("ENABLE_VERTICALS", "0") == "1"
 if ENABLE_VERTICALS:
     for _k, (_label, _len, _mode) in vertical.VERTICALS.items():
         ANTENNAS[_k] = (_label, None)
+# Amateur band edges (MHz, widest common allocation) for checking an exact frequency.
+BAND_EDGES = {"160m": (1.8, 2.0), "80m": (3.5, 4.0), "60m": (5.25, 5.45), "40m": (7.0, 7.3),
+              "30m": (10.1, 10.15), "20m": (14.0, 14.35), "17m": (18.068, 18.168), "15m": (21.0, 21.45),
+              "12m": (24.89, 24.99), "10m": (28.0, 29.7)}
+MHZ_RANGE = (1.8, 30.0)  # the range this app accepts; OpenHFTA's documented scope is about 3-30 MHz
 SOILS = {k.lower().replace(", ", "-").replace(" ", "-"): k for k in engine.SOIL_TYPES}
 SELECTED_ANGLES = [1, 2, 3, 5, 7, 10, 15, 20, 25, 30, 35, 45, 60, 90]
 ANGLES = highangle.FULL  # 0.25-90° in 0.25° steps
@@ -69,6 +74,7 @@ class Request:
     move_ft: float = 0.0
     diffraction: bool = True
     profile_text: str | None = None  # a .PRO profile instead of a location
+    mhz: float | None = None         # exact frequency; None = the band preset
 
     @classmethod
     def from_dict(cls, d):
@@ -95,6 +101,8 @@ class Request:
         for lo, hi in (self.low, self.high):
             if not 0.25 <= lo < hi <= 90:
                 raise InputError("Angle windows must increase from 0.25° to 90°.")
+        if self.mhz is not None and not (finite(self.mhz) and MHZ_RANGE[0] <= self.mhz <= MHZ_RANGE[1]):
+            raise InputError("Frequency must be 1.8 to 30 MHz.")
         if self.profile_text is not None and len(self.profile_text) > 1_000_000:
             raise InputError("The profile is too long.")
         return self
@@ -182,6 +190,18 @@ def antenna_setup(r: Request):
     return heights, phases
 
 
+def frequency(r: Request):
+    """The frequency to calculate at: the exact MHz if given (checked against the band's edges), else the preset."""
+    if r.band not in BANDS:
+        raise InputError(f"Unknown band {r.band}")
+    if r.mhz is None:
+        return BANDS[r.band]
+    lo, hi = BAND_EDGES[r.band]
+    if not (isinstance(r.mhz, (int, float)) and math.isfinite(r.mhz)) or not lo <= r.mhz <= hi:
+        raise InputError(f"{r.mhz} MHz is outside the {r.band} band ({lo:g}–{hi:g} MHz).")
+    return round(float(r.mhz), 4)
+
+
 def soil_name(r: Request):
     if r.soil not in SOILS:
         raise InputError("Choose a listed ground type.")
@@ -224,7 +244,7 @@ def engine_profile(d_m, h_m, heights_ft, move_ft=0.0):
 
 def analyze(r: Request):
     heights, phases = antenna_setup(r)
-    freq = BANDS[r.band]
+    freq = frequency(r)
     soil = soil_name(r)
     try:
         d_m, h_m, source, prov = get_profile(r)
@@ -357,7 +377,7 @@ def sweep(r: Request, step: int = 10, should_stop=None):
         d_m, h_m, src, _ = _profile(round(r.lat, 5), round(r.lon, 5), float(b), round(r.dist_km, 1) * 1000)
         sources.add(src)
         d_m, h_m, _ = engine_profile(d_m, h_m, heights, r.move_ft)
-        g, f, _ = _full(tuple(d_m), tuple(h_m), tuple(heights), tuple(phases), BANDS[r.band], r.ant,
+        g, f, _ = _full(tuple(d_m), tuple(h_m), tuple(heights), tuple(phases), frequency(r), r.ant,
                         soil_name(r), r.diffraction, 0.0)
         rows.append(_r(g - f, 1))
     return {"bearings": brs, "angles": _r(ANGLES), "delta": rows, "sources": sorted(sources),
@@ -370,7 +390,9 @@ def options():
                           "height": (vertical.HEIGHT_LABEL[vertical.VERTICALS[k][2]]
                                      if k in vertical.VERTICALS else "Height")}
                          for k, v in ANTENNAS.items()],
-            "bands": list(BANDS), "soils": [{"id": k, "label": v} for k, v in SOILS.items()]}
+            "bands": list(BANDS), "soils": [{"id": k, "label": v} for k, v in SOILS.items()],
+            "band_info": {b: {"preset_mhz": BANDS[b], "min_mhz": BAND_EDGES[b][0], "max_mhz": BAND_EDGES[b][1]}
+                          for b in BANDS}}
 
 
 def find(q):

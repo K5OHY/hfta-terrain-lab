@@ -48,6 +48,7 @@ class Settings(BaseModel):
     move_ft: float = Field(0, ge=0, le=5000)
     diffraction: bool = True
     profile_text: str | None = Field(None, max_length=1000000)
+    mhz: float | None = Field(None, ge=1.8, le=30)   # exact frequency; checked against the band's edges
 
     @model_validator(mode="after")
     def valid_windows(self):
