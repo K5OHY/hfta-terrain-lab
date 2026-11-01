@@ -5,14 +5,16 @@ import math
 import numpy as np
 
 
-def lobes(gain, angles, within_db=10.0, min_prominence_db=3.0):
-    """Peaks within `within_db` of the strongest, low angle to high.
+def lobes(gain, angles, within_db=10.0, min_prominence_db=3.0, ref_max=None):
+    """Peaks within `within_db` of the strongest (or of `ref_max`), low angle to high.
 
-    Ripples smaller than `min_prominence_db` are ignored.
+    Ripples smaller than `min_prominence_db` are ignored. Pass ref_max (e.g. the
+    OpenHFTA-range maximum) so an estimate elsewhere can't decide which lobes are kept.
     Returns a list of (gain_dbi, angle_deg).
     """
     g = np.asarray(gain, dtype=float)
     n = len(g)
+    top = float(g.max()) if ref_max is None else float(ref_max)
     peaks = [i for i in range(n)
              if (i == 0 or g[i] > g[i - 1]) and (i == n - 1 or g[i] >= g[i + 1])]
     out = []
@@ -25,7 +27,7 @@ def lobes(gain, angles, within_db=10.0, min_prominence_db=3.0):
         while right < n - 1 and g[right + 1] <= g[i]:
             right += 1
         base = max(g[left:i + 1].min(), g[i:right + 1].min())
-        if g[i] >= g.max() - within_db and (g[i] - base >= min_prominence_db or g[i] == g.max()):
+        if g[i] >= top - within_db and (g[i] - base >= min_prominence_db or g[i] >= top):
             out.append((float(g[i]), float(angles[i])))
     return out
 
@@ -68,17 +70,27 @@ def mean_delta(gain, flat, angles, lo, hi):
     return float(np.mean(np.asarray(gain)[m] - np.asarray(flat)[m]))
 
 
+def power_ratio_db(gain, flat, angles, lo, hi):
+    """Ratio of the average linear power gains over the window, in dB.
+
+    Unlike mean_delta (each angle's dB difference counted equally), deep nulls
+    count for little here, so the two can differ by several dB.
+    """
+    m = (angles >= lo) & (angles <= hi)
+    if not m.any():
+        return None
+    g = 10 ** (np.asarray(gain, dtype=float)[m] / 10)
+    f = 10 ** (np.asarray(flat, dtype=float)[m] / 10)
+    return float(10 * np.log10(g.mean() / f.mean()))
+
+
 def verdict(delta_low, lo, hi, heading_name):
+    """Tone and a sentence that says exactly which statistic it reports."""
     if delta_low is None:
         return "neutral", ""
+    stat = f"modeled mean dB difference over {lo:g}–{hi:g}° vs flat ground"
     if delta_low >= 1.0:
-        return "good", (f"Your terrain toward {heading_name} helps: about "
-                        f"{delta_low:+.1f} dB at low angles ({lo:g}–{hi:g}°) compared "
-                        f"with the same antenna over flat ground.")
+        return "good", f"Toward {heading_name} your terrain helps: {stat} {delta_low:+.1f} dB."
     if delta_low <= -1.0:
-        return "bad", (f"Your terrain toward {heading_name} hurts: about "
-                       f"{delta_low:+.1f} dB at low angles ({lo:g}–{hi:g}°) compared "
-                       f"with the same antenna over flat ground.")
-    return "neutral", (f"Toward {heading_name} your terrain makes little difference at "
-                       f"low angles ({delta_low:+.1f} dB over {lo:g}–{hi:g}°) compared "
-                       f"with flat ground.")
+        return "bad", f"Toward {heading_name} your terrain hurts: {stat} {delta_low:+.1f} dB."
+    return "neutral", f"Toward {heading_name} your terrain makes little difference: {stat} {delta_low:+.1f} dB."

@@ -1805,6 +1805,55 @@
    "peak_estimate": false,
    "flat_peak_estimate": false,
    "peak_scope": "OpenHFTA",
+   "core_peak": {
+    "dbi": 9.2,
+    "deg": 34.5,
+    "method": "OpenHFTA",
+    "at_edge": true
+   },
+   "full_peak": {
+    "dbi": 9.2,
+    "deg": 34.5,
+    "method": "OpenHFTA",
+    "at_edge": false
+   },
+   "core_flat_peak": {
+    "dbi": 7.7,
+    "deg": 28.5,
+    "method": "OpenHFTA",
+    "at_edge": false
+   },
+   "full_flat_peak": {
+    "dbi": 7.7,
+    "deg": 28.5,
+    "method": "OpenHFTA",
+    "at_edge": false
+   },
+   "metrics": {
+    "low": {
+     "range_deg": [
+      1.0,
+      10.0
+     ],
+     "mean_db_diff": -2.83,
+     "power_ratio_db": -0.21,
+     "method": "OpenHFTA"
+    },
+    "high": {
+     "range_deg": [
+      10.0,
+      25.0
+     ],
+     "mean_db_diff": -0.46,
+     "power_ratio_db": 0.2,
+     "method": "OpenHFTA"
+    },
+    "definitions": {
+     "mean_db_diff": "mean over the window of (terrain dB \u2212 flat dB), each 0.25\u00b0 step counted equally",
+     "power_ratio_db": "10\u00b7log10 of (average linear terrain gain \u00f7 average linear flat gain) over the window",
+     "weighting": "none: no arrival-angle (propagation) weighting is applied"
+    }
+   },
    "low_delta": -2.8,
    "high_delta": -0.5,
    "slope_deg": -0.55,
@@ -1812,28 +1861,32 @@
    "horizon_deg": 4.6,
    "verdict": {
     "tone": "bad",
-    "text": "Your terrain toward this profile hurts: about -2.8 dB at low angles (1\u201310\u00b0) compared with the same antenna over flat ground."
+    "text": "Toward this profile your terrain hurts: modeled mean dB difference over 1\u201310\u00b0 vs flat ground -2.8 dB."
    }
   },
   "lobes": {
    "terrain": [
     [
      5.821725368499756,
-     13.25
+     13.25,
+     "OpenHFTA"
     ],
     [
      9.052312850952148,
-     23.25
+     23.25,
+     "OpenHFTA"
     ],
     [
      9.213692665100098,
-     34.5
+     34.5,
+     "OpenHFTA"
     ]
    ],
    "flat": [
     [
      7.65086030960083,
-     28.5
+     28.5,
+     "OpenHFTA"
     ]
    ]
   },

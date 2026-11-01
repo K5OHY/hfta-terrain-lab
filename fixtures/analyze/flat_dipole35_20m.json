@@ -1805,6 +1805,55 @@
    "peak_estimate": false,
    "flat_peak_estimate": false,
    "peak_scope": "OpenHFTA",
+   "core_peak": {
+    "dbi": 7.7,
+    "deg": 28.5,
+    "method": "OpenHFTA",
+    "at_edge": false
+   },
+   "full_peak": {
+    "dbi": 7.7,
+    "deg": 28.5,
+    "method": "OpenHFTA",
+    "at_edge": false
+   },
+   "core_flat_peak": {
+    "dbi": 7.7,
+    "deg": 28.5,
+    "method": "OpenHFTA",
+    "at_edge": false
+   },
+   "full_flat_peak": {
+    "dbi": 7.7,
+    "deg": 28.5,
+    "method": "OpenHFTA",
+    "at_edge": false
+   },
+   "metrics": {
+    "low": {
+     "range_deg": [
+      1.0,
+      10.0
+     ],
+     "mean_db_diff": 0.0,
+     "power_ratio_db": 0.0,
+     "method": "OpenHFTA"
+    },
+    "high": {
+     "range_deg": [
+      10.0,
+      25.0
+     ],
+     "mean_db_diff": 0.0,
+     "power_ratio_db": 0.0,
+     "method": "OpenHFTA"
+    },
+    "definitions": {
+     "mean_db_diff": "mean over the window of (terrain dB \u2212 flat dB), each 0.25\u00b0 step counted equally",
+     "power_ratio_db": "10\u00b7log10 of (average linear terrain gain \u00f7 average linear flat gain) over the window",
+     "weighting": "none: no arrival-angle (propagation) weighting is applied"
+    }
+   },
    "low_delta": 0.0,
    "high_delta": 0.0,
    "slope_deg": -0.0,
@@ -1812,20 +1861,22 @@
    "horizon_deg": -0.1,
    "verdict": {
     "tone": "neutral",
-    "text": "Toward this profile your terrain makes little difference at low angles (+0.0 dB over 1\u201310\u00b0) compared with flat ground."
+    "text": "Toward this profile your terrain makes little difference: modeled mean dB difference over 1\u201310\u00b0 vs flat ground +0.0 dB."
    }
   },
   "lobes": {
    "terrain": [
     [
      7.65086030960083,
-     28.5
+     28.5,
+     "OpenHFTA"
     ]
    ],
    "flat": [
     [
      7.65086030960083,
-     28.5
+     28.5,
+     "OpenHFTA"
     ]
    ]
   },

@@ -1807,6 +1807,55 @@
    "peak_estimate": false,
    "flat_peak_estimate": false,
    "peak_scope": "OpenHFTA",
+   "core_peak": {
+    "dbi": 9.8,
+    "deg": 3.5,
+    "method": "OpenHFTA",
+    "at_edge": false
+   },
+   "full_peak": {
+    "dbi": 9.8,
+    "deg": 3.5,
+    "method": "OpenHFTA",
+    "at_edge": false
+   },
+   "core_flat_peak": {
+    "dbi": 7.6,
+    "deg": 30.25,
+    "method": "OpenHFTA",
+    "at_edge": false
+   },
+   "full_flat_peak": {
+    "dbi": 7.6,
+    "deg": 30.25,
+    "method": "OpenHFTA",
+    "at_edge": false
+   },
+   "metrics": {
+    "low": {
+     "range_deg": [
+      1.0,
+      10.0
+     ],
+     "mean_db_diff": 11.34,
+     "power_ratio_db": 9.59,
+     "method": "OpenHFTA"
+    },
+    "high": {
+     "range_deg": [
+      10.0,
+      25.0
+     ],
+     "mean_db_diff": 1.54,
+     "power_ratio_db": 1.34,
+     "method": "OpenHFTA"
+    },
+    "definitions": {
+     "mean_db_diff": "mean over the window of (terrain dB \u2212 flat dB), each 0.25\u00b0 step counted equally",
+     "power_ratio_db": "10\u00b7log10 of (average linear terrain gain \u00f7 average linear flat gain) over the window",
+     "weighting": "none: no arrival-angle (propagation) weighting is applied"
+    }
+   },
    "low_delta": 11.3,
    "high_delta": 1.5,
    "slope_deg": -4.17,
@@ -1814,24 +1863,27 @@
    "horizon_deg": -1.6,
    "verdict": {
     "tone": "good",
-    "text": "Your terrain toward NE helps: about +11.3 dB at low angles (1\u201310\u00b0) compared with the same antenna over flat ground."
+    "text": "Toward NE your terrain helps: modeled mean dB difference over 1\u201310\u00b0 vs flat ground +11.3 dB."
    }
   },
   "lobes": {
    "terrain": [
     [
      9.824044227600098,
-     3.5
+     3.5,
+     "OpenHFTA"
     ],
     [
      7.957638740539551,
-     12.25
+     12.25,
+     "OpenHFTA"
     ]
    ],
    "flat": [
     [
      7.581241130828857,
-     30.25
+     30.25,
+     "OpenHFTA"
     ]
    ]
   },

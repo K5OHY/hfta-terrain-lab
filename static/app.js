@@ -491,15 +491,29 @@ function render() {
     : "Generic horizontal model, independent of brand. Exact designs can differ.";
 
   const approx = (est) => (est ? "≈" : "");
-  $("s-peak").innerHTML = `${approx(s.peak_estimate)}${s.peak[0].toFixed(1)}<small>dBi</small>`;
-  $("s-peak-sub").textContent = `at ${fmtAng(s.peak[1], s.peak_at_edge)} · ` + (s.peak_estimate ? "above 35°, simpler model" : s.peak_scope);
+  // Two scopes, never merged: the OpenHFTA range (0.25–34.5°) and the full 0.25–90° range.
+  const peakText = (core, full, extra) => {
+    if (!core) return `at ${full.deg}° · experimental vertical model`;
+    let t = `at ${core.deg}°${core.at_edge ? " (top of the OpenHFTA range; it may rise above)" : ""} · OpenHFTA 0.25–34.5°${extra || ""}`;
+    if (full && full.deg !== core.deg)
+      t += `<br>Full 0.25–90°: ≈${full.dbi.toFixed(1)} dBi at ${full.deg}°${full.at_edge ? " (straight up)" : ""}, ` +
+        (full.method === "continuation" ? "simpler model above 35°" : full.method);
+    return t;
+  };
+  const headline = (core, full) => (core ? `${core.dbi.toFixed(1)}` : `≈${full.dbi.toFixed(1)}`) + "<small>dBi</small>";
+  $("s-peak").innerHTML = headline(s.core_peak, s.full_peak);
+  $("s-peak-sub").innerHTML = peakText(s.core_peak, s.full_peak);
   const low = s.low_delta;
   $("s-low").innerHTML = low === null ? "–" : `${sign(low)}<small>dB</small>`;
   $("s-low").className = "val" + (low >= 1 ? " good" : low <= -1 ? " bad" : "");
-  $("s-low-sub").textContent = `average over ${R.low[0]}–${R.low[1]}°` + (s.high_delta === null ? "" : `; ${sign(s.high_delta)} dB over ${R.high[0]}–${R.high[1]}°`);
-  $("s-flat").innerHTML = `${approx(s.flat_peak_estimate)}${s.flat_peak[0].toFixed(1)}<small>dBi</small>`;
-  $("s-flat-sub").textContent = `at ${fmtAng(s.flat_peak[1], s.flat_peak_at_edge)}` +
-    (s.flat_peak_estimate ? " · above 35°, simpler model" : ", same antenna and height");
+  const mL = s.metrics.low, mH = s.metrics.high;
+  const est = (m) => (m.method === "OpenHFTA" ? "" : " ≈");
+  $("s-low-sub").innerHTML = `mean dB difference over ${mL.range_deg[0]}–${mL.range_deg[1]}°${est(mL)} · ` +
+    `average-power ratio ${mL.power_ratio_db === null ? "–" : sign(mL.power_ratio_db) + " dB"}` +
+    (mH.mean_db_diff === null ? "" : `<br>${mH.range_deg[0]}–${mH.range_deg[1]}°: ${sign(mH.mean_db_diff)} dB mean, ` +
+      `${sign(mH.power_ratio_db)} dB power${est(mH)}`);
+  $("s-flat").innerHTML = headline(s.core_flat_peak, s.full_flat_peak);
+  $("s-flat-sub").innerHTML = peakText(s.core_flat_peak, s.full_flat_peak, ", same antenna and height");
   const slope = s.slope_deg, word = slope > 0.05 ? "Rises" : slope < -0.05 ? "Falls" : "Flat";
   $("s-ground").innerHTML = word === "Flat" ? "Flat" : `${word} ${Math.abs(slope).toFixed(1)}°`;
   $("s-ground-sub").textContent = `over the first ${fmtKm(s.slope_over_km)}` +
@@ -508,15 +522,15 @@ function render() {
   const v = $("verdict");
   const toward = R.src === "map" ? `toward ${compassName(R.brg)}` : "on this profile";
   const range = `low angles (${R.low[0]}–${R.low[1]}°)`;
-  if (low === null) { v.className = "verdict"; v.textContent = ""; }
-  else if (low >= 1) { v.className = "verdict good"; v.innerHTML = `Your terrain ${toward} <b>helps</b>: about <b>${sign(low)} dB</b> at ${range} compared with the same antenna over flat ground.`; }
-  else if (low <= -1) { v.className = "verdict bad"; v.innerHTML = `Your terrain ${toward} <b>hurts</b>: about <b>${sign(low)} dB</b> at ${range} compared with the same antenna over flat ground.`; }
-  else { v.className = "verdict"; v.innerHTML = `Your terrain ${toward} makes <b>little difference</b> at ${range}: ${sign(low)} dB compared with flat ground.`; }
+  const vt = s.verdict || {};
+  v.className = "verdict" + (vt.tone === "good" ? " good" : vt.tone === "bad" ? " bad" : "");
+  v.textContent = low === null ? "" : vt.text + (mL.power_ratio_db === null ? "" :
+    ` Average-power ratio over the same angles: ${sign(mL.power_ratio_db)} dB. Neither figure is weighted by arrival angle.`);
 
   drawPattern();
   drawTerrain();
 
-  const lobeList = (arr) => arr.map(([g, a]) => `<li><b>${g.toFixed(1)} dBi</b> at ${a}°${d.kind === "vertical" || a > 34.5 ? " <span class=estimate-mark title=Experimental>≈</span>" : ""}</li>`).join("");
+  const lobeList = (arr) => arr.map(([g, a, m]) => `<li><b>${g.toFixed(1)} dBi</b> at ${a}°${m && m !== "OpenHFTA" ? ` <span class=estimate-mark title="${m}">≈</span>` : ""}</li>`).join("");
   $("lobes-terrain").innerHTML = lobeList(d.lobes.terrain);
   $("lobes-flat").innerHTML = lobeList(d.lobes.flat);
   $("sel").querySelector("tbody").innerHTML = d.selected.map((r) =>
@@ -663,7 +677,9 @@ function renderPins() {
     const lowIdx = last.angles.map((a, j) => (a >= R.low[0] && a <= R.low[1] ? j : -1)).filter((j) => j >= 0);
     const delta = lowIdx.reduce((s, j) => s + p.gain[j] - last.gain[j], 0) / Math.max(lowIdx.length, 1);
     li.innerHTML = `<span class="pin-sw" style="border-color:${PIN_COLORS[i % PIN_COLORS.length]}"></span>
-      <span class="lbl">${escapeHtml(p.label)}: peak ${Math.max(...p.gain).toFixed(1)} dBi, <b>${sign(delta)} dB</b> vs. current at ${R.low[0]}–${R.low[1]}°</span>
+      <span class="lbl">${escapeHtml(p.label)}: ${p.core ? `peak ${p.core.dbi.toFixed(1)} dBi at ${p.core.deg}° (OpenHFTA range)` : `≈${p.full.dbi.toFixed(1)} dBi at ${p.full.deg}° (experimental)`}` +
+      `${p.core && p.full && p.full.deg !== p.core.deg ? `, full range ≈${p.full.dbi.toFixed(1)} at ${p.full.deg}°` : ""}; ` +
+      `<b>${sign(delta)} dB</b> mean dB difference vs. current over ${R.low[0]}–${R.low[1]}°</span>
       <button title="Remove" aria-label="Remove">✕</button>`;
     li.querySelector("button").onclick = () => { pins.splice(i, 1); drawPattern(); renderPins(); };
     $("pins").appendChild(li);
@@ -807,11 +823,20 @@ async function init() {
     const R = last.req;
     const hs = last.heights_ft.slice().sort((a, b) => a - b).map(fmtLen).join("/");
     const where = R.src === "map" ? `${R.brg}° ${compassName(R.brg)}` : R.profile_name;
-    pins.push({ label: `${last.label} ${hs} ${u()}, ${R.band.toUpperCase()}, ${where}`, gain: last.gain.slice(), req: structuredClone(R) });
+    pins.push({ label: `${last.label} ${hs} ${u()}, ${R.band.toUpperCase()}, ${where}`, gain: last.gain.slice(), req: structuredClone(R),
+      core: last.summary.core_peak, full: last.summary.full_peak });
     drawPattern(); renderPins();
   };
   $("sweep-go").onclick = runSweep;
-  $("dl-csv").onclick = () => last && download("pattern.csv",
+  const csvHead = () => {
+    const s = last.summary, pk = (p) => (p ? `${p.dbi} dBi at ${p.deg} deg (${p.method})` : "n/a");
+    const w = (m) => `${m.range_deg[0]}-${m.range_deg[1]} deg: mean dB difference ${m.mean_db_diff} dB, average-power ratio ${m.power_ratio_db} dB (${m.method})`;
+    return [`# HFTA Terrain Lab ${last.model_version || ""}`, `# core peak (OpenHFTA 0.25-34.5 deg): ${pk(s.core_peak)}`,
+      `# full-range peak (0.25-90 deg): ${pk(s.full_peak)}`, `# flat-ground core peak: ${pk(s.core_flat_peak)}`,
+      `# flat-ground full-range peak: ${pk(s.full_flat_peak)}`, `# low window ${w(s.metrics.low)}`, `# high window ${w(s.metrics.high)}`,
+      "# no arrival-angle weighting is applied", ""].join("\n");
+  };
+  $("dl-csv").onclick = () => last && download("pattern.csv", csvHead() +
     "elevation_deg,terrain_dbi,flat_dbi,method\n" + last.angles.map((a, i) => `${a},${last.gain[i]},${last.flat[i]},${last.kind === "vertical" || a >= last.model_from ? "experimental" : "OpenHFTA"}`).join("\n") + "\n", "text/csv");
   $("dl-pro").onclick = () => last && download(`profile_${last.req.src === "map" ? last.req.brg : "file"}.PRO`,
     "meters\n" + last.profile.d_m.map((d, i) => `${d.toFixed(1).padStart(12)} ${last.profile.h_m[i].toFixed(1).padStart(8)}`).join("\n") + "\n");

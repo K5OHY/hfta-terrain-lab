@@ -34,6 +34,7 @@ SOILS = {k.lower().replace(", ", "-").replace(" ", "-"): k for k in engine.SOIL_
 SELECTED_ANGLES = [1, 2, 3, 5, 7, 10, 15, 20, 25, 30, 35, 45, 60, 90]
 ANGLES = highangle.FULL  # 0.25-90° in 0.25° steps
 SLOPE_OVER_M = 1000.0    # "ground in front" is the average slope over the first km
+CORE_MAX_DEG = 34.5      # OpenHFTA output is used up to here; above it, the continuation
 DENSE_STEP_M = 30.0      # location profiles are sampled this densely, then reduced to the core's budget
 REDUCTION_WARN_M = 2.0   # warn when the reduced profile misses the dense one by more than this
 
@@ -236,6 +237,8 @@ def analyze(r: Request):
 
     d_low = analysis.mean_delta(gain, flat, angles, *r.low)
     d_high = analysis.mean_delta(gain, flat, angles, *r.high)
+    p_low = analysis.power_ratio_db(gain, flat, angles, *r.low)
+    p_high = analysis.power_ratio_db(gain, flat, angles, *r.high)
     heading = f"{places.compass_name(r.brg)}"
     tone, text = analysis.verdict(d_low, *r.low, heading if not r.profile_text else "this profile")
     idx = [int(np.argmin(abs(angles - a))) for a in SELECTED_ANGLES]
@@ -243,6 +246,27 @@ def analyze(r: Request):
     # the simpler continuation model and is flagged as an estimate.
     pk, fpk = int(np.argmax(gain)), int(np.argmax(flat))
     horiz = info["kind"] == "horizontal"
+    core = angles <= CORE_MAX_DEG if horiz else np.zeros(len(angles), dtype=bool)
+
+    def method_at(a):
+        return "experimental vertical" if not horiz else ("OpenHFTA" if a <= CORE_MAX_DEG else "continuation")
+
+    def peak(curve, mask):
+        if not mask.any():
+            return None
+        i = int(np.flatnonzero(mask)[np.argmax(curve[mask])])
+        return {"dbi": round(float(curve[i]), 1), "deg": float(angles[i]), "method": method_at(angles[i]),
+                "at_edge": i == int(np.flatnonzero(mask)[-1])}   # at the end of its range: may still rise beyond
+
+    def window(lo, hi, mean_db, ratio_db):
+        method = ("experimental vertical" if not horiz else "OpenHFTA" if hi <= CORE_MAX_DEG
+                  else "continuation" if lo > CORE_MAX_DEG else "OpenHFTA + continuation")
+        return {"range_deg": [lo, hi], "mean_db_diff": None if mean_db is None else round(mean_db, 2),
+                "power_ratio_db": None if ratio_db is None else round(ratio_db, 2), "method": method}
+
+    every = np.ones(len(angles), dtype=bool)
+    lobe_ref = float(gain[core].max()) if core.any() else None
+    flat_ref = float(flat[core].max()) if core.any() else None
     warnings = []
     if info["kind"] == "horizontal":
         warnings.append("Generic antenna model; element count alone does not specify a manufacturer's pattern.")
@@ -279,6 +303,14 @@ def analyze(r: Request):
             "peak_estimate": bool(horiz and angles[pk] > 34.5),
             "flat_peak_estimate": bool(horiz and angles[fpk] > 34.5),
             "peak_scope": "OpenHFTA" if horiz else "experimental",
+            # separate scopes: core = OpenHFTA's 0.25-34.5 deg; full = 0.25-90 deg including the continuation
+            "core_peak": peak(gain, core), "full_peak": peak(gain, every),
+            "core_flat_peak": peak(flat, core), "full_flat_peak": peak(flat, every),
+            "metrics": {"low": window(*r.low, d_low, p_low), "high": window(*r.high, d_high, p_high),
+                        "definitions": {
+                            "mean_db_diff": "mean over the window of (terrain dB − flat dB), each 0.25° step counted equally",
+                            "power_ratio_db": "10·log10 of (average linear terrain gain ÷ average linear flat gain) over the window",
+                            "weighting": "none: no arrival-angle (propagation) weighting is applied"}},
             "low_delta": None if d_low is None else round(d_low, 1),
             "high_delta": None if d_high is None else round(d_high, 1),
             "slope_deg": round(analysis.ground_slope(d_m, h_m, SLOPE_OVER_M), 2),
@@ -286,7 +318,8 @@ def analyze(r: Request):
             "horizon_deg": round(analysis.horizon_angle(d_m, h_m, max(max(heights), 1) / FT_PER_M), 1),
             "verdict": {"tone": tone, "text": text},
         },
-        "lobes": {"terrain": analysis.lobes(gain, angles), "flat": analysis.lobes(flat, angles)},
+        "lobes": {"terrain": [(g_, a_, method_at(a_)) for g_, a_ in analysis.lobes(gain, angles, ref_max=lobe_ref)],
+                  "flat": [(g_, a_, method_at(a_)) for g_, a_ in analysis.lobes(flat, angles, ref_max=flat_ref)]},
         "nulls": analysis.deep_nulls(gain, angles),
         "selected": [{"angle": a, "terrain": round(float(gain[i]), 1),
                       "flat": round(float(flat[i]), 1),

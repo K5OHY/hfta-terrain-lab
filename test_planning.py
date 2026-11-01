@@ -156,6 +156,38 @@ class PlanningChecks(unittest.TestCase):
         self.assertEqual(r["summary"]["peak"], [8.0, 3.0])
         self.assertFalse(r["summary"]["peak_estimate"])
 
+    def test_core_and_full_peaks_are_separate(self):
+        g = np.full(360, -10.)
+        g[11] = 8          # 3 deg, OpenHFTA range
+        g[239] = 25        # 60 deg, continuation
+        with patch.object(model, "_full", return_value=(g, g, dict(kind="horizontal", note="", used_ft=None))):
+            r = server.analyze(self.flat_request())
+        s = r["summary"]
+        self.assertEqual((s["core_peak"]["dbi"], s["core_peak"]["deg"], s["core_peak"]["method"]), (8.0, 3.0, "OpenHFTA"))
+        self.assertEqual((s["full_peak"]["dbi"], s["full_peak"]["deg"], s["full_peak"]["method"]), (25.0, 60.0, "continuation"))
+        # the higher estimate above 34.5 deg must not knock the core lobe out of the lobe list
+        self.assertIn((8.0, 3.0, "OpenHFTA"), [tuple(x) for x in r["lobes"]["terrain"]])
+
+    def test_core_peak_at_range_edge_is_flagged(self):
+        r = server.analyze(self.flat_request(band="40m"))     # flat ground, 35 ft on 40m: rises toward 90 deg
+        s = r["summary"]
+        self.assertEqual(s["core_flat_peak"]["deg"], 34.5)
+        self.assertTrue(s["core_flat_peak"]["at_edge"])
+        self.assertEqual(s["full_flat_peak"]["method"], "continuation")
+        self.assertGreater(s["full_flat_peak"]["deg"], 34.5)
+
+    def test_window_metrics_are_named_and_reproduce_audit_values(self):
+        """The audit's two-ridge case: mean dB difference -2.83 dB, average-power ratio -0.21 dB over 1-10 deg."""
+        d = np.linspace(0, 4400, 148)
+        h = 100 + 35 * np.exp(-((d - 300) / 70) ** 2) + 45 * np.exp(-((d - 1300) / 110) ** 2)
+        text = "meters\n" + "\n".join(f"{x:.3f} {y:.3f}" for x, y in zip(d, h))
+        m = server.analyze(self.flat_request(profile_text=text))["summary"]["metrics"]
+        self.assertAlmostEqual(m["low"]["mean_db_diff"], -2.83, places=2)
+        self.assertAlmostEqual(m["low"]["power_ratio_db"], -0.21, places=2)
+        self.assertEqual(m["low"]["method"], "OpenHFTA")
+        self.assertEqual(m["high"]["method"], "OpenHFTA")
+        self.assertIn("no arrival-angle", m["definitions"]["weighting"])
+
 
     def test_high_angle_model_matches_flat_two_ray(self):
         import highangle, rays

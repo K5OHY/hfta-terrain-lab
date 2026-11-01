@@ -133,7 +133,7 @@
       </div>
       <div class="stats">
         <div class="stat"><div class="k">Peak gain <button class="info" data-tip="The strongest point of the pattern toward the beam heading, over your terrain. dBi is gain compared with an isotropic antenna.">i</button></div><div class="val" id="s-peak">–</div><div class="sub" id="s-peak-sub"></div></div>
-        <div class="stat"><div class="k">Low angles vs flat <button class="info" data-tip="Average difference between your terrain and flat ground across the low-angle window (change it in More settings). Low angles matter most for DX.">i</button></div><div class="val" id="s-low">–</div><div class="sub" id="s-low-sub"></div></div>
+        <div class="stat"><div class="k">Low angles vs flat <button class="info" data-tip="Mean dB difference: the terrain-minus-flat difference in dB at each 0.25° step across the low-angle window, averaged with every angle counted equally. Average-power ratio: the ratio of average power gain over the same angles, where deep nulls count for little. Neither is weighted by how often signals actually arrive at each angle. Change the window in More settings.">i</button></div><div class="val" id="s-low">–</div><div class="sub" id="s-low-sub"></div></div>
         <div class="stat"><div class="k">Flat ground peak <button class="info" data-tip="The same antenna at the same height over perfectly flat ground of the chosen type. It's the reference everything is compared with.">i</button></div><div class="val" id="s-flat">–</div><div class="sub" id="s-flat-sub"></div></div>
         <div class="stat"><div class="k">Ground in front <button class="info" data-tip="Average slope of the ground over the first kilometer toward the heading. Ground that falls away usually lowers the takeoff angle; rising ground raises it.">i</button></div><div class="val" id="s-ground">–</div><div class="sub" id="s-ground-sub"></div></div>
       </div>
@@ -228,6 +228,6 @@
 
 <script src="/static/vendor/leaflet/leaflet.js"></script>
 <script src="/static/vendor/plotly.min.js"></script>
-<script src="/static/app.js?v=13"></script>
+<script src="/static/app.js?v=15"></script>
 </body>
 </html>
