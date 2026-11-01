@@ -1,0 +1,24 @@
+ID,Priority,Stage,Work item,Acceptance check,Dependency,Effort
+T01,P0,A,Preserve profile geometry during reduction,"Narrow-ridge and distant-peak fixtures survive; raw and engine profiles available; error budget shown",None,M
+T02,P0,A,Fix setback point budgeting,"148-point input plus setback preserves final obstruction and gives both methods identical geometry",T01,S
+T03,P0,A,Separate core and estimated peaks,"Core and optional full-angle peaks carry scope flags in API UI pins exports and lobe filtering",None,S
+T04,P0,A,Make summary metrics explicit,"Mean-dB and power-ratio fixture values reproduced; labels do not imply propagation weighting",None,S
+T05,P0,A,Create independent reference fixtures,"Authorized original HFTA outputs and analytic cases stored with exact inputs; no private binaries redistributed",None,L
+T06,P0,A,Reconcile documentation and metadata,"No conflicting peak-range claims; source and experimental method labels agree everywhere",T03,S
+T07,P1,B,Acquire native-resolution terrain windows,"Coarse and direct-USGS discrepancies replicated at several sites; raster identity and sampling method controlled",T01,M
+T08,P1,B,Version terrain provenance and caching,"Result records source ID resolution datum retrieval date reduction algorithm and fallback; refresh works",T07,M
+T09,P1,B,Bound network and computation costs,"Forced failures terminate within a documented deadline; sweeps cancellable or bounded; no unbounded queues",None,M
+T10,P1,B,Add numerical sensitivity checks,"Height position and sampling perturbations show envelopes and ranking changes; no unsupported confidence percentage",T05,M
+T11,P1,C,Add exact frequency input,"Same-geometry comparisons use identical MHz; presets remain convenient; link and project round trip",None,S
+T12,P1,C,Expose .PRN statistics and tested FOM,"Verified examples match defined weighting convention; missing path coverage cannot masquerade as a forecast",T05,M
+T13,P1,C,Save reproducible named projects,"Export/import restores inputs profiles model version provenance methods and results",T08,M
+T14,P2,C,Add practical height and stack optimization,"Rankings stable across perturbations and normalized to equal power; constraints shown; numerical spikes flagged",T10;T12,M
+T15,P2,C,Design free-space pattern import,"Frequency polarization normalization phase and orientation specified; no double application of ground effects",T05,L
+T16,P1,D,Match FarField theme and simplify controls,"Light and dark themes desktop phone keyboard reviewed; location details collapse; antenna height and goal remain easy to reach",T03;T04,M
+T17,P1,D,Clarify graph clipping and comparison styles,"Null-floor clipping labeled; experimental range distinguishable from saved curves; polar reference behavior explicit",T03,S
+T18,P1,E,Extract framework-independent terrain package,"Same request fixture produces same result through FastAPI and Streamlit adapters",T02;T03;T04,M
+T19,P1,E,Build and benchmark Linux numerical library,"Pinned source compiler and binary provenance; Windows/Linux fixtures compared; deployment does not use Windows DLL",T05,L
+T20,P1,E,Integrate beta page with station context,"Terrain page on beta only; precise antenna pin confirmed; existing FarField test suite passes",T16;T18;T19,M
+T21,P1,E,Check simultaneous users and resource budgets,"Private project state isolated; core calls serialized or process-isolated; cache and sweep limits measured",T09;T20,M
+T22,P2,Later,Validate verticals independently,"Radial and ground-loss assumptions explicit; independent solver and terrain cases passed before flag is enabled",T05,L
+T23,P2,Later,Build path and measurement comparisons,"VOACAP assumptions exposed; matched RBN/WSPR evidence shown separately; no takeoff-angle inference from spots alone",T12;T20,L

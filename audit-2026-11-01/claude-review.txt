@@ -1,0 +1,376 @@
+=== PAGE 1 ===
+HFTA Terrain Lab: deep dive and roadmap
+Nov 1, 2026  ·  @Timothy Hale
+Our app already gives HFTA's own numbers up to 34.5°, lands within about 1 dB of JK on
+most points, and has more features than desktop HFTA. Before it goes into FarField Lab
+beta, it needs four things: an explanation of why the engine ignores ground type, faster
+first lookups, arrival-angle data with an uncertainty band, and a simpler page in FarField's
+style.
+Strengths: USGS terrain, angles to 90°, stacks up to 4, all-headings sweep, compare
+pins, share links, free.
+Behind JK on: brand antenna models and built-in arrival-angle statistics.
+Biggest risk for FarField: whether the HFTA engine runs on Streamlit Community
+Cloud. It needs an Intel/AMD server, and Streamlit doesn't say which kind it uses. One
+small test on the beta branch answers it.
+Our edge to build on: FarField's real RBN/WSPR data can check terrain predictions on
+the air, which neither HFTA nor JK does.
+What our app does today
+Pick a tower spot, a heading, an antenna and a height. The app pulls the terrain along that
+heading, runs the HFTA engine, and shows how the ground changes the signal compared
+with the same antenna over flat ground, from 0.25° to 90°.
+Inputs
+Location: grid square, "lat, lon", address or ZIP (OpenStreetMap), "Use my location", or
+tap the map (satellite, topo and street views).
+Heading: drag compass, slider, arrow keys, or eight great-circle region buttons (Europe,
+Japan, Asia, Oceania, S. America, Africa, N. America, Caribbean).
+Antenna: dipole or a generic 2, 3, 4, 5, 6 or 8-element Yagi (verticals built but hidden).
+Band: 160m to 10m including 60m. Height 1–250 ft, single antenna or a stack of 2–4.
+More settings: 8 ground types, terrain distance 2–10 km (default 4.4 km), low and high
+angle windows, custom heights with out-of-phase option, move tower back, diffraction
+on/off.
+Outputs
+HFTA Terrain Lab: deep dive and roadmap
+Page 1 of 9
+=== PAGE 2 ===
+Four cards: peak gain, average gain vs flat at low angles, flat-ground peak, and the
+ground slope in front with the horizon angle; then a one-line verdict (helps, hurts, little
+difference).
+Pattern chart, polar or rectangular, with an angle cursor and "Inspect an angle" slider;
+terrain profile chart; main lobes; a gain table from 1° to 90°.
+Pin results to compare setups, an all-headings sweep heatmap, CSV and .PRO
+downloads, and a share link that carries every setting.
+How it calculates
+Terrain: USGS 3DEP 1 arc-second (bare earth) in the US, AWS Terrain Tiles elsewhere;
+148 points, 30 m apart out to 4.4 km. Everything is cached on disk.
+0.25° to 34.5°: OpenHFTA, with our wrapper giving identical numbers to OpenHFTA's
+own program.
+34.5° to 90°: our own two-ray reflection model off a ground plane fitted near the tower,
+joined smoothly to the engine's curve. Marked as an estimate.
+Speed on your laptop: under 0.1 s for a new heading or height once an area is loaded and
+1.6 s for a 36-heading sweep, but 38 s for the first look at a new US area while the USGS
+data downloads.
+What the original HFTA does
+HFTA (High Frequency Terrain Assessment, by Dean Straw N6BV, shipped with the ARRL
+Antenna Book) is a 2-D ray tracer: it follows direct, reflected and diffracted rays over one
+terrain slice along a heading and sums them into an elevation pattern. Its author trusts
+results to about plus or minus 3 dB, and it has never been rigorously validated against
+measurements (ARRL HFTA notes, WRTC2014).
+Item HFTA
+Terrain input One .PRO profile per heading, up to 149 points;
+recommended 4,400 m at 30 m spacing
+Antennas Dipole, 2- to 8-element Yagis as point sources; up
+to 4 stacked heights, in or out of phase
+Ground Fresnel reflection with soil constants (default 5
+mS/m, dielectric 13); the manual says soil mainly
+matters at high angles
+HFTA Terrain Lab: deep dive and roadmap
+Page 2 of 9
+=== PAGE 3 ===
+Known limits, from the manual and the WRTC2014 study:
+No mutual coupling, so closely spaced stacks (under about 20 ft on 20m) show false
+gain.
+Terrain is a single slice: hills just off the heading are ignored.
+Small peaks and dips are often artifacts; results can swing with small changes in tower
+position or heading.
+SRTM-style elevation data includes tree tops and buildings.
+The arrival-angle data it relies on is described as weak, and VOACAP does not cover
+sporadic E.
+WRTC2014 found no correlation (R² = 0.006) between a site's terrain score and the
+team's final contest score.
+OpenHFTA, which our app uses, is an open-source rebuild of HFTA's calculation core. It
+aims to reproduce HFTA's output, including its quirks, and accepts no changes that break
+that match (cq.sk write-up). It lacks the 7-element Yagi and, in our testing, its soil setting
+has no visible effect below 35°.
+Accuracy
+Up to 34.5° our numbers are HFTA's numbers, and against JK they land within about 1 dB
+on most points. Above 34.5° they are our own estimate, and one engine behaviour (ground
+type) needs explaining before we call it finished.
+Verified
+Our engine wrapper gives exactly the same numbers as OpenHFTA's own program, and
+OpenHFTA was built to reproduce the original HFTA.
+The high-angle model matches the textbook two-ray result over flat ground to within
+0.000001 dB.
+Item HFTA
+Angles 1° to 34° in 0.25° steps
+Extras Arrival-angle statistics files (from
+IONCAP/VOACAP) and a Figure of Merit versus
+flat ground; Move Tower
+Polarization Horizontal only
+HFTA Terrain Lab: deep dive and roadmap
+Page 3 of 9
+=== PAGE 4 ===
+11 automatic tests, including no jumps over 1.5 dB above 34.5° for every band from 160m
+to 10m and heights from 20 to 100 ft.
+Compared with JK (dipole, 20m)
+Open issues
+Ground type has no effect in the engine below 35°: a 35 ft dipole on 20m gives 7.63 dBi
+at 30° for every soil from very poor to salt water. HFTA's manual says soil matters little
+except at high angles, but zero change is suspicious, and textbook reflection moves it
+about 1.8 dB. OpenHFTA's own program shows the same, so the next step is to check it
+with someone who has the original HFTA.
+The engine's last two bins (34.75° and 35°) read 0.9–2.5 dB low, so we drop them; a
+small step near 25° also comes from the engine.
+Antennas are generic: no brand Yagi patterns, no coupling between stacked antennas,
+and the Yagi's high-angle roll-off is assumed.
+One 2-D slice of terrain, with no buildings or trees; small dips like the one at 6.5° are
+sensitive to exact position and data.
+Nothing has been checked against on-air measurements yet.
+Spot and heading Measure JK Ours
+Texas, 38°, 35 ft Main lobe 13.7 dBi at 4.5° 13.6 dBi at 2.0°
+Texas, 38°, 35 ft At 3°: terrain / flat /
+difference
+10.8 / −7.4 / +18.2 11.6 / −7.6 /
++19.2
+Texas, 152°, 35 ft Peak 7.5 dBi at 23.75° 7.9 dBi at 2.5°
+Texas, 152°, 35 ft Ground in front Falls 2.6° Falls 2.5°
+Big Spring, 38°, 33
+ft
+Peak 8.8 dBi at about
+3.3°
+9.8 dBi at 3.5°
+Big Spring, 38°, 33
+ft
+Dip near 6.5° about −2 dBi about +3.5 dBi
+Big Spring, 38°, 33
+ft
+30° flat ground about 7.0 7.6
+Big Spring, 38°, 33
+ft
+90° terrain about −1 −2.2
+HFTA Terrain Lab: deep dive and roadmap
+Page 4 of 9
+=== PAGE 5 ===
+Other tools compared
+Our app already does more than desktop HFTA and matches JK on most features. JK still
+leads on antenna models and arrival-angle data, and K6TU's service leads on ready-made
+terrain profiles for any location.
+Feature Desktop HFTA JK ALHP K6TU (terrain
+files, TERA)
+Ours today
+Runs in a
+browser
+No (32-bit
+Windows)
+Yes Yes Yes (local for
+now)
+Terrain
+source
+You supply
+.PRO files
+USGS 3DEP 1
+arc-second (US
+only)
+Profiles every 1°
+for any location
+USGS 3DEP in
+the US, AWS
+worldwide
+Calculation HFTA Their own
+server model
+HFTA-style OpenHFTA
+(HFTA clone)
+Antennas Dipole, 2–8 el
+Yagi
+JK's own
+models plus
+generic dipole
+HFTA's set Dipole, 2–8 el
+generic Yagis
+Stacks Up to 4 Single Up to 4 Up to 4
+Angles 1–34° 0–90° Up to 34° 0.25–90° (above
+35° is our
+estimate)
+Arrival-angle
+data
+ARRL files VOACAP-
+based, built in
+Yes (subscription) Not yet
+Map,
+satellite view
+No Yes Partly Yes
+All-headings
+sweep
+No No Yes Yes
+Compare
+setups
+Up to 4
+profiles
+No Yes Yes (pins)
+Share link No Yes Account based Yes
+HFTA Terrain Lab: deep dive and roadmap
+Page 5 of 9
+=== PAGE 6 ===
+Notes: JK details come from reading their page code; their engine is on their server and
+not public. K6TU details come from Jim Breakall WA3FET's Contest University talk and are
+not checked against their current site. Full-wave tools such as NEC model ground as flat,
+so none of them handles real terrain.
+Improving the data
+The biggest accuracy gains come from showing how sure each result is and adding real
+arrival-angle data, not from tuning the engine. HFTA's own author puts it at about ±3 dB,
+so a single crisp curve oversells it.
+Feature Desktop HFTA JK ALHP K6TU (terrain
+files, TERA)
+Ours today
+Cost Comes with
+the Antenna
+Book
+Free after a
+disclaimer
+Free plus about
+$35 for more
+Free
+Improvement Why it matters Effort
+Uncertainty band: rerun at
+the heading ±3° and the
+tower moved about 15 m, and
+shade the spread
+Small shifts in position or
+heading swing HFTA results
+by several dB on hilly
+ground; the band shows
+which dips are real
+Small, the cache makes it
+fast
+Arrival-angle statistics per
+band and target area, and a
+single "terrain score" in dB vs
+flat
+Turns the pattern into a
+yes/no answer for Europe,
+Japan and so on, as JK and
+the WRTC study did
+Medium: compute from
+open-source VOACAP once
+and ship the tables
+USGS 3DEP 1/3 arc-second
+(about 10 m) instead of 1 arc-
+second where available
+Better detail in the first
+kilometre, where most
+ground reflection happens
+for antennas under about
+60 ft
+Small, same USGS service
+Say which elevation data is
+bare earth (USGS) and which
+includes trees and buildings
+(AWS outside the US)
+Tree tops and buildings
+distort results
+Small
+HFTA Terrain Lab: deep dive and roadmap
+Page 6 of 9
+=== PAGE 7 ===
+What we should not do: tune numbers to match JK. Their engine and antenna models are
+private, so matching them proves nothing.
+Improving the look and ease of use
+The page now has the right pieces; the next step is fewer words, one clear answer at the
+top, and a look that matches FarField Lab.
+1 . Lead with one sentence and one number: "Toward Europe your terrain adds about 6 dB
+at the angles that matter on 20m." Everything else sits below it.
+2. Three steps in the side panel, nothing more by default: where is the tower, which
+direction, which antenna and height. Move ground type, distances, angle windows and
+custom heights under "More settings".
+3. Cut explanation text on the page by about half and move it into the (i) tips and the field
+guide.
+4. One chart style for every chart: same fonts, colours and line weights as FarField Lab,
+the terrain curve always solid, flat ground always dashed, estimates marked once in the
+legend rather than with dotted curves and shaded areas.
+5. A heading chooser that shows the map and the compass together: drag the beam line
+on the map itself.
+6. A shareable one-page PDF report, like FarField's, with the map, terrain profile, pattern
+and the verdict.
+Improvement Why it matters Effort
+Validate with FarField Lab:
+compare predicted terrain
+gain by heading with
+RBN/WSPR results from the
+same station
+Real-world checking that
+HFTA itself never had
+Medium, and unique to us
+Warn when stacked antennas
+are closer than a half
+wavelength
+HFTA shows false gain
+there (no coupling)
+Done in part; make it
+prominent
+Better Yagi patterns, for
+example free-space patterns
+from NEC models of popular
+designs
+JK's main edge; HFTA's
+generic Yagis are rough
+Large: the engine only takes
+its built-in types, so this
+needs our own pattern step
+HFTA Terrain Lab: deep dive and roadmap
+Page 7 of 9
+=== PAGE 8 ===
+7. Phone layout checked on a real phone: the chart cursor, compass drag and map all with
+a thumb.
+Fitting it into FarField Lab beta
+FarField Lab can take the terrain tool as one more page with no separate server: its
+calculation code is plain Python plus the compiled HFTA engine. The main risk is whether
+that engine builds and runs on Streamlit Community Cloud, which we should test on the
+beta branch before anything else.
+What FarField Lab looks like today (read from the repository on 2026-11-01):
+A Streamlit 1.56+ app with four pages built with st.navigation : My spots, Compare
+antennas, Band conditions, Help. Adding "Terrain" fits that pattern.
+Hosted on Streamlit Community Cloud at farfieldlab.streamlit.app. The live site runs
+the main  branch and the beta site the beta  branch; both currently point at the same
+commit.
+About 8,300 lines of Python, charts in matplotlib and folium maps, a tests folder, and a
+METHODOLOGY.md written in the same plain style as our ACCURACY.md.
+Community Cloud runs Debian 11 (Streamlit docs change). Its CPU type is not
+documented, and the HFTA engine only gives correct numbers on Intel/AMD (x86-64).
+Plan:
+1 . Probe first: push a tiny test page to beta  that reports the server's CPU type and
+builds OpenHFTA with gfortran from a packages.txt . If it isn't x86-64, the engine
+needs its own small Intel/AMD server and FarField Lab calls it.
+2. Move the calculation files into a terrain/  package in FarField Lab: engine, terrain,
+high-angle model, analysis, places, plus the OpenHFTA source built at startup.
+3. Build the page. Option A: keep today's page (map, compass, angle cursor) as a
+Streamlit custom component, so the look carries over. Option B: native Streamlit
+widgets and charts, simpler but plainer (slider instead of the drag compass). A is
+recommended because the look is what you liked.
+4. Match FarField's colours, fonts and branding, and reuse its callsign/grid settings so the
+tower location can come from the station profile.
+5. Port our tests into FarField's tests folder, then ship on beta  and only later merge to
+main .
+HFTA Terrain Lab: deep dive and roadmap
+Page 8 of 9
+=== PAGE 9 ===
+Connections worth building once it is in: compare the terrain prediction with real
+RBN/WSPR results by heading, and show the terrain pattern beside FarField's compare-
+antennas verdict.
+Recommended roadmap
+Five steps, in this order; each ends with something you can try on your laptop or the beta
+site.
+1 . Tidy up and protect the work. Put the code in its own private GitHub repository (your
+OK first), merge ChatGPT's refinement.css into one stylesheet, remove the old
+Streamlit files and dead code, and find out why the engine ignores ground type.
+2. Better data. Faster first lookups of US terrain (smaller USGS downloads), an
+uncertainty band from nearby headings and tower spots, and arrival-angle statistics
+with one "terrain score" per band and DX area. FarField Lab's ionosphere.py already
+computes take-off angles from live ionosonde data, which could show today's angles
+on the pattern.
+3. Polish the page. One-sentence answer at the top, a three-step side panel, less text,
+one chart style in FarField's colours, and a one-page PDF report.
+4. Bring it into FarField Lab beta. Test that the HFTA engine builds and runs on Streamlit
+Community Cloud, then add a Terrain page on the beta  branch, keeping today's page
+as a custom component.
+5. Check against the real world. Use FarField's RBN and WSPR data to compare
+predicted terrain gain by heading with what stations actually heard.
+Sources
+ARRL: HFTA product notes
+WRTC2014 site evaluation methodology
+Contest University: HF propagation in irregular terrain (WA3FET)
+OpenHFTA on GitHub and cq.sk write-up
+FarField Lab repository
+Streamlit docs: Community Cloud runs Debian 11
+Our app's code and test results on your laptop, and JK's public page, both read 2026-
+10-31 to 2026-11-01.
+HFTA Terrain Lab: deep dive and roadmap
+Page 9 of 9

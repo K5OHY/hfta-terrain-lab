@@ -1,0 +1,20 @@
+test_hfta (unittest.loader._FailedTest.test_hfta) ... ERROR
+
+======================================================================
+ERROR: test_hfta (unittest.loader._FailedTest.test_hfta)
+----------------------------------------------------------------------
+ImportError: Failed to import test module: test_hfta
+Traceback (most recent call last):
+  File "C:\Users\halet\AppData\Local\Python\pythoncore-3.14-64\Lib\unittest\loader.py", line 141, in loadTestsFromName
+    module = __import__(module_name)
+  File "C:\Users\halet\HFTA\hfta-web\openhfta\test_hfta.py", line 11, in <module>
+    import hfta
+  File "C:\Users\halet\HFTA\hfta-web\openhfta\hfta.py", line 19, in <module>
+    import matplotlib.pyplot as plt
+ModuleNotFoundError: No module named 'matplotlib'
+
+
+----------------------------------------------------------------------
+Ran 1 test in 0.001s
+
+FAILED (errors=1)

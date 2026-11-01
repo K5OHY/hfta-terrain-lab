@@ -1,0 +1,938 @@
+// HFTA Web front end: station panel -> /api/analyze -> cards and charts.
+"use strict";
+
+const FT_PER_M = 3.28084;
+const NAVY = "#12645e", AMBER = "#c38336", TOWER = "#c0392b", GOOD = "#1f7a49";
+const PIN_COLORS = ["#1f7a49", "#8e44ad", "#c2185b", "#1e88b5", "#7a7f2d"];
+const FLOOR_DB = -15;
+const RINGS = [0, -3, -6, -10, -20, -30];
+const COMPASS = ["N", "NNE", "NE", "ENE", "E", "ESE", "SE", "SSE", "S", "SSW", "SW", "WSW", "W", "WNW", "NW", "NNW"];
+const BAND_MHZ = { "160m": 1.83, "80m": 3.65, "60m": 5.36, "40m": 7.1, "30m": 10.1, "20m": 14.2, "17m": 18.1, "15m": 21.2, "12m": 24.9, "10m": 28.4 };
+const DISTANCES = [2, 3, 4.4, 6, 8, 10];
+const VERT_DEFAULT_FT = { v_qw: 0, v_gp: 20, v_hw: 35, v_58: 0 };
+const isVert = (id) => id in VERT_DEFAULT_FT;
+const antInfo = (id) => (options && options.antennas.find((a) => a.id === id)) || { kind: "horizontal", height: "Height" };
+let horizSaved = null;   // stack and heights to restore when switching back from a vertical
+
+const $ = (id) => document.getElementById(id);
+const compassName = (d) => COMPASS[Math.round((((d % 360) + 360) % 360) / 22.5) % 16];
+const norm360 = (d) => ((Math.round(d) % 360) + 360) % 360;
+
+// ------------------------------------------------------------------ state
+const S = {
+  src: "map", lat: 41.43889, lon: -73.40383, brg: 45, ant: "3el", band: "20m",
+  n: 1, hs: [70],                     // antenna heights in feet, bottom to top
+  soil: "average", dist: 4.4, low: [1, 10], high: [10, 25], custom: "", move: 0, diff: true,
+  units: "ft", view: "polar", profile_text: null, profile_name: null,
+};
+let last = null;          // last /api/analyze result, with .req = the settings it was computed for
+let pins = [];
+let options = null;
+
+const u = () => S.units;
+const toDisp = (ft) => (S.units === "ft" ? ft : ft / FT_PER_M);
+const fromDisp = (v) => (S.units === "ft" ? v : v * FT_PER_M);
+const fmtLen = (ft) => `${Number(toDisp(ft).toFixed(1))}`;
+const fmtKm = (km) => (S.units === "m" ? `${km} km` : `${(km / 1.609344).toFixed(1)} mi`);
+
+function inUS(lat, lon) {
+  return (lat >= 24 && lat <= 50 && lon >= -125.5 && lon <= -66) || (lat >= 51 && lat <= 72 && lon >= -180 && lon <= -129) ||
+    (lat >= 18.5 && lat <= 22.5 && lon >= -161 && lon <= -154) || (lat >= 17.5 && lat <= 18.7 && lon >= -68 && lon <= -64.5);
+}
+const store = {
+  get(k) { try { return localStorage.getItem("hfta." + k); } catch { return null; } },
+  set(k, v) { try { localStorage.setItem("hfta." + k, v); } catch { /* private mode */ } },
+};
+
+// ------------------------------------------------------------------ URL hash (shareable links)
+function readHash() {
+  const p = new URLSearchParams(location.hash.slice(1));
+  const num = (k) => (p.has(k) && isFinite(+p.get(k)) ? +p.get(k) : null);
+  if (num("lat") !== null) S.lat = num("lat");
+  if (num("lon") !== null) S.lon = num("lon");
+  if (num("brg") !== null) S.brg = norm360(num("brg"));
+  if (p.get("ant")) S.ant = p.get("ant");
+  if (p.get("band")) S.band = p.get("band").toLowerCase();
+  if (p.get("h")) {
+    const hs = p.get("h").split(",").map(Number).filter((x) => x >= 0).slice(0, 4);
+    if (hs.length) { S.hs = hs.sort((a, b) => a - b); S.n = hs.length; }
+  }
+  if (p.get("soil")) S.soil = p.get("soil");
+  if (num("dist") !== null && DISTANCES.includes(num("dist"))) S.dist = num("dist");
+  if (p.has("custom")) S.custom = p.get("custom");
+  if (num("move") !== null) S.move = Math.max(0, num("move"));
+  if (p.has("diff")) S.diff = p.get("diff") !== "0";
+  for (const k of ["low", "high"]) {
+    const w = (p.get(k) || "").split(",").map(Number);
+    if (w.length === 2 && w.every(Number.isFinite) && w[0] >= 0.25 && w[1] <= 90 && w[0] < w[1]) S[k] = w;
+  }
+  if (p.get("u") === "m") S.units = "m";
+  if (p.get("view") === "rect") S.view = "rect";
+}
+function writeHash(state = S) {
+  const S = state;
+  const p = new URLSearchParams();
+  if (S.src === "map") { p.set("lat", S.lat.toFixed(5)); p.set("lon", S.lon.toFixed(5)); p.set("brg", S.brg); }
+  p.set("ant", S.ant); p.set("band", S.band); p.set("h", S.hs.map((h) => Number(h.toFixed(3))).join(","));
+  if (S.soil !== "average") p.set("soil", S.soil);
+  if (S.dist !== 4.4) p.set("dist", S.dist);
+  if (S.custom.trim()) p.set("custom", S.custom);
+  if (S.move) p.set("move", S.move);
+  if (!S.diff) p.set("diff", "0");
+  if (S.low.join() !== "1,10") p.set("low", S.low.join(","));
+  if (S.high.join() !== "10,25") p.set("high", S.high.join(","));
+  if (S.units === "m") p.set("u", "m");
+  if (S.view === "rect") p.set("view", "rect");
+  history.replaceState(null, "", "#" + p.toString());
+}
+
+// ------------------------------------------------------------------ API
+let seq = 0, inflight = null, timer = null;
+function schedule(delay = 250) {
+  ++seq;
+  if (inflight) inflight.abort();
+  setBusy(true);
+  if (last) { $("sweep-chart").hidden = true; }
+  writeHash();
+  clearTimeout(timer);
+  timer = setTimeout(analyze, delay);
+}
+
+function snapshot() {
+  return {
+    src: S.src, lat: S.lat, lon: S.lon, brg: S.brg, ant: S.ant, band: S.band, n: S.n, hs: S.hs.slice(),
+    soil: S.soil, dist: S.dist, low: S.low.slice(), high: S.high.slice(), custom: S.custom, move: S.move,
+    diff: S.diff, profile_text: S.profile_text, profile_name: S.profile_name, units: S.units,
+  };
+}
+
+function payload(R) {
+  const body = {
+    brg: R.brg, ant: R.ant, band: R.band, h_ft: isVert(R.ant) ? R.hs[0] : Math.max(...R.hs), n: isVert(R.ant) ? 1 : R.n,
+    soil: R.soil, dist_km: R.dist, low: R.low, high: R.high, move_ft: R.move, diffraction: R.diff,
+  };
+  if (isVert(R.ant)) {
+    /* one vertical: no stack or custom heights */
+  } else if (R.custom.trim()) {
+    body.custom = R.custom.replace(/,/g, " ").split(/\s+/).filter(Boolean)
+      .map((t) => {
+        const star = t.endsWith("*");
+        const v = R.units === "ft" ? parseFloat(t) : parseFloat(t) * FT_PER_M;
+        return isFinite(v) ? v.toFixed(1) + (star ? "*" : "") : t;
+      }).join(" ");
+  } else if (R.n > 1) {
+    body.custom = R.hs.map((h) => h.toFixed(1)).join(" ");
+  }
+  if (R.src === "file") body.profile_text = R.profile_text;
+  else { body.lat = R.lat; body.lon = R.lon; }
+  return body;
+}
+
+async function analyze() {
+  if (S.src === "file" && !S.profile_text) { showError("Choose a .PRO profile file to begin."); setBusy(false); return; }
+  const req = snapshot(), my = ++seq;
+  if (inflight) inflight.abort();
+  inflight = new AbortController();
+  setBusy(true);
+  try {
+    const r = await fetch("/api/analyze", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload(req)), signal: inflight.signal,
+    });
+    const data = await r.json();
+    if (!r.ok) throw new Error(apiError(data.detail));
+    if (my !== seq) return;            // a newer request is on its way
+    data.req = req;
+    last = data;
+    showError(null);
+    render();
+  } catch (e) {
+    if (e.name !== "AbortError" && my === seq) showError(e.message);
+  } finally {
+    if (my === seq) setBusy(false);
+  }
+}
+
+function setBusy(b) {
+  document.querySelector(".live").classList.toggle("busy", b);
+  $("live-msg").textContent = b ? "Calculating…" : "Results update automatically.";
+  $("results").classList.toggle("loading", b && !!last);
+  $("results").setAttribute("aria-busy", String(b));
+}
+function apiError(detail) {
+  if (typeof detail === "string") return detail;
+  if (Array.isArray(detail)) return detail.map(e => `${e.loc?.at(-1) || "Setting"}: ${e.msg}`).join(". ");
+  return "Couldn't calculate this setup. Check your settings and try again.";
+}
+function showError(msg) {
+  $("error").hidden = !msg;
+  $("error").textContent = msg || "";
+}
+
+// ------------------------------------------------------------------ station panel
+function segment(id, value, onPick) {
+  const el = $(id);
+  el.querySelectorAll("button").forEach((b) => {
+    b.classList.toggle("on", b.dataset.v === String(value));
+    b.setAttribute("aria-pressed", String(b.dataset.v === String(value)));
+    b.onclick = () => {
+      el.querySelectorAll("button").forEach((x) => {
+        x.classList.toggle("on", x === b);
+        x.setAttribute("aria-pressed", String(x === b));
+      });
+      onPick(b.dataset.v);
+    };
+  });
+}
+
+let needleAngle = null, needleShown = null, needleAnim = 0, needleDone = 0;
+// The needle rotates about the dial's hub at (0,0) via the SVG transform attribute,
+// so it doesn't depend on CSS transform-origin rules, which browsers resolve differently for SVG.
+function turnNeedle(target, instant) {
+  const el = $("needle");
+  cancelAnimationFrame(needleAnim);
+  clearTimeout(needleDone);
+  if (instant || needleShown === null || matchMedia("(prefers-reduced-motion: reduce)").matches) {
+    needleShown = target;
+    el.setAttribute("transform", `rotate(${target})`);
+    return;
+  }
+  const from = needleShown, t0 = performance.now(), dur = 260;
+  const step = (now) => {
+    const k = Math.min(1, (now - t0) / dur), e = 1 - Math.pow(1 - k, 3);
+    needleShown = from + (target - from) * e;
+    el.setAttribute("transform", `rotate(${needleShown})`);
+    if (k < 1) needleAnim = requestAnimationFrame(step);
+  };
+  needleAnim = requestAnimationFrame(step);
+  // animation frames don't run in background tabs; always land on the final angle
+  needleDone = setTimeout(() => {
+    cancelAnimationFrame(needleAnim);
+    needleShown = target;
+    el.setAttribute("transform", `rotate(${target})`);
+  }, dur + 60);
+}
+function buildCompass() {
+  const g = $("ticks");
+  for (let d = 0; d < 360; d += 5) {
+    const major = d % 90 === 0, mid = d % 30 === 0;
+    if (!major && !mid && d % 10) continue;
+    const r1 = 55, r2 = major ? 46 : mid ? 49 : 51.5;
+    const a = (d * Math.PI) / 180;
+    const line = document.createElementNS("http://www.w3.org/2000/svg", "line");
+    line.setAttribute("x1", r1 * Math.sin(a)); line.setAttribute("y1", -r1 * Math.cos(a));
+    line.setAttribute("x2", r2 * Math.sin(a)); line.setAttribute("y2", -r2 * Math.cos(a));
+    line.setAttribute("class", "tick" + (major || mid ? " major" : ""));
+    g.appendChild(line);
+  }
+  const svg = $("compass");
+  const pick = (ev) => {
+    const box = svg.getBoundingClientRect();
+    const x = ev.clientX - (box.left + box.width / 2), y = ev.clientY - (box.top + box.height / 2);
+    if (Math.hypot(x, y) < 4) return;
+    setHeading((Math.atan2(x, -y) * 180) / Math.PI);
+  };
+  let dragging = false;
+  svg.addEventListener("pointerdown", (e) => { dragging = true; svg.classList.add("dragging"); try { svg.setPointerCapture(e.pointerId); } catch { /* pointer already gone */ } pick(e); });
+  svg.addEventListener("pointermove", (e) => dragging && pick(e));
+  const end = () => { dragging = false; svg.classList.remove("dragging"); };
+  svg.addEventListener("pointerup", end);
+  svg.addEventListener("pointercancel", end);
+  svg.addEventListener("keydown", (e) => {
+    const step = e.shiftKey ? 10 : 1;
+    if (e.key === "ArrowRight" || e.key === "ArrowUp") { setHeading(S.brg + step); e.preventDefault(); }
+    if (e.key === "ArrowLeft" || e.key === "ArrowDown") { setHeading(S.brg - step); e.preventDefault(); }
+  });
+}
+
+function setHeading(d, run = true) {
+  S.brg = norm360(d);
+  // turn the needle the short way round
+  needleAngle = needleAngle === null ? S.brg : needleAngle + ((((S.brg - needleAngle) % 360) + 540) % 360) - 180;
+  turnNeedle(needleAngle, $("compass").classList.contains("dragging"));
+  $("compass").setAttribute("aria-valuenow", S.brg);
+  $("brg-num").textContent = S.brg;
+  $("brg-name").textContent = compassName(S.brg);
+  $("brg").value = S.brg;
+  document.querySelectorAll("#dx button").forEach((b) => b.classList.toggle("on", +b.dataset.deg === S.brg));
+  updateMapLine();
+  if (run) schedule();
+}
+
+async function refreshHeadings() {
+  try {
+    const r = await fetch(`/api/headings?lat=${S.lat}&lon=${S.lon}`);
+    const list = await r.json();
+    $("dx").innerHTML = "";
+    const names = { EU: "Europe", JA: "Japan", AS: "Asia", OC: "Oceania", SA: "S. America", AF: "Africa", NA: "N. America", Carib: "Caribbean" };
+    list.forEach(({ name, deg }) => {
+      const b = document.createElement("button");
+      b.textContent = `${names[name] || name} ${deg}°`;
+      b.dataset.deg = deg;
+      b.title = `Great-circle heading from your tower to ${names[name] || name}`;
+      b.onclick = () => setHeading(deg);
+      b.classList.toggle("on", deg === S.brg);
+      $("dx").appendChild(b);
+    });
+  } catch (e) { /* headings are a convenience */ }
+}
+
+function setLocation(lat, lon, run = true, recenter = false) {
+  lat = +lat; lon = +lon;
+  if (!isFinite(lat) || !isFinite(lon) || Math.abs(lat) > 85 || Math.abs(lon) > 180) { showError("Use latitude between −85 and 85, and longitude between −180 and 180."); return; }
+  S.lat = +lat.toFixed(5); S.lon = +lon.toFixed(5);
+  $("lat").value = S.lat; $("lon").value = S.lon;
+  refreshHeadings();
+  updateMapMarker(recenter);
+  if (run) schedule();
+}
+
+const ROLE = { 1: ["Height"], 2: ["Bottom", "Top"], 3: ["Bottom", "Middle", "Top"], 4: ["Bottom", "Lower middle", "Upper middle", "Top"] };
+function buildHeights() {
+  const box = $("heights");
+  box.innerHTML = "";
+  const vert = isVert(S.ant);
+  const max = Math.max(S.units === "ft" ? 250 : 75, ...S.hs.map(toDisp)), min = vert ? 0 : 1;
+  if (S.ant === "v_qw") { stackNote(); return; }   // ground-mounted: no height to set
+  [...S.hs.keys()].reverse().forEach((i) => {   // top antenna first, like a tower drawing
+    const row = document.createElement("div");
+    row.className = "hrow";
+    const name = vert ? antInfo(S.ant).height : S.n === 1 ? "Height" : `${ROLE[S.n][i]} antenna`;
+    row.innerHTML = `<div class="height-row"><label class="caps">${name}</label>
+      <div class="suffix big"><input type="number" min="${vert ? 0 : 1}" step="0.1" value="${fmtLen(S.hs[i])}" aria-label="${name}"><span>${u()}</span></div></div>
+      <input type="range" min="${min}" max="${max}" step="0.1" value="${fmtLen(S.hs[i])}" aria-label="${name} slider">`;
+    const [num, range] = row.querySelectorAll("input");
+    const set = (v) => {
+      if (!(v > 0) && !(vert && v === 0)) return;
+      S.hs[i] = fromDisp(v);
+      num.value = Number(v.toFixed(1)); range.value = Number(v.toFixed(1));
+      stackNote(); schedule(350);
+    };
+    num.addEventListener("change", () => set(+num.value));
+    range.addEventListener("input", () => set(+range.value));
+    box.appendChild(row);
+  });
+  stackNote();
+}
+
+function stackNote() {
+  const note = document.createElement("p");
+  note.className = "hint";
+  const hs = [...S.hs].sort((a, b) => a - b);
+  const lamFt = 983.57 / BAND_MHZ[S.band];
+  if (S.ant === "v_qw") note.textContent = "Ground-mounted with radials, so there's no height to set.";
+  else if (S.ant === "v_hw") note.textContent = "Height of the feedpoint, at the center of the dipole.";
+  else if (isVert(S.ant)) note.textContent = "Height of the base (feedpoint) above the ground.";
+  else if (S.custom.trim()) note.textContent = "Custom heights from More settings are in use.";
+  else if (S.n > 1 && hs.some((h, i) => i && h - hs[i - 1] < lamFt / 2 - 0.5))
+    note.textContent = `Spacing is under a half wavelength on ${S.band.toUpperCase()} (${fmtLen(lamFt / 2)} ${u()}). Coupling between antennas isn't modeled, so treat this as rough.`;
+  else if (S.n > 1) note.textContent = "Fed in phase with equal power.";
+  const old = $("heights").querySelector(":scope > .hint");
+  if (old) old.remove();
+  if (note.textContent) $("heights").appendChild(note);
+}
+
+function setAntenna(id) {
+  const was = isVert(S.ant), now = isVert(id);
+  if (!was && now) { horizSaved = { n: S.n, hs: S.hs.slice() }; }
+  S.ant = id;
+  if (now) { S.n = 1; S.hs = [VERT_DEFAULT_FT[id]]; }
+  else if (was) { S.n = horizSaved?.n || 1; S.hs = horizSaved?.hs || [70]; segment("stack", S.n, (v) => setStack(+v)); }
+  kindUI();
+  buildHeights();
+  schedule();
+}
+
+function kindUI() {
+  const vert = isVert(S.ant);
+  $("stack-field").hidden = vert;
+  $("custom-field").hidden = vert;
+}
+
+function setStack(n) {
+  const top = Math.max(...S.hs);
+  S.n = n;
+  S.hs = Array.from({ length: n }, (_, i) => (top * (i + 1)) / n);
+  buildHeights();
+  schedule();
+}
+
+function fillDistances() {
+  $("dist").innerHTML = DISTANCES.map((km) =>
+    `<option value="${km}">${S.units === "m" ? `${km} km` : `${(km / 1.609344).toFixed(1)} mi (${km} km)`}</option>`).join("");
+  $("dist").value = String(S.dist);
+}
+
+function setUnits(v) {
+  if (v !== S.units && S.custom.trim()) {
+    S.custom = S.custom.replace(/,/g, " ").split(/\s+/).filter(Boolean).map(t => {
+      const star = t.endsWith("*") ? "*" : "";
+      const val = Number(t.replace("*", ""));
+      return Number.isFinite(val) ? (v === "m" ? val / FT_PER_M : val * FT_PER_M).toFixed(3) + star : t;
+    }).join(" ");
+    $("custom").value = S.custom;
+  }
+  S.units = v;
+  document.querySelectorAll(".u-len").forEach((e) => (e.textContent = v));
+  $("move").value = Math.round(toDisp(S.move));
+  fillDistances();
+  buildHeights();
+  updateMapLine();
+  writeHash();
+  if (last) render();
+}
+
+// ------------------------------------------------------------------ map
+let map = null, marker = null, beam = null, endMark = null, base = null, layerName = "sat", layerUS = null;
+const LAYERS = {
+  sat: () => L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}",
+    { maxZoom: 19, attribution: "Imagery © Esri, Maxar, Earthstar Geographics" }),
+  topo: (us) => us
+    ? L.tileLayer("https://basemap.nationalmap.gov/arcgis/rest/services/USGSTopo/MapServer/tile/{z}/{y}/{x}",
+      { maxZoom: 19, maxNativeZoom: 16, attribution: "USGS The National Map" })
+    : L.tileLayer("https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png",
+      { maxZoom: 19, maxNativeZoom: 17, attribution: "© OpenTopoMap (CC-BY-SA), © OpenStreetMap contributors" }),
+  osm: () => L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png",
+    { maxZoom: 19, attribution: "© OpenStreetMap contributors" }),
+};
+
+function destination(lat, lon, brg, dist) {
+  const R = 6371008.8, p1 = (lat * Math.PI) / 180, l1 = (lon * Math.PI) / 180, b = (brg * Math.PI) / 180, d = dist / R;
+  const p2 = Math.asin(Math.sin(p1) * Math.cos(d) + Math.cos(p1) * Math.sin(d) * Math.cos(b));
+  const l2 = l1 + Math.atan2(Math.sin(b) * Math.sin(d) * Math.cos(p1), Math.cos(d) - Math.sin(p1) * Math.sin(p2));
+  return [(p2 * 180) / Math.PI, (l2 * 180) / Math.PI];
+}
+
+function setLayer(name) {
+  layerName = name in LAYERS ? name : "sat";
+  layerUS = inUS(S.lat, S.lon);
+  if (base) map.removeLayer(base);
+  base = LAYERS[layerName](layerUS).addTo(map);
+  store.set("layer", layerName);
+}
+
+function initMap() {
+  map = L.map("map", { zoomControl: true, attributionControl: true });
+  map.attributionControl.setPrefix(false);
+  marker = L.marker([S.lat, S.lon], { draggable: true, title: "Tower (drag to move)" }).addTo(map);
+  marker.on("dragend", () => { const p = marker.getLatLng(); setLocation(p.lat, p.lng); });
+  beam = L.polyline([], { color: TOWER, weight: 3, opacity: 0.95 }).addTo(map);
+  endMark = L.circleMarker([S.lat, S.lon], { radius: 4, color: TOWER, fillColor: "#fff", fillOpacity: 1, weight: 2 })
+    .bindTooltip("", { permanent: true, direction: "right", className: "end-label", offset: [6, 0] }).addTo(map);
+  map.on("click", (e) => setLocation(e.latlng.lat, e.latlng.lng));
+  const saved = store.get("layer");
+  segment("layers", saved in LAYERS ? saved : "sat", (v) => setLayer(v));
+  setLayer(saved in LAYERS ? saved : "sat");
+  updateMapLine();
+  fitMap();
+  // Leaflet measures its box once; re-measure whenever the layout settles or changes.
+  let fitted = false;
+  new ResizeObserver(() => {
+    map.invalidateSize();
+    if (!fitted && $("map").clientWidth > 50) { fitted = true; fitMap(); }
+  }).observe($("map"));
+
+  $("enlarge").onclick = () => toggleBigMap();
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape" && $("mapbox").classList.contains("big")) toggleBigMap(false); });
+}
+
+function fitMap() {
+  const end = destination(S.lat, S.lon, S.brg, S.dist * 1000);
+  map.fitBounds(L.latLngBounds([[S.lat, S.lon], end]), { padding: [30, 30], maxZoom: 15 });
+}
+
+function toggleBigMap(force) {
+  const box = $("mapbox"), big = force ?? !box.classList.contains("big");
+  box.classList.toggle("big", big);
+  document.body.classList.toggle("map-open", big);
+  $("enlarge").title = big ? "Shrink map" : "Enlarge map";
+  $("enlarge").classList.toggle("done", big);
+  $("enlarge").innerHTML = big ? "Done"
+    : '<svg viewBox="0 0 24 24" class="ico"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg>';
+  setTimeout(() => { map.invalidateSize(); map.panTo([S.lat, S.lon]); }, 60);
+}
+
+function updateMapMarker(recenter) {
+  if (!map) return;
+  marker.setLatLng([S.lat, S.lon]);
+  if (layerName === "topo" && inUS(S.lat, S.lon) !== layerUS) setLayer("topo");
+  updateMapLine();
+  if (recenter) map.setView([S.lat, S.lon], 16);
+}
+function updateMapLine() {
+  if (!beam) return;
+  const end = destination(S.lat, S.lon, S.brg, S.dist * 1000);
+  beam.setLatLngs([[S.lat, S.lon], end]);
+  endMark.setLatLng(end).setTooltipContent(`${S.brg}° · ${fmtKm(S.dist)}`);
+}
+
+// ------------------------------------------------------------------ rendering
+const fmtAng = (a, edge) => (edge ? `${+a}° (straight up)` : `${+a}°`);
+const sign = (x) => (x > 0 ? "+" : x < 0 ? "−" : "±") + Math.abs(x).toFixed(1);
+
+function render() {
+  const d = last, s = d.summary, R = d.req;
+  const hs = d.heights_ft.slice().sort((a, b) => a - b);
+  const where = R.src === "map" ? `${R.brg}° ${compassName(R.brg)}` : (R.profile_name || "Profile file");
+  const htxt = d.kind === "vertical"
+    ? (R.ant === "v_qw" ? "ground-mounted" : `${fmtLen(hs[0])} ${u()} ${R.ant === "v_hw" ? "feed" : "base"}`)
+    : `${hs.map(fmtLen).join(" / ")} ${u()}`;
+  $("title").textContent = `${d.label} · ${R.band.toUpperCase()}`;
+  $("result-location").textContent = `${htxt} · ${where}` + (R.src === "map" ? ` · ${R.lat.toFixed(4)}, ${R.lon.toFixed(4)}` : "");
+  $("model-note").textContent = d.model.note;
+  $("result-warnings").replaceChildren(...d.warnings.map(t => { const li = document.createElement("li"); li.textContent = t; return li; }));
+  const srcCls = d.source.startsWith("USGS") ? "badge src dep" : "badge src";
+  $("badges").innerHTML = `<span class="badge">${R.band.toUpperCase()} · ${d.freq} MHz</span>` +
+    `<span class="${srcCls}" title="Terrain data source">${d.source}</span>` +
+    `<span class="badge">${d.soil} ground</span>` +
+    (d.kind === "vertical" ? `<span class="badge vert" title="OpenHFTA is horizontal only; verticals use our own ray model">Experimental vertical</span>` : "");
+  $("ant-hint").textContent = d.kind === "vertical"
+    ? "Vertically polarized, our own ray model. Gain ignores radial and near-field ground loss, so a real vertical reads lower, often by 1–3 dB or more with few radials." + (d.note ? " " + d.note : "")
+    : "Generic horizontal model, independent of brand. Exact designs can differ.";
+
+  const approx = (est) => (est ? "≈" : "");
+  $("s-peak").innerHTML = `${approx(s.peak_estimate)}${s.peak[0].toFixed(1)}<small>dBi</small>`;
+  $("s-peak-sub").textContent = `at ${fmtAng(s.peak[1], s.peak_at_edge)} · ` + (s.peak_estimate ? "above 35°, simpler model" : s.peak_scope);
+  const low = s.low_delta;
+  $("s-low").innerHTML = low === null ? "–" : `${sign(low)}<small>dB</small>`;
+  $("s-low").className = "val" + (low >= 1 ? " good" : low <= -1 ? " bad" : "");
+  $("s-low-sub").textContent = `average over ${R.low[0]}–${R.low[1]}°` + (s.high_delta === null ? "" : `; ${sign(s.high_delta)} dB over ${R.high[0]}–${R.high[1]}°`);
+  $("s-flat").innerHTML = `${approx(s.flat_peak_estimate)}${s.flat_peak[0].toFixed(1)}<small>dBi</small>`;
+  $("s-flat-sub").textContent = `at ${fmtAng(s.flat_peak[1], s.flat_peak_at_edge)}` +
+    (s.flat_peak_estimate ? " · above 35°, simpler model" : ", same antenna and height");
+  const slope = s.slope_deg, word = slope > 0.05 ? "Rises" : slope < -0.05 ? "Falls" : "Flat";
+  $("s-ground").innerHTML = word === "Flat" ? "Flat" : `${word} ${Math.abs(slope).toFixed(1)}°`;
+  $("s-ground-sub").textContent = `over the first ${fmtKm(s.slope_over_km)}` +
+    (s.horizon_deg > 0 ? `; hills block the view below ${s.horizon_deg}°` : "; clear view to the horizon");
+
+  const v = $("verdict");
+  const toward = R.src === "map" ? `toward ${compassName(R.brg)}` : "on this profile";
+  const range = `low angles (${R.low[0]}–${R.low[1]}°)`;
+  if (low === null) { v.className = "verdict"; v.textContent = ""; }
+  else if (low >= 1) { v.className = "verdict good"; v.innerHTML = `Your terrain ${toward} <b>helps</b>: about <b>${sign(low)} dB</b> at ${range} compared with the same antenna over flat ground.`; }
+  else if (low <= -1) { v.className = "verdict bad"; v.innerHTML = `Your terrain ${toward} <b>hurts</b>: about <b>${sign(low)} dB</b> at ${range} compared with the same antenna over flat ground.`; }
+  else { v.className = "verdict"; v.innerHTML = `Your terrain ${toward} makes <b>little difference</b> at ${range}: ${sign(low)} dB compared with flat ground.`; }
+
+  drawPattern();
+  drawTerrain();
+
+  const lobeList = (arr) => arr.map(([g, a]) => `<li><b>${g.toFixed(1)} dBi</b> at ${a}°${d.kind === "vertical" || a > 34.5 ? " <span class=estimate-mark title=Experimental>≈</span>" : ""}</li>`).join("");
+  $("lobes-terrain").innerHTML = lobeList(d.lobes.terrain);
+  $("lobes-flat").innerHTML = lobeList(d.lobes.flat);
+  $("sel").querySelector("tbody").innerHTML = d.selected.map((r) =>
+    `<tr class="${r.method === "experimental" ? "estimate-row" : ""}"><td>${r.angle}°${r.method === "experimental" ? ' <span title="Experimental estimate">≈</span>' : ""}</td><td>${r.terrain.toFixed(1).replace("-", "−")}</td><td>${r.flat.toFixed(1).replace("-", "−")}</td>
+     <td class="${r.diff >= 1 ? "pos" : r.diff <= -1 ? "neg" : ""}">${sign(r.diff)}</td></tr>`).join("");
+  renderPins();
+  inspectAngle();
+}
+
+const PLOT_CONFIG = { displayModeBar: false, responsive: true, scrollZoom: false, doubleClick: false,
+  showAxisDragHandles: false, showAxisRangeEntryBoxes: false, editable: false };
+const baseLayout = () => ({
+  font: { family: "Inter, system-ui, sans-serif", size: 12.5, color: "#18222f" },
+  paper_bgcolor: "rgba(0,0,0,0)", plot_bgcolor: "rgba(0,0,0,0)",
+  margin: { t: 12, r: 64, b: 52, l: 64 }, showlegend: false, hovermode: false, dragmode: false,
+  hoverlabel: { bgcolor: "#fff", bordercolor: "#cad4e1", font: { color: "#18222f", family: "Inter, sans-serif" } },
+});
+const axis = (title, extra = {}) => ({ title: { text: title, font: { size: 12.5, color: "#64708a" } }, gridcolor: "#edf1f6", zerolinecolor: "#cad4e1", linecolor: "#cad4e1", fixedrange: true, ...extra });
+
+function drawTerrain() {
+  const d = last, R = d.req, metric = S.units === "m";
+  const div = metric ? 1000 : 1609.344, du = metric ? "km" : "mi", k = metric ? 1 : FT_PER_M;
+  const x = d.profile.d_m.map((m) => m / div);
+  const base = d.profile.h_m[0] * k;
+  const rel = d.profile.h_m.map((h) => h * k - base);
+  const tops = d.heights_ft.map((h) => toDisp(h));
+  const top = Math.max(...tops);
+  const tx = -(R.move / FT_PER_M) / div;
+  const lo = Math.min(0, ...rel), hi = Math.max(top, ...rel), pad = (hi - lo) * 0.12 + 5;
+  const range = [lo - pad * 0.6, hi + pad];
+  const traces = [
+    { x, y: rel, type: "scatter", mode: "lines", fill: "tozeroy", line: { color: NAVY, width: 2.2, shape: "spline", smoothing: 0.4 },
+      fillcolor: "rgba(18,60,110,0.13)", hovertemplate: `%{x:.2f} ${du}: %{y:+.0f} ${u()}<extra></extra>` },
+    { x, y: rel.map((r) => r + base), yaxis: "y2", type: "scatter", mode: "lines", line: { width: 0 }, hoverinfo: "skip", opacity: 0 },
+    { x: [tx, tx], y: [0, top], type: "scatter", mode: "lines", line: { color: TOWER, width: 3 }, hoverinfo: "skip" },
+    { x: tops.map(() => tx), y: tops, type: "scatter", mode: "markers", hovertemplate: `%{y:.0f} ${u()} above the tower base<extra></extra>`,
+      marker: { symbol: "line-ew", size: 18, line: { width: 4, color: TOWER } } },
+  ];
+  const layout = {
+    ...baseLayout(),
+    xaxis: axis(`Distance from tower (${du})`, { zeroline: false }),
+    yaxis: axis(`Height vs. tower base (${u()})`, { range }),
+    yaxis2: axis(`Above sea level (${u()})`, { overlaying: "y", side: "right", range: [range[0] + base, range[1] + base], showgrid: false, tickformat: ",.0f" }),
+    annotations: [{ x: tx, y: top, xanchor: "left", xshift: 10, showarrow: false,
+      text: `<b>${Math.round(top)} ${u()}</b> (${Math.round(top + base).toLocaleString()} ${u()} MSL)`, font: { color: TOWER, size: 12.5 } }],
+  };
+  terrCtx = { x, rel, base, du };
+  Plotly.react("terrain-chart", traces, layout, PLOT_CONFIG).then(() => terrainCursor(null));
+  const gm = d.profile.h_m[0];
+  $("terrain-cap").textContent = (R.src === "map" ? `Tower at ${R.lat.toFixed(5)}, ${R.lon.toFixed(5)}, ` : "") +
+    `ground ${Math.round(gm)} m / ${Math.round(gm * FT_PER_M).toLocaleString()} ft. ` +
+    (R.src === "map" ? `Heading ${R.brg}° ${compassName(R.brg)}; ` : "") +
+    `${d.source} terrain every ${Math.round(d.spacing_m)} m to ${fmtKm((d.profile.d_m.at(-1) / 1000).toFixed(1))}.`;
+}
+
+// ARRL-style log scale for the polar plot: 0 dB at the outer ring.
+const logR = (db) => Math.pow(0.89, -Math.max(Math.min(db, 0), -40) / 2);
+
+function drawPattern() {
+  const d = last, R = d.req, A = d.angles;
+  const series = [
+    ...pins.map((p, i) => ({ name: p.label, g: p.gain, color: PIN_COLORS[i % PIN_COLORS.length], dash: "dot", width: 2 })),
+    { name: "Flat ground", g: d.flat, color: AMBER, dash: "dash", width: 2.2 },
+    { name: "Your terrain", g: d.gain, color: NAVY, dash: "solid", width: 2.8 },
+  ];
+  const ref = Math.max(...d.gain, ...d.flat, ...pins.flatMap((p) => p.gain));
+  const pk = A.indexOf(d.summary.peak[1]);
+  let traces, layout;
+  if (S.view === "polar") {
+    const r = (g) => g.map((v) => logR(v - ref));
+    traces = [
+      { type: "barpolar", theta: [(R.low[0] + R.low[1]) / 2], width: [R.low[1] - R.low[0]], r: [1],
+        marker: { color: "rgba(31,122,73,0.08)", line: { width: 0 } }, hoverinfo: "skip" },
+      { type: "scatterpolar", mode: "lines", theta: [0, ...A, A.at(-1)], r: [0, ...r(d.gain), 0], fill: "toself",
+        fillcolor: "rgba(18,60,110,0.16)", line: { width: 0 }, hoverinfo: "skip" },
+      ...series.flatMap((s) => {
+        const cut = d.kind === "horizontal" ? A.findIndex(a => a >= d.model_from) : 0;
+        const part = (start, end, approx) => ({ type: "scatterpolar", mode: "lines", theta: A.slice(start, end), r: r(s.g.slice(start, end)), name: s.name,
+          customdata: s.g.slice(start, end), line: { color: s.color, dash: approx ? "dot" : s.dash, width: s.width },
+          hovertemplate: `%{theta}°: %{customdata:.1f} dBi${approx ? " · estimate" : ""}<extra>${escapeHtml(s.name)}</extra>` });
+        return cut ? [part(0, cut, false), part(cut - 1, A.length, true)] : [part(0, A.length, true)];
+      }),
+      { type: "scatterpolar", mode: "markers", theta: [A[pk]], r: [logR(d.gain[pk] - ref)], marker: { color: NAVY, size: 8 },
+        customdata: [d.gain[pk]], hovertemplate: "Peak %{customdata:.1f} dBi at %{theta}°<extra></extra>" },
+      { type: "scatterpolar", mode: "markers", theta: d.nulls.map((n) => n[1]), r: d.nulls.map((n) => logR(n[0] - ref)),
+        customdata: d.nulls.map((n) => n[0]), marker: { symbol: "circle-x-open", size: 12, color: NAVY, line: { width: 1.5 } },
+        hovertemplate: "Deep null at %{theta}°: %{customdata:.1f} dBi<extra></extra>" },
+    ];
+    layout = { ...baseLayout(), margin: { t: 30, r: 16, b: 34, l: 24 },
+      polar: { sector: [0, 90], bgcolor: "rgba(0,0,0,0)", hole: 0, domain: { x: [0, 1], y: [0, 1] },
+        radialaxis: { range: [0, 1], tickvals: RINGS.map(logR), ticktext: RINGS.map((db) => (db ? `${db}` : "0 dB")),
+          angle: 0, tickangle: 0, gridcolor: "#e3e8ef", linecolor: "#cad4e1", tickfont: { size: 11, color: "#64708a" }, showline: true },
+        angularaxis: { direction: "counterclockwise", rotation: 0, tickvals: [0, 10, 20, 30, 35, 40, 50, 60, 70, 80, 90],
+          ticktext: ["0°", "10°", "20°", "30°", "", "40°", "50°", "60°", "70°", "80°", "90°"],
+          gridcolor: "#edf1f6", linecolor: "#cad4e1", tickfont: { size: 11.5 } } },
+ };
+    $("ringnote").innerHTML = `Outer ring = <b>${ref.toFixed(1)} dBi</b> · dotted curves: experimental estimates`;
+    $("pattern-cap").textContent = "Elevation angle runs counterclockwise from the horizon (0°) to straight up (90°). " +
+      "Rings are dB below the strongest point on a log scale, as in ARRL plots. " +
+      (d.kind === "vertical" ? "Vertical: our own ray model at all angles." : "Solid curves: OpenHFTA through 34.5°. Dotted curves above that: experimental estimates.");
+  } else {
+    const clip = (g) => g.map((v) => Math.max(v, FLOOR_DB));
+    traces = series.map((s) => ({ type: "scatter", mode: "lines", x: A, y: clip(s.g), customdata: s.g, name: s.name,
+      line: { color: s.color, dash: s.dash, width: s.width },
+      fill: s.name === "Your terrain" ? "tozeroy" : "none", fillcolor: "rgba(18,60,110,0.08)",
+      hovertemplate: `%{x}°: %{customdata:.1f} dBi<extra>${escapeHtml(s.name)}</extra>` }));
+    traces.push({ type: "scatter", mode: "markers", x: [A[pk]], y: [d.gain[pk]], marker: { color: NAVY, size: 9 }, hovertemplate: "Peak %{y:.1f} dBi at %{x}°<extra></extra>" });
+    traces.push({ type: "scatter", mode: "markers", x: d.nulls.map((n) => n[1]), y: d.nulls.map((n) => Math.max(n[0], FLOOR_DB)),
+      marker: { symbol: "circle-x-open", size: 13, color: NAVY, line: { width: 1.5 } }, hovertemplate: "Deep null at %{x}°<extra></extra>" });
+    layout = { ...baseLayout(), margin: { t: 12, r: 20, b: 52, l: 60 },
+      xaxis: axis("Elevation (takeoff) angle", { range: [0, 90.5], ticksuffix: "°", dtick: 10, zeroline: false }),
+      yaxis: axis("Gain (dBi)", { range: [FLOOR_DB, ref + 2], zeroline: false }),
+      shapes: [{ type: "rect", xref: "x", yref: "paper", x0: R.low[0], x1: R.low[1], y0: 0, y1: 1, fillcolor: "rgba(31,122,73,0.07)", line: { width: 0 }, layer: "below" }] };
+    $("ringnote").textContent = "";
+    if (d.kind === "horizontal") {
+      layout.shapes.push({ type: "rect", xref: "x", yref: "paper", x0: 34.5, x1: 90, y0: 0, y1: 1, fillcolor: "rgba(195,131,54,0.07)", line: { color: "#9aa7ba", dash: "dot", width: 1 } });
+      layout.annotations = [{ x: 35, y: 1, yref: "paper", xanchor: "left", yanchor: "top", xshift: 6, showarrow: false,
+        text: "experimental continuation", font: { size: 11.5, color: "#64708a" } }];
+    }
+    $("pattern-cap").textContent = "Gain toward the beam heading at each elevation angle. Solid navy: your terrain. Dashed amber: the same antenna and height over flat ground. " +
+      (d.kind === "vertical" ? "Vertical: our own ray model." : "Shaded region above 34.5°: experimental continuation; a peak found there is marked ≈.");
+  }
+  patternCtx = { ref };
+  if (!cursorPinned || cursorAngle === null) cursorAngle = d.summary.peak[1];
+  $("angle-pick").value = cursorAngle;
+  Plotly.react("pattern-chart", traces, layout, PLOT_CONFIG).then(drawCursor);
+  $("pin-legend").innerHTML = pins.map((p, i) => `<span class="pin-sw" style="border-color:${PIN_COLORS[i % PIN_COLORS.length]}"></span>${escapeHtml(p.label)}`).join(" ");
+}
+
+function renderPins() {
+  $("pins").innerHTML = "";
+  $("pins-empty").hidden = pins.length > 0;
+  const R = last.req;
+  pins.forEach((p, i) => {
+    const li = document.createElement("li");
+    const lowIdx = last.angles.map((a, j) => (a >= R.low[0] && a <= R.low[1] ? j : -1)).filter((j) => j >= 0);
+    const delta = lowIdx.reduce((s, j) => s + p.gain[j] - last.gain[j], 0) / Math.max(lowIdx.length, 1);
+    li.innerHTML = `<span class="pin-sw" style="border-color:${PIN_COLORS[i % PIN_COLORS.length]}"></span>
+      <span class="lbl">${escapeHtml(p.label)}: peak ${Math.max(...p.gain).toFixed(1)} dBi, <b>${sign(delta)} dB</b> vs. current at ${R.low[0]}–${R.low[1]}°</span>
+      <button title="Remove" aria-label="Remove">✕</button>`;
+    li.querySelector("button").onclick = () => { pins.splice(i, 1); drawPattern(); renderPins(); };
+    $("pins").appendChild(li);
+  });
+}
+
+function escapeHtml(s) { return String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c])); }
+
+async function runSweep() {
+  if (S.src !== "map") return;
+  const btn = $("sweep-go");
+  btn.disabled = true; btn.textContent = "Running…";
+  try {
+    const req = snapshot(), generation = seq;
+    const step = $("sweep-step").value;
+    const r = await fetch(`/api/sweep?step=${step}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload(req)) });
+    const d = await r.json();
+    if (!r.ok) throw new Error(d.detail || "Sweep failed");
+    if (generation !== seq) return;
+    const z = d.angles.map((_, j) => d.delta.map((row) => row[j]));
+    const flatAll = d.delta.flat().map(Math.abs).sort((a, b) => a - b);
+    const lim = Math.min(10, flatAll[Math.floor(flatAll.length * 0.98)] || 1);
+    $("sweep-chart").hidden = false;
+    await Plotly.react("sweep-chart", [{ type: "heatmap", x: d.bearings, y: d.angles, z, zmin: -lim, zmax: lim,
+      colorscale: [[0, "#b3352b"], [0.5, "#f7f7f7"], [1, "#123c6e"]],
+      colorbar: { title: { text: "dB vs flat", side: "right" }, thickness: 12 },
+      hovertemplate: "Heading %{x}°, %{y}°: %{z:+.1f} dB<extra></extra>" }],
+      { ...baseLayout(), margin: { t: 12, r: 20, b: 52, l: 60 },
+        xaxis: axis("Heading", { ticksuffix: "°", dtick: 45 }), yaxis: axis("Elevation angle", { ticksuffix: "°" }),
+        shapes: [{ type: "line", x0: S.brg, x1: S.brg, yref: "paper", y0: 0, y1: 1, line: { color: "#18222f", dash: "dot", width: 1 } }] },
+      PLOT_CONFIG);
+    sweepCtx = d;
+    $("sweep-readout").innerHTML = '<span class="muted">Point at a column to read it; click to use that heading.</span>';
+  } catch (e) { showError(e.message); }
+  finally { btn.disabled = false; btn.textContent = "Run"; }
+}
+
+function download(name, text, type = "text/plain") {
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([text], { type }));
+  a.download = name; a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+
+// ------------------------------------------------------------------ wiring
+async function init() {
+  document.querySelectorAll('a[href^="#"]').forEach(a => a.addEventListener("click", e => {
+    const target = document.querySelector(a.getAttribute("href"));
+    if (target) {
+      e.preventDefault();
+      if (target.tagName === "DETAILS") target.open = true;
+      target.scrollIntoView({ behavior: "smooth", block: "start" });
+    }
+  }));
+  readHash();
+  options = await (await fetch("/api/options")).json();
+  const group = (kind, label) => `<optgroup label="${label}">` + options.antennas.filter((a) => a.kind === kind)
+    .map((a) => `<option value="${a.id}">${a.label}</option>`).join("") + "</optgroup>";
+  const hasVert = options.antennas.some((a) => a.kind === "vertical");
+  $("ant").innerHTML = hasVert ? group("horizontal", "Horizontal") + group("vertical", "Vertical")
+    : options.antennas.map((a) => `<option value="${a.id}">${a.label}</option>`).join("");
+  $("soil").innerHTML = options.soils.map((s) => `<option value="${s.id}">${s.label}</option>`).join("");
+  if (!options.antennas.some((a) => a.id === S.ant)) {
+    // links to a vertical (now hidden) open as a dipole at a sensible height
+    if (isVert(S.ant)) { S.ant = "dipole"; S.n = 1; S.hs = [S.hs[0] >= 10 ? S.hs[0] : 35]; }
+    else S.ant = "3el";
+  }
+  if (!options.bands.includes(S.band)) S.band = "20m";
+  $("ant").value = S.ant; $("soil").value = S.soil;
+  $("band").innerHTML = options.bands.map((b) => `<button data-v="${b}">${b.toUpperCase()}</button>`).join("");
+
+  $("custom").value = S.custom;
+  for (const [k, w] of [["low", S.low], ["high", S.high]]) { $(k + "0").value = w[0]; $(k + "1").value = w[1]; }
+  $("diff").checked = S.diff;
+  $("angle-pick").addEventListener("input", (e) => setCursor(+e.target.value, true));
+  bindLayer("pattern-layer", (x, y) => { const a = patternAngleAt(x, y); if (a !== null) setCursor(a, true); });
+  bindLayer("terrain-layer", (x) => terrainCursor(x));
+  bindLayer("sweep-layer", (x, y) => sweepRead(x, y), (x, y) => { const p = sweepRead(x, y); if (p) setHeading(p.b); });
+  $("pattern-chart").on?.("plotly_afterplot", drawCursor);
+  segment("band", S.band, (v) => { S.band = v; stackNote(); schedule(); });
+  segment("stack", S.n, (v) => setStack(+v));
+  segment("units", S.units, setUnits);
+  segment("view", S.view, (v) => { S.view = v; writeHash(); if (last) drawPattern(); });
+
+  buildCompass();
+  initMap();
+  setHeading(S.brg, false);
+  setLocation(S.lat, S.lon, false);
+  setUnits(S.units);
+
+  $("brg").addEventListener("input", (e) => setHeading(+e.target.value));
+  $("lat").addEventListener("change", () => setLocation($("lat").value, S.lon, true, true));
+  $("lon").addEventListener("change", () => setLocation(S.lat, $("lon").value, true, true));
+  $("ant").addEventListener("change", (e) => setAntenna(e.target.value));
+  $("soil").addEventListener("change", (e) => { S.soil = e.target.value; schedule(); });
+  $("dist").addEventListener("change", (e) => { S.dist = +e.target.value; updateMapLine(); schedule(); });
+  // keep each window inside 0.25-90° and at least 0.25° wide, so the server never rejects it
+  const windowFrom = (a, b, fallback) => {
+    let w = [+$(a).value, +$(b).value].map((v) => (Number.isFinite(v) ? Math.min(90, Math.max(0.25, v)) : NaN));
+    if (w.some(Number.isNaN)) w = fallback.slice();
+    w.sort((x, y) => x - y);
+    if (w[1] - w[0] < 0.25) { if (w[1] <= 89.75) w[1] = w[0] + 0.25; else w[0] = w[1] - 0.25; }
+    $(a).value = w[0]; $(b).value = w[1];
+    return w;
+  };
+  ["low0", "low1", "high0", "high1"].forEach((id) => $(id).addEventListener("change", () => {
+    S.low = windowFrom("low0", "low1", S.low);
+    S.high = windowFrom("high0", "high1", S.high);
+    schedule();
+  }));
+  $("custom").addEventListener("input", (e) => { S.custom = e.target.value; stackNote(); schedule(500); });
+  $("move").addEventListener("change", (e) => { S.move = fromDisp(Math.max(0, +e.target.value || 0)); schedule(); });
+  $("diff").addEventListener("change", (e) => { S.diff = e.target.checked; schedule(); });
+
+  const find = async () => {
+    const q = $("find-q").value.trim();
+    if (!q) return;
+    $("find-msg").textContent = "Looking up…";
+    try {
+      const r = await fetch(`/api/find?q=${encodeURIComponent(q)}`);
+      const d = await r.json();
+      if (!r.ok) throw new Error(d.detail);
+      setLocation(d.lat, d.lon, true, true);
+      $("find-msg").textContent = `Found ${d.label}. Now tap the tower base on the map.`;
+    } catch (e) { $("find-msg").textContent = e.message; }
+  };
+  $("find-go").onclick = find;
+  $("find-q").addEventListener("keydown", (e) => e.key === "Enter" && find());
+  $("locate").onclick = () => {
+    if (!navigator.geolocation) { $("find-msg").textContent = "This browser can't share its location."; return; }
+    $("find-msg").textContent = "Asking your browser for this device's position…";
+    navigator.geolocation.getCurrentPosition(
+      (p) => { setLocation(p.coords.latitude, p.coords.longitude, true, true); $("find-msg").textContent = "Using this device's position. Tap the tower base on the map to fine-tune."; },
+      (e) => { $("find-msg").textContent = `Couldn't get your location (${e.message}).`; },
+      { enableHighAccuracy: true, timeout: 15000 });
+  };
+
+
+  $("pin").onclick = () => {
+    if (!last) return;
+    const R = last.req;
+    const hs = last.heights_ft.slice().sort((a, b) => a - b).map(fmtLen).join("/");
+    const where = R.src === "map" ? `${R.brg}° ${compassName(R.brg)}` : R.profile_name;
+    pins.push({ label: `${last.label} ${hs} ${u()}, ${R.band.toUpperCase()}, ${where}`, gain: last.gain.slice(), req: structuredClone(R) });
+    drawPattern(); renderPins();
+  };
+  $("sweep-go").onclick = runSweep;
+  $("dl-csv").onclick = () => last && download("pattern.csv",
+    "elevation_deg,terrain_dbi,flat_dbi,method\n" + last.angles.map((a, i) => `${a},${last.gain[i]},${last.flat[i]},${last.kind === "vertical" || a >= last.model_from ? "experimental" : "OpenHFTA"}`).join("\n") + "\n", "text/csv");
+  $("dl-pro").onclick = () => last && download(`profile_${last.req.src === "map" ? last.req.brg : "file"}.PRO`,
+    "meters\n" + last.profile.d_m.map((d, i) => `${d.toFixed(1).padStart(12)} ${last.profile.h_m[i].toFixed(1).padStart(8)}`).join("\n") + "\n");
+  $("copy-link").onclick = async () => {
+    if (S.src === "file") { showError("Uploaded profile contents stay on this computer and cannot be included in a link. Download the .PRO file to share it."); return; }
+    if (last) writeHash({ ...last.req, view: S.view });
+    try { await navigator.clipboard.writeText(location.href); $("copy-link").textContent = "Link copied"; }
+    catch { $("copy-link").textContent = "Copy the address bar"; }
+    setTimeout(() => ($("copy-link").textContent = "Copy link to this result"), 2000);
+  };
+
+  // info tooltips open toward whichever side has room
+  document.querySelectorAll(".info").forEach((b) => {
+    const place = () => {
+      const r = b.getBoundingClientRect(), room = 140;
+      b.dataset.side = r.left < room ? "r" : innerWidth - r.right < room ? "l" : "c";
+    };
+    b.addEventListener("pointerenter", place);
+    b.addEventListener("focus", place);
+    b.addEventListener("click", (e) => e.preventDefault());
+  });
+
+  if (isVert(S.ant)) { S.n = 1; S.hs = [S.hs[0] ?? VERT_DEFAULT_FT[S.ant]]; }
+  kindUI();
+  buildHeights();
+  schedule(0);
+}
+
+function inspectAngle() { drawCursor(); }
+
+// ------------------------------------------------------------------ chart cursors
+// A transparent layer sits over each chart and takes the mouse/touch, so Plotly
+// never zooms or pans. Mouse: hover moves the cursor. Touch: tap or drag sideways
+// (vertical swipes scroll the page).
+let cursorAngle = null, cursorPinned = false, patternCtx = null, terrCtx = null, sweepCtx = null;
+const SVGNS = "http://www.w3.org/2000/svg";
+
+function bindLayer(id, onMove, onTap) {
+  const layer = $(id);
+  let down = false;
+  const pos = (e) => { const r = layer.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
+  layer.addEventListener("pointermove", (e) => { if (e.pointerType === "mouse" || down) onMove(...pos(e)); });
+  layer.addEventListener("pointerdown", (e) => { down = true; onMove(...pos(e)); });
+  layer.addEventListener("pointerup", (e) => { if (down && onTap) onTap(...pos(e)); down = false; });
+  layer.addEventListener("pointercancel", () => { down = false; });
+}
+
+function svgOf(id) { const s = $(id).querySelector("svg"); s.replaceChildren(); return s; }
+function svgEl(svg, tag, attrs) {
+  const el = document.createElementNS(SVGNS, tag);
+  for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, v);
+  svg.appendChild(el);
+  return el;
+}
+
+function patternAngleAt(x, y) {
+  const fl = $("pattern-chart")._fullLayout;
+  if (!fl) return null;
+  let a;
+  if (S.view === "polar") {
+    const p = fl.polar && fl.polar._subplot;
+    if (!p) return null;
+    a = (Math.atan2(Math.max(p.cy - y, 0), Math.max(x - p.cx, 0)) * 180) / Math.PI;
+  } else {
+    const xa = fl.xaxis;
+    if (!xa) return null;
+    a = xa.p2l(x - xa._offset);
+  }
+  return Math.min(90, Math.max(0.25, Math.round(a * 4) / 4));
+}
+
+function setCursor(a, pinned) {
+  cursorAngle = Math.min(90, Math.max(0.25, Math.round(a * 4) / 4));
+  if (pinned) cursorPinned = true;
+  $("angle-pick").value = cursorAngle;
+  drawCursor();
+}
+
+function drawCursor() {
+  const svg = svgOf("pattern-layer");
+  if (!last || cursorAngle === null || !patternCtx) return;
+  const gd = $("pattern-chart"), fl = gd._fullLayout;
+  const i = Math.max(0, Math.min(last.angles.length - 1, Math.round(cursorAngle * 4) - 1));
+  const a = last.angles[i], g = last.gain[i], f = last.flat[i];
+  const est = last.kind === "vertical" || a >= last.model_from;
+  let x1, y1, x2, y2, dx, dy;
+  if (S.view === "polar" && fl && fl.polar && fl.polar._subplot) {
+    const p = fl.polar._subplot, t = (a * Math.PI) / 180, rr = logR(g - patternCtx.ref) * p.radius;
+    [x1, y1, x2, y2] = [p.cx, p.cy, p.cx + p.radius * Math.cos(t), p.cy - p.radius * Math.sin(t)];
+    [dx, dy] = [p.cx + rr * Math.cos(t), p.cy - rr * Math.sin(t)];
+  } else if (fl && fl.xaxis && fl.yaxis) {
+    const xa = fl.xaxis, ya = fl.yaxis, X = xa._offset + xa.l2p(a);
+    [x1, y1, x2, y2] = [X, ya._offset, X, ya._offset + ya._length];
+    [dx, dy] = [X, ya._offset + ya.l2p(Math.max(g, FLOOR_DB))];
+  } else return;
+  svgEl(svg, "line", { x1, y1, x2, y2, stroke: "#18222f", "stroke-width": 1.2, "stroke-dasharray": "2 4", opacity: 0.75 });
+  svgEl(svg, "circle", { cx: dx, cy: dy, r: 5.5, fill: NAVY, stroke: "#fff", "stroke-width": 2 });
+  const n1 = (v) => v.toFixed(1).replace("-", "−");
+  $("angle-readout").innerHTML = `<b>${a}°: ${n1(g)} dBi</b> (flat ${n1(f)}) · ${sign(g - f)} dB vs flat` +
+    (est ? ' <span class="muted">· ≈ estimate</span>' : "");
+}
+
+function terrainCursor(x) {
+  const svg = svgOf("terrain-layer"), out = $("terrain-readout");
+  const fl = $("terrain-chart")._fullLayout;
+  if (!terrCtx || !fl || !fl.xaxis || x === null) {
+    out.innerHTML = '<span class="muted">Point at the chart to read the ground height.</span>';
+    return;
+  }
+  const xa = fl.xaxis, ya = fl.yaxis, v = xa.p2l(x - xa._offset), X = terrCtx.x;
+  let i = 0;
+  for (let j = 1; j < X.length; j++) if (Math.abs(X[j] - v) < Math.abs(X[i] - v)) i = j;
+  const px = xa._offset + xa.l2p(X[i]), py = ya._offset + ya.l2p(terrCtx.rel[i]);
+  svgEl(svg, "line", { x1: px, y1: ya._offset, x2: px, y2: ya._offset + ya._length, stroke: "#18222f", "stroke-width": 1.2, "stroke-dasharray": "2 4", opacity: 0.75 });
+  svgEl(svg, "circle", { cx: px, cy: py, r: 5, fill: NAVY, stroke: "#fff", "stroke-width": 2 });
+  const rel = terrCtx.rel[i];
+  out.innerHTML = `<b>${X[i].toFixed(2)} ${terrCtx.du}:</b> ${rel >= 0 ? "+" : "−"}${Math.abs(Math.round(rel))} ${u()} vs the tower base` +
+    ` <span class="muted">(${Math.round(rel + terrCtx.base).toLocaleString()} ${u()} above sea level)</span>`;
+}
+
+function sweepRead(x, y) {
+  const fl = $("sweep-chart")._fullLayout;
+  if (!sweepCtx || !fl || !fl.xaxis) return null;
+  const xa = fl.xaxis, ya = fl.yaxis, bv = xa.p2l(x - xa._offset), av = ya.p2l(y - ya._offset);
+  const near = (arr, v) => arr.reduce((best, cur, j) => (Math.abs(cur - v) < Math.abs(arr[best] - v) ? j : best), 0);
+  const bi = near(sweepCtx.bearings, bv), ai = near(sweepCtx.angles, av);
+  const b = sweepCtx.bearings[bi], a = sweepCtx.angles[ai], z = sweepCtx.delta[bi][ai];
+  $("sweep-readout").innerHTML = `<b>Heading ${b}°, ${a}°:</b> ${sign(z)} dB vs flat <span class="muted">· click to use this heading</span>`;
+  return { b, a, z };
+}
+
+init().catch(e => { showError("Couldn't load the app: " + e.message); setBusy(false); });

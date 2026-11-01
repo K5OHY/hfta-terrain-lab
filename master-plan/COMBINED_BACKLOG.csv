@@ -1,0 +1,33 @@
+﻿ID,Priority,Milestone,Work item,Acceptance check,Origin,Depends on,Effort,Status
+MP01,P0,M0,Snapshot and version baseline,Record code dependencies binary hashes and outputs; preserve rollback,Both reviews; Claude p9,None,S,Planned
+MP02,P0,M0,Probe Linux and target-host feasibility,Identify architecture and toolchain; load Linux core and run numeric fixtures without production changes,Claude p8; Codex E,MP01,S/M,Planned
+MP03,P0,M1,Build independent reference suite,Authorized original outputs plus analytic fixtures; isolate missing CLI dependencies; document tolerances,Codex T05; Claude accuracy,MP01,L,Planned
+MP04,P0,M1,Preserve terrain geometry in reduction,Ridges slopes horizon features and endpoints retained within an explicit budget; dense and engine profiles inspectable,Codex T01,MP01,M,Planned
+MP05,P0,M1,Fix setback point budget,Full profile plus setback retains terminal feature and identical transformed geometry across methods,Codex T02,MP04,S,Planned
+MP06,P0,M1,Define peak and method contract,Core and full estimated peaks distinguished across cards lobes pins tables CSV and reports,Codex T03; Claude full-angle UI,MP01,S,Planned
+MP07,P0,M1,Name and test score definitions,Mean dB power ratio and FOM distinguished; fixtures cover null-heavy examples and normalization,Codex T04; Claude terrain score,MP03,S/M,Planned
+MP08,P0,M1,Investigate soil and boundary behavior,Compare original analytic and installed-core cases; document compatibility decision instead of tuning to JK,Claude p4; Codex probes,MP03,M,Planned
+MP09,P0,M1,Reconcile documentation and labels,Range scope and validation claims agree in UI API documentation and exports,Both reviews,MP06;MP07;MP08,S,Planned
+MP10,P1,M2,Acquire native-resolution terrain windows,Compare controlled source products across representative terrain; retain near-site detail without giant downloads,Claude p6; Codex T07,MP04,M,Planned
+MP11,P1,M2,Retain provenance and versioned caches,Store product resolution datum interpolation retrieval version reduction and fallback; refresh and atomic writes tested,Codex T08; Claude source labels,MP10,M,Planned
+MP12,P1,M2,Bound network and compute work,Cold warm failed and canceled requests measured; deadlines cache budgets and sweep concurrency enforced,Claude first-look speed; Codex T09,MP02,M,Planned
+MP13,P1,M2,Show purpose-specific sensitivity,Separate pin uncertainty alternative locations heading sectors and height tolerances; expose ranking changes without CI claims,Both reviews,MP03;MP10,M,Planned
+MP14,P1,M3,Add exact frequency input,MHz persists in links projects and all comparisons while band presets remain available,Codex T11,MP06,S,Planned
+MP15,P1,M3,Import arrival statistics and verify FOM,Source path band coverage and weighting explicit; verified reference cases pass and missing probability visible,Both reviews,MP03;MP07,M,Planned
+MP16,P2,Later,Evaluate VOACAP generation and context,Document climatology and current-context separation; MUF geometry not labeled live arrival probability,Claude p9; Codex S13; consolidation check,MP15,L,Planned
+MP17,P1,M3,Save reproducible named projects,Export and reimport inputs raw and reduced terrain provenance versions and result arrays,Codex T13; Claude reports,MP06;MP11,M,Planned
+MP18,P2,M3,Optimize practical heights and stacks,Objective and constraints explicit; stable rankings under perturbation; no isolated-spike recommendations,Codex T14; comparison research,MP13;MP15,M,Planned
+MP19,P2,Later,Design arbitrary free-space pattern import,Specify phase polarization orientation frequency and normalization; no double ground reflection,Both reviews,MP03;MP06,L,Planned
+MP20,P2,Later,Independently qualify vertical models,Radial ground-loss shadow and normalization cases checked before enabling flag,Codex T22; Claude hidden verticals,MP03,L,Planned
+MP21,P1,M4,Prototype native shell and focused component,Compare accessibility synchronization and maintainability while preserving useful map and chart interactions,Claude option A; Codex native adapter,MP06;MP17,M,Planned
+MP22,P1,M4,Simplify controls and apply FarField theme,Three setup groups; advanced settings collapsed; light and dark themes; no lost controls in stylesheet consolidation,Both reviews,MP21,M,Planned
+MP23,P2,M4,Prototype beam-line heading drag,Map and compass stay synchronized; touch drag does not fight page scroll,Claude p7,MP21,S/M,Planned
+MP24,P1,M4,Clarify chart methods scales and floors,Experimental ranges distinct from saved pins; clipped nulls labeled; polar reference behavior explicit,Codex T17; Claude consistency,MP06;MP21,S,Planned
+MP25,P1,M4,Create one-page result PDF,Map profile pattern score definition provenance and key limits included with readable print layout,Claude p7; Codex projects,MP07;MP11;MP17,M,Planned
+MP26,P1,M4,Test phone keyboard and accessibility,Real phone cursor compass map and scroll checks; contrast focus and touch targets verified,Both reviews,MP22;MP24,M,Planned
+MP27,P1,M1/M5,Extract framework-independent calculation package,Same fixtures match FastAPI and Streamlit adapters; no duplicated physics or shared private project state,Both reviews,MP05;MP06;MP07,M,Planned
+MP28,P1,M5,Build reproducible Linux artifact,Pinned source compiler and environment; Windows versus Linux outputs compared; no per-rerun compilation,Both reviews,MP02;MP03,L,Planned
+MP29,P1,M5,Add Terrain analysis page to beta,Precise pin confirmed; meaningful shared units band and location; existing FarField tests pass,Both reviews,MP15;MP17;MP26;MP27;MP28,M,Planned
+MP30,P1,M5,Verify simultaneous sessions and rollback,Core serialized or isolated; private sessions separated; workloads bounded; previous beta restore tested,Codex T21; hosting review,MP12;MP29,M,Planned
+MP31,P1,M5,Run beta trial and release checklist,All acceptance evidence recorded; unresolved differences visible; main unchanged until promotion criteria met,Both reviews,MP30,M,Planned
+MP32,P2,M6,Compare models with controlled RBN/WSPR tests,Matched within-receiver comparisons with power timing and noise confounders; no inferred elevation ground truth,Both reviews,MP15;MP29,L,Planned

@@ -1,0 +1,153 @@
+{
+  "pages": {
+    "jk-alhp": {
+      "url": "https://jkantennas.com/jk-tools/alhp/",
+      "status": 200,
+      "bytes": 31594
+    },
+    "hfta-x-about": {
+      "url": "https://hfta.ea5ra.com/about",
+      "status": 200,
+      "bytes": 6721
+    },
+    "tera-mom": {
+      "url": "https://www.k6tu.net/2026/08/10/tera-new-release-method-of-moments/",
+      "status": 200,
+      "bytes": 112165
+    },
+    "tera-dem": {
+      "url": "https://www.k6tu.net/2026/09/26/new-digital-elevation-model-for-non-us-locations/",
+      "status": 200,
+      "bytes": 108129
+    }
+  },
+  "usgs": {
+    "points_lat_lon": [
+      [
+        32.23338,
+        -101.48916
+      ],
+      [
+        32.23359260208344,
+        -101.48896363295762
+      ],
+      [
+        32.233805203863255,
+        -101.48876726499628
+      ],
+      [
+        32.23423040651195,
+        -101.48837452631699
+      ],
+      [
+        32.235506007170294,
+        -101.48719628822448
+      ]
+    ],
+    "getSamples": {
+      "samples": [
+        {
+          "location": {
+            "x": -101.48916,
+            "y": 32.23338,
+            "spatialReference": {
+              "wkid": 4326,
+              "latestWkid": 4326
+            }
+          },
+          "locationId": 0,
+          "value": "852.062561035",
+          "rasterId": 107411,
+          "resolution": 1
+        },
+        {
+          "location": {
+            "x": -101.48896363295762,
+            "y": 32.23359260208344,
+            "spatialReference": {
+              "wkid": 4326,
+              "latestWkid": 4326
+            }
+          },
+          "locationId": 1,
+          "value": "849.513122559",
+          "rasterId": 107411,
+          "resolution": 1
+        },
+        {
+          "location": {
+            "x": -101.48876726499628,
+            "y": 32.233805203863255,
+            "spatialReference": {
+              "wkid": 4326,
+              "latestWkid": 4326
+            }
+          },
+          "locationId": 2,
+          "value": "834.450805664",
+          "rasterId": 107411,
+          "resolution": 1
+        },
+        {
+          "location": {
+            "x": -101.48837452631699,
+            "y": 32.23423040651195,
+            "spatialReference": {
+              "wkid": 4326,
+              "latestWkid": 4326
+            }
+          },
+          "locationId": 3,
+          "value": "808.252868652",
+          "rasterId": 107411,
+          "resolution": 1
+        },
+        {
+          "location": {
+            "x": -101.48719628822448,
+            "y": 32.235506007170294,
+            "spatialReference": {
+              "wkid": 4326,
+              "latestWkid": 4326
+            }
+          },
+          "locationId": 4,
+          "value": "787.694641113",
+          "rasterId": 107411,
+          "resolution": 1
+        }
+      ]
+    },
+    "small_export_1.000_arcsec": {
+      "shape": [
+        14,
+        14
+      ],
+      "extent": {
+        "xmin": -101.49116000000001,
+        "ymin": 32.231379999999994,
+        "xmax": -101.48716,
+        "ymax": 32.23538,
+        "spatialReference": {
+          "wkid": 4326,
+          "latestWkid": 4326
+        }
+      },
+      "heights_m": [
+        848.6719207763615,
+        842.2179724870468,
+        830.1619591632174
+      ]
+    },
+    "small_export_0.333_arcsec": {
+      "error": "502 Server Error: Bad Gateway for url: https://elevation.nationalmap.gov/arcgis/rest/directories/elevation_output/3DEPElevation_ImageServer/_ags_c83348e2_f6e4_4b6a_9c02_20b2e2d32e88.tif"
+    },
+    "existing_cached_1arcsec_heights_m": [
+      849.4810798506705,
+      842.248450614484,
+      830.3237206389233,
+      806.7027657840764,
+      787.0131495742376
+    ]
+  }
+}

@@ -1,0 +1,9 @@
+* text=auto eol=lf
+*.dll binary
+*.png binary
+*.jpg binary
+*.woff2 binary
+*.npz binary
+*.npy binary
+*.pdf binary
+*.cmd text eol=crlf
