@@ -38,6 +38,21 @@ SOIL_TYPES = {
 }
 
 _LIB_NAMES = ("libopenytwcore.so", "libOpenYTWCore.dylib", "OpenYTWCore.dll")
+UPSTREAM = "https://github.com/RioDXGroup/openhfta"
+UPSTREAM_COMMIT = "7d62e863f1d27372c97df3ac6ef53092fb58bd50"   # source of the bundled library (BASELINE.md)
+_info = None
+
+
+def info():
+    """Which core library results come from: file name, SHA-256 and upstream source."""
+    global _info
+    if _info is None:
+        import hashlib
+        lib = Path(_find_lib())
+        _info = {"core": "OpenHFTA YTWCore1", "library": lib.name,
+                 "sha256": hashlib.sha256(lib.read_bytes()).hexdigest(),
+                 "upstream": UPSTREAM, "upstream_commit": UPSTREAM_COMMIT}
+    return _info
 # The core keeps state in Fortran COMMON blocks, so calls must not overlap.
 _lock = threading.Lock()
 _func = None

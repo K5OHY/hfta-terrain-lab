@@ -9,6 +9,51 @@
   "n": 4
  },
  "response": {
+  "model_version": "0.9.0",
+  "provenance": {
+   "terrain": {
+    "tower_wgs84": [
+     32.23338,
+     -101.48916
+    ],
+    "bearing_deg": 38.0,
+    "path": "great circle from the tower",
+    "sampling_step_m": 30.0,
+    "length_m": 4410.0,
+    "points": 148,
+    "fallback_reason": null,
+    "source": "USGS 3DEP 1\u2033",
+    "product": "USGS 3D Elevation Program, dynamic elevation service (3DEPElevation ImageServer)",
+    "service": "https://elevation.nationalmap.gov/arcgis/rest/services/3DEPElevation/ImageServer/exportImage",
+    "native_resolution": "varies by location (the service mosaics 1 m to 1 arc-second source DEMs)",
+    "output_resolution": "1 arc-second grid (30.9 m N\u2013S \u00d7 26.1 m E\u2013W here)",
+    "interpolation": "bilinear when exported to the 1\u2033 grid, then bilinear between grid cells",
+    "vertical_datum": "NAVD88 in the conterminous US (local datums elsewhere); meters",
+    "horizontal_datum": "WGS84 (EPSG:4326)",
+    "retrieved": "2026-10-31 17:39 UTC",
+    "cache_blocks": 1
+   },
+   "engine": {
+    "core": "OpenHFTA YTWCore1",
+    "library": "OpenYTWCore.dll",
+    "sha256": "d8273f231c1c3234c6219c38a021077c60870704ecc79e9373e9b68e6e6ffc84",
+    "upstream": "https://github.com/RioDXGroup/openhfta",
+    "upstream_commit": "7d62e863f1d27372c97df3ac6ef53092fb58bd50"
+   },
+   "continuation": "two-ray (direct + one Fresnel reflection, full |\u0393h|) over a ground plane fitted around each angle's reflection point, offset to join the core at 34.5\u00b0",
+   "profile_reduction": {
+    "method": "max-error insertion (Douglas-Peucker style), endpoints and antenna horizon points forced",
+    "points_in": 148,
+    "points_out": 148,
+    "max_points": 148,
+    "max_error_m": 0.0,
+    "rms_error_m": 0.0,
+    "reduced": false,
+    "setback_m": 0.0,
+    "horizon_source_deg": -2.02,
+    "horizon_engine_deg": -2.02
+   }
+  },
   "label": "3-element Yagi",
   "freq": 14.2,
   "soil": "Average",

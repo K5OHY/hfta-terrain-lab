@@ -17,6 +17,8 @@ import numpy as np
 from . import rays
 
 FULL = np.arange(0.25, 90.0 + 0.125, 0.25)
+METHOD = ("two-ray (direct + one Fresnel reflection, full |Γh|) over a ground plane fitted around each "
+          "angle's reflection point, offset to join the core at 34.5°")
 # typical half-power beamwidth in the vertical (H) plane, degrees. The engine
 # has no such roll-off up to 35° (it matches a plain two-ray model there), so
 # the roll-off only shapes the curve above 35°.

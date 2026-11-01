@@ -6,18 +6,21 @@ HTTP input, maps errors to status codes and serves the static page.
 Run with:  python server.py        (then open http://localhost:8502)
 """
 
+import asyncio
 import os
+import threading
 from pathlib import Path
 
 import uvicorn
-from fastapi import FastAPI, HTTPException, Query
+from fastapi import FastAPI, HTTPException, Query, Request as HTTPRequest
+from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 import terrain_lab
 from terrain_lab import model
-from terrain_lab.model import InputError, TerrainUnavailable
+from terrain_lab.model import Cancelled, InputError, TerrainUnavailable
 
 # Re-exported for tools and tests that used the old single-file server.
 ANGLES, BANDS, ANTENNAS, SOILS = model.ANGLES, model.BANDS, model.ANTENNAS, model.SOILS
@@ -77,8 +80,25 @@ def analyze(s: Settings):
 
 
 @app.post("/api/sweep")
-def sweep(s: Settings, step: int = Query(10, ge=5, le=45)):
-    return _call(model.sweep, s.to_request(), step)
+async def sweep(request: HTTPRequest, s: Settings, step: int = Query(10, ge=5, le=45)):
+    """Runs in a worker thread; stops between headings if the browser goes away."""
+    stop = threading.Event()
+
+    async def watch():
+        while not stop.is_set():
+            if await request.is_disconnected():
+                stop.set()
+                return
+            await asyncio.sleep(0.25)
+
+    watcher = asyncio.create_task(watch())
+    try:
+        return await run_in_threadpool(_call, model.sweep, s.to_request(), step, stop.is_set)
+    except Cancelled:
+        raise HTTPException(499, "Sweep stopped: the request was closed.")
+    finally:
+        stop.set()
+        watcher.cancel()
 
 
 @app.get("/api/find")

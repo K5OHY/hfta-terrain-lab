@@ -1,0 +1,100 @@
+"""Terrain acquisition safeguards: deadlines, fallback reasons, cache integrity, cancellation, provenance.
+
+None of these tests need the network: USGS and AWS calls are replaced with fakes.
+"""
+import tempfile
+import time
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+import numpy as np
+
+from terrain_lab import engine, model, terrain
+
+
+class FailingUSGS:
+    """requests.get stand-in: USGS calls hang briefly and fail; anything else is unexpected."""
+
+    def __init__(self):
+        self.calls = 0
+
+    def __call__(self, url, *a, **kw):
+        self.calls += 1
+        if "nationalmap.gov" in url:
+            time.sleep(min(0.3, kw.get("timeout", 1)))
+            raise ConnectionError("HTTP 502 from the service")
+        raise AssertionError(f"unexpected network call to {url}")
+
+
+class TerrainPipeline(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.p_cache = patch.object(terrain, "DEP_CACHE", Path(self.tmp.name))
+        self.p_cache.start()
+        terrain._cached_block.cache_clear()
+        terrain._dep_down_until = 0.0
+
+    def tearDown(self):
+        self.p_cache.stop()
+        terrain._cached_block.cache_clear()
+        terrain._dep_down_until = 0.0
+        self.tmp.cleanup()
+
+    def test_usgs_failure_falls_back_within_deadline_with_reason(self):
+        fake = FailingUSGS()
+        with patch.object(terrain.requests, "get", fake), patch.object(terrain, "elevation", lambda lat, lon: 123.0):
+            t = time.monotonic()
+            d, h, prov = terrain.profile_with_provenance(44.123, -110.456, 90, 900, 30, deadline_s=2.0)
+            took = time.monotonic() - t
+        self.assertLess(took, 4.0)
+        self.assertEqual(prov["source"], terrain.SOURCE_AWS)
+        self.assertIn("USGS 3DEP didn't answer within 2 s", prov["fallback_reason"])
+        self.assertTrue(np.all(h == 123.0))
+        # the circuit breaker now skips USGS immediately, so a sweep can't wait 20 s per heading
+        fake.calls = 0
+        with patch.object(terrain.requests, "get", fake), patch.object(terrain, "elevation", lambda lat, lon: 1.0):
+            t = time.monotonic()
+            _, _, prov2 = terrain.profile_with_provenance(44.123, -110.456, 180, 900, 30, deadline_s=2.0)
+            self.assertLess(time.monotonic() - t, 0.5)
+        self.assertEqual(fake.calls, 0)
+        self.assertIn("timed out in the last", prov2["fallback_reason"])
+
+    def test_damaged_cache_block_is_discarded(self):
+        path, _ = terrain._block_paths(1, 2)
+        path.write_bytes(b"not a numpy file")
+        self.assertIsNone(terrain._load_block(1, 2))
+        self.assertFalse(path.exists())
+        good = np.zeros((terrain.DEP_N, terrain.DEP_N), dtype=np.float32)
+        np.save(path, good)
+        self.assertIsNotNone(terrain._load_block(1, 2))
+        np.save(path, np.zeros((10, 10), dtype=np.float32))      # wrong shape
+        self.assertIsNone(terrain._load_block(1, 2))
+
+    def test_atomic_write_leaves_no_temp_files(self):
+        target = Path(self.tmp.name) / "x.bin"
+        terrain._atomic_write(target, b"abc")
+        self.assertEqual(target.read_bytes(), b"abc")
+        self.assertEqual([p.name for p in Path(self.tmp.name).iterdir()], ["x.bin"])
+
+    def test_sweep_stops_when_asked(self):
+        r = model.Request(lat=32.23338, lon=-101.48916, brg=38, ant="dipole", band="20m", h_ft=35)
+        with patch.object(terrain, "prefetch_area", lambda *a, **k: None):
+            with self.assertRaises(model.Cancelled):
+                model.sweep(r, 10, should_stop=lambda: True)
+
+    def test_results_carry_provenance(self):
+        text = "meters\n" + "\n".join(f"{i * 30} 100" for i in range(148))
+        res = model.analyze(model.Request(ant="dipole", band="20m", h_ft=35, profile_text=text))
+        p = res["provenance"]
+        self.assertEqual(res["model_version"], model.MODEL_VERSION)
+        self.assertEqual(p["terrain"]["source"], "Profile file")
+        self.assertEqual(p["terrain"]["points"], 148)
+        self.assertEqual(p["engine"]["sha256"], "d8273f231c1c3234c6219c38a021077c60870704ecc79e9373e9b68e6e6ffc84")
+        self.assertEqual(p["engine"]["library"], engine.info()["library"])
+        self.assertIn("34.5", p["continuation"])
+        self.assertIn("points_out", p["profile_reduction"])
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)

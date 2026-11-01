@@ -1,16 +1,23 @@
-"""Terrain profiles.
+"""Terrain profiles, with a record of where every height came from.
 
-In the US: USGS 3DEP 1 arc-second (~30 m) elevation from the National Map
-ImageServer, fetched in 0.2° blocks and cached on disk.
-Elsewhere, or if 3DEP fails: AWS Terrain Tiles (Terrarium PNG encoding), free
-and worldwide: https://registry.opendata.aws/terrain-tiles/
+In the US: USGS 3DEP elevation from the National Map dynamic ImageServer,
+exported on a 1 arc-second grid in 0.2° blocks and cached on disk.
+Elsewhere, or if 3DEP fails or runs out of time: AWS Terrain Tiles (Terrarium
+PNG encoding), free and worldwide: https://registry.opendata.aws/terrain-tiles/
+
+Network work is bounded: a profile gets one overall deadline (default 20 s)
+for USGS, after which it falls back to AWS and says why. Cache files are written
+atomically and checked when read.
 """
 
 import io
+import json
 import math
+import os
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timezone
 from functools import lru_cache
 from pathlib import Path
 
@@ -28,35 +35,72 @@ DEP_URL = ("https://elevation.nationalmap.gov/arcgis/rest/services/"
 DEP_CACHE = Path.home() / ".cache" / "hfta-web" / "3dep"
 DEP_PX = 3600   # pixels per degree: 1 arc-second
 DEP_N = 720     # pixels per block side: 0.2°
+DEP_INTERP = "RSP_BilinearInterpolation"
+CACHE_VERSION = 1
 SOURCE_3DEP = "USGS 3DEP 1″"
 SOURCE_AWS = "AWS Terrain Tiles"
+DEADLINE_S = 20.0          # total time a profile may spend waiting on USGS before falling back
+BREAKER_S = 120.0          # after a USGS timeout, skip it for this long (keeps sweeps bounded)
 _dep_locks = {}
 _dep_lock = threading.Lock()
+_dep_down_until = 0.0
+_dep_down_reason = ""
+
+
+class DeadlineExceeded(TimeoutError):
+    pass
+
+
+def _remaining(deadline):
+    return math.inf if deadline is None else deadline - time.monotonic()
+
+
+def _atomic_write(path, data: bytes):
+    """Write via a temporary file and rename, so a crash never leaves a half-written cache file."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(f"{path.name}.{os.getpid()}.{threading.get_ident()}.tmp")
+    tmp.write_bytes(data)
+    os.replace(tmp, path)
+
+
+def _utc(ts):
+    return datetime.fromtimestamp(ts, timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
 
 
 # ------------------------------------------------------------------ AWS Terrain Tiles
+def _decode_tile(data):
+    img = Image.open(io.BytesIO(data)).convert("RGB")
+    if img.size != (256, 256):
+        raise ValueError(f"unexpected tile size {img.size}")
+    rgb = np.asarray(img, dtype=float)
+    return rgb[..., 0] * 256 + rgb[..., 1] + rgb[..., 2] / 256 - 32768
+
+
 @lru_cache(maxsize=256)
 def _tile(z, x, y):
     path = CACHE_DIR / f"{z}_{x}_{y}.png"
     if path.exists():
-        data = path.read_bytes()
-    else:
-        r = requests.get(TILE_URL.format(z=z, x=x, y=y), timeout=30)
-        r.raise_for_status()
-        data = r.content
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_bytes(data)
-    rgb = np.asarray(Image.open(io.BytesIO(data)).convert("RGB"), dtype=float)
-    return rgb[..., 0] * 256 + rgb[..., 1] + rgb[..., 2] / 256 - 32768
+        try:
+            return _decode_tile(path.read_bytes())
+        except Exception:
+            path.unlink(missing_ok=True)       # damaged cache file: fetch it again
+    r = requests.get(TILE_URL.format(z=z, x=x, y=y), timeout=15)
+    r.raise_for_status()
+    arr = _decode_tile(r.content)            # validate before caching
+    _atomic_write(path, r.content)
+    return arr
+
+
+def _tile_xy(lat, lon, z=ZOOM):
+    n = 2 ** z
+    fx = (lon + 180) / 360 * n * 256 - 0.5
+    fy = (1 - math.asinh(math.tan(math.radians(lat))) / math.pi) / 2 * n * 256 - 0.5
+    return fx, fy, n
 
 
 def elevation(lat, lon, z=ZOOM):
     """Ground elevation in meters from AWS Terrain Tiles, bilinear between pixels."""
-    n = 2 ** z
-    fx = (lon + 180) / 360 * n * 256
-    lat_r = math.radians(lat)
-    fy = (1 - math.asinh(math.tan(lat_r)) / math.pi) / 2 * n * 256
-    fx, fy = fx - 0.5, fy - 0.5  # pixel centers
+    fx, fy, n = _tile_xy(lat, lon, z)
     x0, y0 = math.floor(fx), math.floor(fy)
     dx, dy = fx - x0, fy - y0
 
@@ -67,6 +111,16 @@ def elevation(lat, lon, z=ZOOM):
     top = px(x0, y0) * (1 - dx) + px(x0 + 1, y0) * dx
     bot = px(x0, y0 + 1) * (1 - dx) + px(x0 + 1, y0 + 1) * dx
     return top * (1 - dy) + bot * dy
+
+
+def _aws_tiles_used(pts, z=ZOOM):
+    used = set()
+    for lat, lon in pts:
+        fx, fy, n = _tile_xy(lat, lon, z)
+        for dx in (0, 1):
+            for dy in (0, 1):
+                used.add((int(math.floor(fx) + dx) // 256 % n, int(math.floor(fy) + dy) // 256))
+    return sorted(used)
 
 
 # ------------------------------------------------------------------ USGS 3DEP
@@ -84,40 +138,91 @@ def _block_bbox(tx, ty):
     return w, n - DEP_N / DEP_PX, w + DEP_N / DEP_PX, n
 
 
+def _block_paths(tx, ty):
+    return DEP_CACHE / f"{tx}_{ty}.npy", DEP_CACHE / f"{tx}_{ty}.json"
+
+
+def _load_block(tx, ty):
+    """A cached block if it's present and valid, else None (a damaged file is removed)."""
+    path, _ = _block_paths(tx, ty)
+    if not path.exists():
+        return None
+    try:
+        a = np.load(path)
+        if a.shape != (DEP_N, DEP_N) or a.dtype != np.float32:
+            raise ValueError(f"bad block {a.shape} {a.dtype}")
+        return a
+    except Exception:
+        path.unlink(missing_ok=True)
+        return None
+
+
+def block_info(tx, ty):
+    """Cache metadata for a block: retrieval time and request details (older blocks have only the file time)."""
+    path, meta = _block_paths(tx, ty)
+    if meta.exists():
+        try:
+            return json.loads(meta.read_text(encoding="utf-8"))
+        except Exception:
+            pass
+    return {"retrieved_utc": _utc(path.stat().st_mtime) if path.exists() else None, "cache_version": 0}
+
+
 @lru_cache(maxsize=64)
-def _dep_block(tx, ty):
+def _cached_block(tx, ty):
+    a = _load_block(tx, ty)
+    if a is None:
+        raise KeyError((tx, ty))
+    return a
+
+
+def _dep_block(tx, ty, deadline=None):
     """One 0.2° block of 3DEP heights (meters, NaN where there is no data)."""
-    path = DEP_CACHE / f"{tx}_{ty}.npy"
-    if path.exists():
-        return np.load(path)
+    try:
+        return _cached_block(tx, ty)
+    except KeyError:
+        pass
     with _dep_lock:
         lock = _dep_locks.setdefault((tx, ty), threading.Lock())
     with lock:
-        if path.exists():
-            return np.load(path)
-        w, s, e, n = _block_bbox(tx, ty)
-        params = dict(bbox=f"{w:.6f},{s:.6f},{e:.6f},{n:.6f}", bboxSR=4326, imageSR=4326,
-                      size=f"{DEP_N},{DEP_N}", format="tiff", pixelType="F32",
-                      interpolation="RSP_BilinearInterpolation", f="json")
-        err = None
-        for attempt in range(5):
-            try:
-                j = requests.get(DEP_URL, params=params, timeout=60).json()
-                if "href" not in j:
-                    raise RuntimeError(j.get("error", {}).get("message", "no image"))
-                r = requests.get(j["href"], timeout=60)
-                r.raise_for_status()
-                a = np.asarray(Image.open(io.BytesIO(r.content)), dtype=np.float32)
-                if a.shape != (DEP_N, DEP_N):
-                    raise RuntimeError(f"unexpected block size {a.shape}")
-                a = np.where((a < -500) | (a > 9000), np.nan, a).astype(np.float32)
-                path.parent.mkdir(parents=True, exist_ok=True)
-                np.save(path, a)
-                return a
-            except Exception as e:  # network hiccup or a busy server: try again
-                err = e
-                time.sleep(1.5 * (attempt + 1))
-        raise RuntimeError(f"3DEP: {err}")
+        a = _load_block(tx, ty)
+        if a is None:
+            a = _fetch_block(tx, ty, deadline)
+        return a
+
+
+def _fetch_block(tx, ty, deadline):
+    w, s, e, n = _block_bbox(tx, ty)
+    params = dict(bbox=f"{w:.6f},{s:.6f},{e:.6f},{n:.6f}", bboxSR=4326, imageSR=4326,
+                  size=f"{DEP_N},{DEP_N}", format="tiff", pixelType="F32", interpolation=DEP_INTERP, f="json")
+    err, attempt = None, 0
+    while True:
+        left = _remaining(deadline)
+        if left <= 0.5:
+            raise DeadlineExceeded(f"no answer within the time limit (last error: {err})" if err else "no answer within the time limit")
+        try:
+            j = requests.get(DEP_URL, params=params, timeout=min(10.0, left)).json()
+            if "href" not in j:
+                raise RuntimeError(j.get("error", {}).get("message", "no image"))
+            r = requests.get(j["href"], timeout=min(10.0, max(1.0, _remaining(deadline))))
+            r.raise_for_status()
+            a = np.asarray(Image.open(io.BytesIO(r.content)), dtype=np.float32)
+            if a.shape != (DEP_N, DEP_N):
+                raise RuntimeError(f"unexpected block size {a.shape}")
+            a = np.where((a < -500) | (a > 9000), np.nan, a).astype(np.float32)
+            path, meta = _block_paths(tx, ty)
+            buf = io.BytesIO()
+            np.save(buf, a)
+            _atomic_write(path, buf.getvalue())
+            _atomic_write(meta, json.dumps({
+                "cache_version": CACHE_VERSION, "retrieved_utc": _utc(time.time()), "service": DEP_URL,
+                "bbox_wgs84": [w, s, e, n], "grid": f"{DEP_N}x{DEP_N} at 1 arc-second", "interpolation": DEP_INTERP,
+            }).encode("utf-8"))
+            return a
+        except Exception as e:   # network hiccup or a busy server: try again while time remains
+            err = e
+            attempt += 1
+            time.sleep(max(0.0, min(1.5 * attempt, _remaining(deadline) - 0.5)))
 
 
 def _dep_blocks_for(lats, lons):
@@ -132,34 +237,35 @@ def _dep_blocks_for(lats, lons):
     return fx, fy, need
 
 
-def _prefetch(blocks):
-    blocks = [b for b in blocks if not (DEP_CACHE / f"{b[0]}_{b[1]}.npy").exists()]
+def _prefetch(blocks, deadline=None):
+    blocks = [b for b in blocks if _load_block(*b) is None]
     if blocks:
         with ThreadPoolExecutor(max_workers=4) as pool:
-            list(pool.map(lambda b: _dep_block(*b), blocks))
+            list(pool.map(lambda b: _dep_block(*b, deadline=deadline), blocks))
 
 
-def elevations_3dep(lats, lons):
-    """3DEP heights (m) at many points, bilinear between 1″ pixel centers."""
+def elevations_3dep(lats, lons, deadline=None):
+    """(3DEP heights in m at many points, bilinear between 1″ pixel centers, blocks used)."""
     fx, fy, need = _dep_blocks_for(lats, lons)
-    _prefetch(need)
+    _prefetch(need, deadline)
     x0, y0 = np.floor(fx).astype(int), np.floor(fy).astype(int)
     ax, ay = fx - x0, fy - y0
 
     def px(x, y):
         out = np.empty(len(x), dtype=float)
         for i, (xx, yy) in enumerate(zip(x, y)):
-            out[i] = _dep_block(int(xx // DEP_N), int(yy // DEP_N))[yy % DEP_N, xx % DEP_N]
+            out[i] = _dep_block(int(xx // DEP_N), int(yy // DEP_N), deadline)[yy % DEP_N, xx % DEP_N]
         return out
 
     top = px(x0, y0) * (1 - ax) + px(x0 + 1, y0) * ax
     bot = px(x0, y0 + 1) * (1 - ax) + px(x0 + 1, y0 + 1) * ax
-    return top * (1 - ay) + bot * ay
+    return top * (1 - ay) + bot * ay, sorted(need)
 
 
-def prefetch_area(lat, lon, radius_m):
-    """Fetch every 3DEP block within radius_m of a point (for an all-around sweep)."""
-    if not in_us(lat, lon):
+def prefetch_area(lat, lon, radius_m, deadline_s=45.0):
+    """Fetch every 3DEP block within radius_m of a point (for an all-around sweep), within a deadline."""
+    global _dep_down_until, _dep_down_reason
+    if not in_us(lat, lon) or time.monotonic() < _dep_down_until:
         return
     dlat = radius_m / 111_320 + 0.002
     dlon = dlat / max(0.1, math.cos(math.radians(lat)))
@@ -169,9 +275,12 @@ def prefetch_area(lat, lon, radius_m):
     xs = [b[0] for b in need]
     ys = [b[1] for b in need]
     try:
-        _prefetch([(x, y) for x in range(min(xs), max(xs) + 1) for y in range(min(ys), max(ys) + 1)])
+        _prefetch([(x, y) for x in range(min(xs), max(xs) + 1) for y in range(min(ys), max(ys) + 1)],
+                  time.monotonic() + deadline_s)
+    except DeadlineExceeded as e:
+        _dep_down_until, _dep_down_reason = time.monotonic() + BREAKER_S, str(e)
     except Exception:
-        pass  # profile() falls back to AWS tiles per heading
+        pass  # each heading falls back to AWS tiles with its own reason
 
 
 # ------------------------------------------------------------------ profiles
@@ -185,19 +294,78 @@ def destination(lat, lon, bearing_deg, dist_m):
     return math.degrees(p2), (math.degrees(l2) + 540) % 360 - 180
 
 
-def profile_with_source(lat, lon, bearing_deg, length_m=4410, step_m=30, source="auto"):
-    """(distances m, heights m, source name) along a bearing, starting at the tower."""
+def _meters_per_arcsec(lat):
+    ns = math.pi * EARTH_R / (180 * 3600)
+    return ns, ns * math.cos(math.radians(lat))
+
+
+def profile_with_provenance(lat, lon, bearing_deg, length_m=4410, step_m=30, source="auto",
+                            deadline_s=DEADLINE_S):
+    """(distances m, heights m, provenance dict) along a bearing, starting at the tower."""
+    global _dep_down_until, _dep_down_reason
     dist = np.arange(0, length_m + step_m / 2, step_m, dtype=float)
     pts = [destination(lat, lon, bearing_deg, d) for d in dist]
+    prov = {"tower_wgs84": [lat, lon], "bearing_deg": bearing_deg, "path": "great circle from the tower",
+            "sampling_step_m": float(step_m), "length_m": float(dist[-1]), "points": int(len(dist)),
+            "fallback_reason": None}
+    reason = None
     if source in ("auto", "3dep") and in_us(lat, lon):
-        try:
-            hgt = elevations_3dep([p[0] for p in pts], [p[1] for p in pts])
-            if np.isfinite(hgt).all():
-                return dist, hgt, SOURCE_3DEP
-        except Exception:
-            pass
+        if time.monotonic() < _dep_down_until:
+            reason = f"USGS 3DEP timed out in the last {BREAKER_S / 60:.0f} minutes ({_dep_down_reason})"
+        else:
+            try:
+                hgt, blocks = elevations_3dep([p[0] for p in pts], [p[1] for p in pts],
+                                              time.monotonic() + deadline_s)
+                if np.isfinite(hgt).all():
+                    ns, ew = _meters_per_arcsec(lat)
+                    infos = [block_info(*b) for b in blocks]
+                    times = sorted(i["retrieved_utc"] for i in infos if i.get("retrieved_utc"))
+                    prov.update({
+                        "source": SOURCE_3DEP,
+                        "product": "USGS 3D Elevation Program, dynamic elevation service (3DEPElevation ImageServer)",
+                        "service": DEP_URL,
+                        "native_resolution": "varies by location (the service mosaics 1 m to 1 arc-second source DEMs)",
+                        "output_resolution": f"1 arc-second grid ({ns:.1f} m N–S × {ew:.1f} m E–W here)",
+                        "interpolation": "bilinear when exported to the 1″ grid, then bilinear between grid cells",
+                        "vertical_datum": "NAVD88 in the conterminous US (local datums elsewhere); meters",
+                        "horizontal_datum": "WGS84 (EPSG:4326)",
+                        "retrieved": (times[0] if times and times[0] == times[-1] else
+                                      f"{times[0]} to {times[-1]}" if times else "unknown"),
+                        "cache_blocks": len(blocks),
+                    })
+                    return dist, hgt, prov
+                reason = "USGS 3DEP has no data for part of this path"
+            except DeadlineExceeded as e:
+                reason = f"USGS 3DEP didn't answer within {deadline_s:.0f} s ({e})"
+                _dep_down_until, _dep_down_reason = time.monotonic() + BREAKER_S, str(e)
+            except Exception as e:
+                reason = f"USGS 3DEP failed ({e})"
     hgt = np.array([elevation(*p) for p in pts])
-    return dist, hgt, SOURCE_AWS
+    tiles = _aws_tiles_used(pts)
+    times = sorted(_utc((CACHE_DIR / f"{ZOOM}_{x}_{y}.png").stat().st_mtime)
+                   for x, y in tiles if (CACHE_DIR / f"{ZOOM}_{x}_{y}.png").exists())
+    px = 2 * math.pi * EARTH_R * math.cos(math.radians(lat)) / (256 * 2 ** ZOOM)
+    prov.update({
+        "source": SOURCE_AWS,
+        "product": f"AWS Terrain Tiles (Mapzen/Tilezen terrarium PNG), zoom {ZOOM}",
+        "service": TILE_URL,
+        "native_resolution": "varies: a blend of sources (3DEP/NED, SRTM, GMTED, ETOPO and others) by location",
+        "output_resolution": f"zoom-{ZOOM} pixels (about {px:.1f} m here)",
+        "interpolation": "bilinear between tile pixels",
+        "vertical_datum": "meters above mean sea level as published; datums vary by contributing source",
+        "horizontal_datum": "WGS84 Web Mercator tiles",
+        "retrieved": (times[0] if times and times[0] == times[-1] else
+                      f"{times[0]} to {times[-1]}" if times else "unknown"),
+        "cache_tiles": len(tiles),
+        "fallback_reason": reason,
+    })
+    return dist, hgt, prov
+
+
+def profile_with_source(lat, lon, bearing_deg, length_m=4410, step_m=30, source="auto"):
+    """(distances m, heights m, source name) along a bearing, starting at the tower."""
+    d, h, prov = profile_with_provenance(lat, lon, bearing_deg, length_m, step_m, source)
+    return d, h, prov["source"]
 
 
 def profile(lat, lon, bearing_deg, length_m=4410, step_m=30):

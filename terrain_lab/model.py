@@ -12,6 +12,7 @@ from functools import lru_cache
 import numpy as np
 
 from . import analysis, engine, highangle, places, profiles, terrain, vertical
+from .version import MODEL_VERSION
 
 FT_PER_M = engine.FT_PER_M
 BANDS = {"160m": 1.83, "80m": 3.65, "60m": 5.36, "40m": 7.1, "30m": 10.1, "20m": 14.2,
@@ -45,6 +46,10 @@ class InputError(ValueError):
 
 class TerrainUnavailable(RuntimeError):
     """No terrain could be read for the location (HTTP 502)."""
+
+
+class Cancelled(RuntimeError):
+    """The caller stopped waiting (e.g. the browser closed the request)."""
 
 
 @dataclass
@@ -99,11 +104,12 @@ _profiles = {}
 
 
 def _profile(lat, lon, brg, length_m):
-    """(dist m, height m, source); a 3DEP miss that fell back to AWS isn't cached."""
+    """(dist m, height m, source, provenance); a 3DEP miss that fell back to AWS isn't cached."""
     key = (lat, lon, brg, length_m)
     if key in _profiles:
         return _profiles[key]
-    res = terrain.profile_with_source(lat, lon, brg, length_m, DENSE_STEP_M)
+    d, h, prov = terrain.profile_with_provenance(lat, lon, brg, length_m, DENSE_STEP_M)
+    res = (d, h, prov["source"], prov)
     if not (res[2] == terrain.SOURCE_AWS and terrain.in_us(lat, lon)):
         if len(_profiles) > 4000:
             _profiles.clear()
@@ -183,10 +189,15 @@ def soil_name(r: Request):
 
 
 def get_profile(r: Request):
-    """(dist m, height m, source name) for the request's location or uploaded profile."""
+    """(dist m, height m, source name, provenance) for the request's location or uploaded profile."""
     if r.profile_text:
         d_m, h_m = terrain.parse_pro(r.profile_text)   # ValueError -> InputError below
-        return d_m, h_m, "Profile file"
+        spacing = np.diff(d_m)
+        return d_m, h_m, "Profile file", {
+            "source": "Profile file", "product": "uploaded .PRO profile", "points": int(len(d_m)),
+            "length_m": float(d_m[-1]), "sampling_step_m": float(np.median(spacing)) if len(spacing) else 0.0,
+            "vertical_datum": "as in the file", "interpolation": "none (points used as given)",
+            "retrieved": "uploaded with the request", "fallback_reason": None}
     if r.lat is None or r.lon is None:
         raise InputError("Missing location")
     try:
@@ -216,7 +227,7 @@ def analyze(r: Request):
     freq = BANDS[r.band]
     soil = soil_name(r)
     try:
-        d_m, h_m, source = get_profile(r)
+        d_m, h_m, source, prov = get_profile(r)
     except ValueError as e:
         if isinstance(e, InputError):
             raise
@@ -279,13 +290,16 @@ def analyze(r: Request):
         warnings.append(info["note"])
     if len(heights) > 1:
         warnings.append("Stack model omits mutual coupling and feed-system losses.")
-    if source == terrain.SOURCE_AWS and r.lat is not None and terrain.in_us(r.lat, r.lon):
-        warnings.append("USGS terrain was unavailable; AWS Terrain Tiles were used instead.")
+    if prov.get("fallback_reason"):
+        warnings.append(f"AWS Terrain Tiles used instead of USGS: {prov['fallback_reason']}.")
     if red["reduced"] and red["max_error_m"] > REDUCTION_WARN_M:
         warnings.append(f"The engine takes {red['max_points']} terrain points; the reduced profile misses the "
                         f"detailed one by up to {red['max_error_m']:.1f} m.")
 
     return {
+        "model_version": MODEL_VERSION,
+        "provenance": {"terrain": prov, "engine": engine.info(), "continuation": highangle.METHOD if horiz else None,
+                       "profile_reduction": red},
         "label": ANTENNAS[r.ant][0], "freq": freq, "soil": soil, "source": source,
         "kind": info["kind"], "note": info["note"],
         "model_from": 34.75 if info["kind"] == "horizontal" else 0.25,
@@ -330,19 +344,24 @@ def analyze(r: Request):
     }
 
 
-def sweep(r: Request, step: int = 10):
+def sweep(r: Request, step: int = 10, should_stop=None):
+    """Terrain-minus-flat at every heading; should_stop() is checked between headings."""
     if r.lat is None or r.lon is None:
         raise InputError("Missing location")
     heights, phases = antenna_setup(r)
-    brs, rows = list(range(0, 360, step)), []
+    brs, rows, sources = list(range(0, 360, step)), [], set()
     terrain.prefetch_area(r.lat, r.lon, r.dist_km * 1000)
     for b in brs:
-        d_m, h_m, _ = _profile(round(r.lat, 5), round(r.lon, 5), float(b), round(r.dist_km, 1) * 1000)
+        if should_stop and should_stop():
+            raise Cancelled("sweep stopped")
+        d_m, h_m, src, _ = _profile(round(r.lat, 5), round(r.lon, 5), float(b), round(r.dist_km, 1) * 1000)
+        sources.add(src)
         d_m, h_m, _ = engine_profile(d_m, h_m, heights, r.move_ft)
         g, f, _ = _full(tuple(d_m), tuple(h_m), tuple(heights), tuple(phases), BANDS[r.band], r.ant,
                         soil_name(r), r.diffraction, 0.0)
         rows.append(_r(g - f, 1))
-    return {"bearings": brs, "angles": _r(ANGLES), "delta": rows}
+    return {"bearings": brs, "angles": _r(ANGLES), "delta": rows, "sources": sorted(sources),
+            "model_version": MODEL_VERSION}
 
 
 def options():

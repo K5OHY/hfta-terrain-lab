@@ -246,6 +246,7 @@ details.more[open] summary { border-bottom: 1px solid var(--line); margin-bottom
 .ringnote { margin: 10px 0 0; font-size: 13.5px; color: var(--muted); text-align: right; }
 .ringnote:empty { display: none; }
 .ringnote b { color: var(--text); }
+.caption.prov { font-size: 12px; margin-top: 4px; }
 .caption { color: var(--muted); font-size: 13.5px; margin: 10px 0 0; }
 .legend { display: flex; align-items: center; gap: 6px 8px; flex-wrap: wrap; color: var(--text); font-size: 13.5px; }
 .sw { display: inline-block; width: 20px; height: 10px; border-radius: 3px; margin-left: 10px; vertical-align: middle; }

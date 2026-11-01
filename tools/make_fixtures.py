@@ -71,7 +71,7 @@ def main():
         s = res["summary"]
         print(f"{name}: peak {s['peak']} flat {s['flat_peak']} source {res['source']}")
 
-    tx_d, tx_h, _ = server._profile(32.23338, -101.48916, 38.0, 4400.0)
+    tx_d, tx_h, *_ = server._profile(32.23338, -101.48916, 38.0, 4400.0)
     cases = [
         engine_case("flat_dipole35_20m_verypoor", D, FLAT, [35], [1], 14.2, "Dipole", "Very poor"),
         engine_case("flat_dipole35_20m_average", D, FLAT, [35], [1], 14.2, "Dipole", "Average"),

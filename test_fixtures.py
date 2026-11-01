@@ -51,7 +51,7 @@ class AnalyzeFixtures(unittest.TestCase):
         req = model.Request.from_dict(rec["request"])
         if req.profile_text is None:
             try:
-                d, h, _ = model.get_profile(req)
+                d, h, *_ = model.get_profile(req)
             except model.TerrainUnavailable as e:
                 self.skipTest(f"terrain unavailable: {e}")
             if [round(float(x), 1) for x in h] != rec["response"]["profile"]["h_m"]:

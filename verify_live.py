@@ -17,6 +17,6 @@ for ant, n in [(a, n) for a, n in [("dipole", 1), ("3el", 4), ("v_qw", 1), ("v_g
 invalid = requests.post(base + "/api/analyze", json=dict(lat=100), timeout=5)
 assert invalid.status_code == 422
 assert requests.get(base + "/api/find", params=dict(q="FN31pk"), timeout=5).status_code == 200
-for url in ["/", "/static/app.js?v=15", "/static/refinement.css?v=6"]:
+for url in ["/", "/static/app.js?v=17", "/static/refinement.css?v=6"]:
     requests.get(base + url, timeout=5).raise_for_status()
 print("Input rejection, grid lookup and all page assets OK")

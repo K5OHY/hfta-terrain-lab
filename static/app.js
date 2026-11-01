@@ -88,9 +88,11 @@ function writeHash(state = S) {
 
 // ------------------------------------------------------------------ API
 let seq = 0, inflight = null, timer = null;
+let sweepAbort = null;   // closing this request lets the server stop a running sweep
 function schedule(delay = 250) {
   ++seq;
   if (inflight) inflight.abort();
+  if (sweepAbort) sweepAbort.abort();
   setBusy(true);
   if (last) { $("sweep-chart").hidden = true; }
   writeHash();
@@ -592,6 +594,13 @@ function drawTerrain() {
       ? ` The engine takes ${d.reduction.max_points} points: it used ${d.reduction.points_out} of ${d.reduction.points_in}, ` +
         `keeping ridges and the horizon (largest difference ${d.reduction.max_error_m} m; grey line: the detailed profile).`
       : "");
+  // where the numbers came from
+  const pv = d.provenance || {}, t = pv.terrain || {}, e = pv.engine || {};
+  $("prov-cap").textContent = "Data and model: " +
+    [t.product, t.output_resolution, t.vertical_datum, t.retrieved && t.retrieved !== "unknown" ? `retrieved ${t.retrieved}` : null]
+      .filter(Boolean).join(" · ") +
+    (t.fallback_reason ? ` (fallback: ${t.fallback_reason})` : "") +
+    `. Engine ${e.core || "OpenHFTA"} (${(e.sha256 || "").slice(0, 12)}…); model ${d.model_version || ""}.`;
 }
 
 // ARRL-style log scale for the polar plot: 0 dB at the outer ring.
@@ -695,7 +704,10 @@ async function runSweep() {
   try {
     const req = snapshot(), generation = seq;
     const step = $("sweep-step").value;
-    const r = await fetch(`/api/sweep?step=${step}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload(req)) });
+    if (sweepAbort) sweepAbort.abort();
+    sweepAbort = new AbortController();
+    const r = await fetch(`/api/sweep?step=${step}`, { method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload(req)), signal: sweepAbort.signal });
     const d = await r.json();
     if (!r.ok) throw new Error(d.detail || "Sweep failed");
     if (generation !== seq) return;
@@ -713,7 +725,7 @@ async function runSweep() {
       PLOT_CONFIG);
     sweepCtx = d;
     $("sweep-readout").innerHTML = '<span class="muted">Point at a column to read it; click to use that heading.</span>';
-  } catch (e) { showError(e.message); }
+  } catch (e) { if (e.name !== "AbortError") showError(e.message); }
   finally { btn.disabled = false; btn.textContent = "Run"; }
 }
 
