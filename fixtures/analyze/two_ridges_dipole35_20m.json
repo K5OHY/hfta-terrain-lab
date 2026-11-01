@@ -330,6 +330,18 @@
     100.0
    ]
   },
+  "profile_source": null,
+  "reduction": {
+   "method": "max-error insertion (Douglas-Peucker style), endpoints and antenna horizon points forced",
+   "points_in": 148,
+   "points_out": 148,
+   "max_points": 148,
+   "max_error_m": 0.0,
+   "rms_error_m": 0.0,
+   "reduced": false,
+   "horizon_source_deg": 4.65,
+   "horizon_engine_deg": 4.65
+  },
   "angles": [
    0.25,
    0.5,

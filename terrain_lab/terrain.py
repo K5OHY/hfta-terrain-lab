@@ -228,10 +228,8 @@ def parse_pro(text):
         raise ValueError("Profile distances must start at zero and increase on every row.")
     if arr[-1, 0] > 20000:
         raise ValueError("Profile distance must be no more than 20 km.")
-    # The Fortran core would otherwise silently truncate long uploaded profiles.
-    if len(arr) > 148:
-        d = np.linspace(0, arr[-1, 0], 148)
-        return d, np.interp(d, arr[:, 0], arr[:, 1])
+    # Returned at full density; profiles.reduce_profile fits it to the core's
+    # 148-point budget without dropping ridges or the horizon.
     return arr[:, 0], arr[:, 1]
 
 

@@ -67,7 +67,7 @@ def main():
     for name, req in ANALYZE_CASES.items():
         res = server.analyze(server.Settings(**req))
         (FIX / "analyze" / f"{name}.json").write_text(
-            json.dumps({"request": req, "response": res}, indent=1, default=float), encoding="utf-8")
+            json.dumps({"request": req, "response": res}, indent=1, default=float), encoding="utf-8", newline="\n")
         s = res["summary"]
         print(f"{name}: peak {s['peak']} flat {s['flat_peak']} source {res['source']}")
 
@@ -92,7 +92,7 @@ def main():
         "notes": "dist_ft/height_ft start at the tower (index 0 = DG0(1) in the core). Phases: 1 = 0 deg, -1 = 180 deg. "
                  "Outputs are the core's 140 bins at 0.25-35 deg; the first two bins are forced to -30 dB by the core.",
     }
-    (FIX / "engine_fixtures.json").write_text(json.dumps({"meta": meta, "cases": cases}, indent=1), encoding="utf-8")
+    (FIX / "engine_fixtures.json").write_text(json.dumps({"meta": meta, "cases": cases}, indent=1), encoding="utf-8", newline="\n")
     print(f"engine_fixtures.json: {len(cases)} cases")
 
     # Soil response: core (OpenHFTA) vs the >34.5 deg continuation, flat ground
@@ -104,7 +104,7 @@ def main():
         sweep.append({"soil": soil, "flat_dbi": pick})
     (FIX / "soil_sweep.json").write_text(json.dumps(
         {"case": "flat ground, dipole 35 ft, 14.2 MHz; 3/10/30 deg from OpenHFTA, 45/60/90 from the continuation",
-         "rows": sweep}, indent=1), encoding="utf-8")
+         "rows": sweep}, indent=1), encoding="utf-8", newline="\n")
     for r in sweep:
         print(f"soil {r['soil']:12s} {r['flat_dbi']}")
 

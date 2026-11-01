@@ -547,8 +547,12 @@ function drawTerrain() {
   const tx = -(R.move / FT_PER_M) / div;
   const lo = Math.min(0, ...rel), hi = Math.max(top, ...rel), pad = (hi - lo) * 0.12 + 5;
   const range = [lo - pad * 0.6, hi + pad];
+  // grey: the detailed profile; navy: the reduced profile the engine actually used
+  const src = d.profile_source;
   const traces = [
-    { x, y: rel, type: "scatter", mode: "lines", fill: "tozeroy", line: { color: NAVY, width: 2.2, shape: "spline", smoothing: 0.4 },
+    ...(src ? [{ x: src.d_m.map((m) => m / div), y: src.h_m.map((h) => h * k - base), type: "scatter", mode: "lines",
+      line: { color: "#9aa7ba", width: 1 }, hoverinfo: "skip" }] : []),
+    { x, y: rel, type: "scatter", mode: "lines", fill: "tozeroy", line: { color: NAVY, width: 2.2 },
       fillcolor: "rgba(18,60,110,0.13)", hovertemplate: `%{x:.2f} ${du}: %{y:+.0f} ${u()}<extra></extra>` },
     { x, y: rel.map((r) => r + base), yaxis: "y2", type: "scatter", mode: "lines", line: { width: 0 }, hoverinfo: "skip", opacity: 0 },
     { x: [tx, tx], y: [0, top], type: "scatter", mode: "lines", line: { color: TOWER, width: 3 }, hoverinfo: "skip" },
@@ -569,7 +573,11 @@ function drawTerrain() {
   $("terrain-cap").textContent = (R.src === "map" ? `Tower at ${R.lat.toFixed(5)}, ${R.lon.toFixed(5)}, ` : "") +
     `ground ${Math.round(gm)} m / ${Math.round(gm * FT_PER_M).toLocaleString()} ft. ` +
     (R.src === "map" ? `Heading ${R.brg}° ${compassName(R.brg)}; ` : "") +
-    `${d.source} terrain every ${Math.round(d.spacing_m)} m to ${fmtKm((d.profile.d_m.at(-1) / 1000).toFixed(1))}.`;
+    `${d.source} terrain every ${Math.round(d.spacing_m)} m to ${fmtKm((d.profile.d_m.at(-1) / 1000).toFixed(1))}.` +
+    (d.reduction && d.reduction.reduced
+      ? ` The engine takes ${d.reduction.max_points} points: it used ${d.reduction.points_out} of ${d.reduction.points_in}, ` +
+        `keeping ridges and the horizon (largest difference ${d.reduction.max_error_m} m; grey line: the detailed profile).`
+      : "");
 }
 
 // ARRL-style log scale for the polar plot: 0 dB at the outer ring.

@@ -11,7 +11,7 @@ from functools import lru_cache
 
 import numpy as np
 
-from . import analysis, engine, highangle, places, terrain, vertical
+from . import analysis, engine, highangle, places, profiles, terrain, vertical
 
 FT_PER_M = engine.FT_PER_M
 BANDS = {"160m": 1.83, "80m": 3.65, "60m": 5.36, "40m": 7.1, "30m": 10.1, "20m": 14.2,
@@ -34,6 +34,8 @@ SOILS = {k.lower().replace(", ", "-").replace(" ", "-"): k for k in engine.SOIL_
 SELECTED_ANGLES = [1, 2, 3, 5, 7, 10, 15, 20, 25, 30, 35, 45, 60, 90]
 ANGLES = highangle.FULL  # 0.25-90° in 0.25° steps
 SLOPE_OVER_M = 1000.0    # "ground in front" is the average slope over the first km
+DENSE_STEP_M = 30.0      # location profiles are sampled this densely, then reduced to the core's budget
+REDUCTION_WARN_M = 2.0   # warn when the reduced profile misses the dense one by more than this
 
 
 class InputError(ValueError):
@@ -100,8 +102,7 @@ def _profile(lat, lon, brg, length_m):
     key = (lat, lon, brg, length_m)
     if key in _profiles:
         return _profiles[key]
-    step = max(30.0, length_m / (engine.MAX_POINTS - 1))
-    res = terrain.profile_with_source(lat, lon, brg, length_m, step)
+    res = terrain.profile_with_source(lat, lon, brg, length_m, DENSE_STEP_M)
     if not (res[2] == terrain.SOURCE_AWS and terrain.in_us(lat, lon)):
         if len(_profiles) > 4000:
             _profiles.clear()
@@ -193,6 +194,12 @@ def get_profile(r: Request):
         raise TerrainUnavailable(f"Couldn't read terrain: {e}")
 
 
+def engine_profile(d_m, h_m, heights_ft, budget=None):
+    """The profile the core actually gets: the dense one reduced to its point budget."""
+    budget = engine.MAX_POINTS if budget is None else budget
+    return profiles.reduce_profile(d_m, h_m, budget, [z / FT_PER_M for z in heights_ft])
+
+
 def analyze(r: Request):
     heights, phases = antenna_setup(r)
     freq = BANDS[r.band]
@@ -204,6 +211,11 @@ def analyze(r: Request):
             raise
         raise InputError(str(e))
 
+    d_src, h_src = np.asarray(d_m, dtype=float), np.asarray(h_m, dtype=float)
+    d_m, h_m, red = engine_profile(d_src, h_src, heights)
+    top_m = max(max(heights), 1) / FT_PER_M
+    red["horizon_source_deg"] = round(profiles.horizon_deg(d_src, h_src, top_m), 2)
+    red["horizon_engine_deg"] = round(profiles.horizon_deg(d_m, h_m, top_m), 2)
     gain, flat, info = _full(tuple(d_m), tuple(h_m), tuple(heights), tuple(phases), freq, r.ant,
                              soil, r.diffraction, r.move_ft)
     angles = ANGLES
@@ -233,6 +245,9 @@ def analyze(r: Request):
         warnings.append("Stack model omits mutual coupling and feed-system losses.")
     if source == terrain.SOURCE_AWS and r.lat is not None and terrain.in_us(r.lat, r.lon):
         warnings.append("USGS terrain was unavailable; AWS Terrain Tiles were used instead.")
+    if red["reduced"] and red["max_error_m"] > REDUCTION_WARN_M:
+        warnings.append(f"The engine takes {red['max_points']} terrain points; the reduced profile misses the "
+                        f"detailed one by up to {red['max_error_m']:.1f} m.")
 
     return {
         "label": ANTENNAS[r.ant][0], "freq": freq, "soil": soil, "source": source,
@@ -242,6 +257,8 @@ def analyze(r: Request):
         "warnings": warnings,
         "heights_ft": _r(heights, 1), "phases": phases,
         "profile": {"d_m": _r(d_m, 1), "h_m": _r(h_m, 1)},
+        "profile_source": {"d_m": _r(d_src, 1), "h_m": _r(h_src, 1)} if red["reduced"] else None,
+        "reduction": red,
         "angles": _r(angles), "gain": _r(gain), "flat": _r(flat), "delta": _r(gain - flat, 1),
         "summary": {
             "peak": [round(float(gain[pk]), 1), float(angles[pk])],
@@ -264,7 +281,7 @@ def analyze(r: Request):
                       "method": "experimental" if info["kind"] == "vertical" or a > 34.5 else "OpenHFTA",
                       "diff": round(float(gain[i] - flat[i]), 1)}
                      for a, i in zip(SELECTED_ANGLES, idx)],
-        "spacing_m": round(float(d_m[1] - d_m[0]), 1) if len(d_m) > 1 else 0,
+        "spacing_m": round(float(d_src[1] - d_src[0]), 1) if len(d_src) > 1 else 0,
     }
 
 
@@ -276,6 +293,7 @@ def sweep(r: Request, step: int = 10):
     terrain.prefetch_area(r.lat, r.lon, r.dist_km * 1000)
     for b in brs:
         d_m, h_m, _ = _profile(round(r.lat, 5), round(r.lon, 5), float(b), round(r.dist_km, 1) * 1000)
+        d_m, h_m, _ = engine_profile(d_m, h_m, heights)
         g, f, _ = _full(tuple(d_m), tuple(h_m), tuple(heights), tuple(phases), BANDS[r.band], r.ant,
                         soil_name(r), r.diffraction, r.move_ft)
         rows.append(_r(g - f, 1))

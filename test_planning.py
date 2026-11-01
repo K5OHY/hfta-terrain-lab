@@ -47,9 +47,44 @@ class PlanningChecks(unittest.TestCase):
     def test_long_profile_keeps_far_end(self):
         text = "meters\n" + "\n".join(f"{i * 10} {100 + i}" for i in range(500))
         d, h = terrain.parse_pro(text)
-        self.assertEqual(len(d), 148)
-        self.assertEqual(d[-1], 4990)
-        self.assertEqual(h[-1], 599)
+        self.assertEqual(len(d), 500)                      # parsed at full density
+        r = server.analyze(self.flat_request(profile_text=text))
+        self.assertLessEqual(len(r["profile"]["d_m"]), 148)  # what the engine got
+        self.assertEqual(r["profile"]["d_m"][-1], 4990)
+        self.assertEqual(r["profile"]["h_m"][-1], 599)
+        self.assertEqual(len(r["profile_source"]["d_m"]), 500)
+
+    def test_narrow_ridge_survives_reduction(self):
+        """The audit's stress case: a 30 m ridge one sample wide in a 1 m profile keeps its horizon."""
+        from terrain_lab import profiles
+        d = np.arange(0, 4401, 1.0)
+        h = np.full(len(d), 100.0)
+        h[107] = 130.0
+        z = 35 / engine.FT_PER_M
+        rd, rh, st = profiles.reduce_profile(d, h, 148, [z])
+        self.assertLessEqual(len(rd), 148)
+        self.assertEqual((rd[0], rd[-1]), (0.0, 4400.0))
+        self.assertIn(107.0, rd)
+        self.assertAlmostEqual(profiles.horizon_deg(rd, rh, z), profiles.horizon_deg(d, h, z), places=6)
+        self.assertAlmostEqual(profiles.horizon_deg(d, h, z), 10.24, places=2)
+        self.assertLess(st["max_error_m"], 0.05)
+        text = "meters\n" + "\n".join(f"{x:.0f} {y:.0f}" for x, y in zip(d, h))
+        r = server.analyze(self.flat_request(profile_text=text))
+        self.assertAlmostEqual(r["reduction"]["horizon_engine_deg"], r["reduction"]["horizon_source_deg"], places=2)
+        self.assertAlmostEqual(r["summary"]["horizon_deg"], 10.2, places=1)
+
+    def test_reduction_keeps_each_antenna_horizon_and_slope_breaks(self):
+        from terrain_lab import profiles
+        d = np.arange(0, 10001, 5.0)
+        h = 100 + np.where(d < 3000, -0.02 * d, -60 + 0.05 * (d - 3000))   # valley floor at 3 km, then a climb
+        h = h + 12 * np.exp(-((d - 800) / 6) ** 2)                            # a narrow hump near the tower
+        zs = [10.0, 40.0]
+        rd, rh, st = profiles.reduce_profile(d, h, 148, zs)
+        self.assertLessEqual(len(rd), 148)
+        for z in zs:
+            self.assertAlmostEqual(profiles.horizon_deg(rd, rh, z), profiles.horizon_deg(d, h, z), places=6)
+        self.assertIn(3000.0, rd)                     # the slope break
+        self.assertLess(st["max_error_m"], 0.5)
 
     def test_headerless_profile_keeps_first_row(self):
         d, _ = terrain.parse_pro("0 100\n30 101\n60 99")
