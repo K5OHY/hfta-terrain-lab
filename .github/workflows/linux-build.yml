@@ -1,0 +1,22 @@
+# Builds the hosted Docker image on Linux. The build itself fails if the Linux
+# OpenHFTA core doesn't reproduce the recorded engine fixtures.
+name: Linux build
+on:
+  push:
+  workflow_dispatch:
+jobs:
+  docker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build image (includes fixture check)
+        run: docker build -t hfta-terrain-lab .
+      - name: Start and call the API
+        run: |
+          docker run -d --name hfta -p 10000:10000 hfta-terrain-lab
+          for i in $(seq 1 30); do curl -sf http://127.0.0.1:10000/api/options >/dev/null && break; sleep 1; done
+          curl -sf http://127.0.0.1:10000/api/options | head -c 300; echo
+          curl -sf -X POST -H 'Content-Type: application/json' \
+            -d '{"lat":57.71,"lon":12.01,"brg":270,"ant":"dipole","band":"20m","h_ft":33}' \
+            http://127.0.0.1:10000/api/analyze | python3 -c "import json,sys; d=json.load(sys.stdin); print(d['provenance']['terrain']['source'], d['summary']['peak'] if 'peak' in d['summary'] else '')"
+          docker logs hfta

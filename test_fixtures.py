@@ -57,7 +57,14 @@ class AnalyzeFixtures(unittest.TestCase):
             if [round(float(x), 1) for x in h] != rec["response"]["profile"]["h_m"]:
                 self.skipTest("local terrain cache differs from the recorded profile")
         got = json.loads(json.dumps(model.analyze(req), default=float))
-        _close(got, rec["response"], name)
+        want = rec["response"]
+        # Another platform's build of the same upstream commit (e.g. the Linux .so) has its own
+        # file name and hash; the numbers must still match exactly.
+        ge, we = got["provenance"]["engine"], want["provenance"]["engine"]
+        if ge["library"] != we["library"]:
+            self.assertEqual(ge["upstream_commit"], we["upstream_commit"])
+            ge["library"], ge["sha256"] = we["library"], we["sha256"]
+        _close(got, want, name)
 
     def test_flat(self):
         self.check("flat_dipole35_20m")
