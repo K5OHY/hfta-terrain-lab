@@ -13,6 +13,8 @@ By Tim, K5OHY.
 - **Best height for the path:** the site score at about 25 heights, over your terrain and flat ground, with the heights that come within 0.5 dB of the best.
 - **Terrain profile chart:** the ground slice along the heading.
 - **All around the tower:** a sweep every 5° (72 headings) that shows where your terrain helps or hurts at each elevation angle.
+- **HFTA `.PRO` upload:** analyze a profile file instead of a map location. The page shows the units, size, spacing and height range it read, flags likely problems (no units line, very short, uneven spacing, more points than the engine takes), and gives you a cleaned copy in meters to load into HFTA.
+- **How solid is this result?** A data quality summary (elevation source, fallback, spacing, points used, largest change from reducing the profile) and a sensitivity check that re-runs the result with the heading 1° either side, the tower 15 m forward or back, and the engine given half the points. It tells you whether the terrain data supports the result or whether to read it as a range.
 - **Exports:** the pattern as CSV and the terrain profile as an HFTA `.PRO` file, so you can load the same profile into the original HFTA. You can also share a link to any result.
 
 ## Engine and limits

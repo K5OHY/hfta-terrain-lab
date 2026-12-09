@@ -28,11 +28,11 @@ COPY server.py ./
 COPY terrain_lab/ terrain_lab/
 COPY static/ static/
 COPY fixtures/ fixtures/
-COPY test_fixtures.py ./
+COPY test_fixtures.py test_profile_tools.py ./
 
 # Fail the build if the Linux core doesn't match the recorded Windows outputs.
 RUN python -m unittest test_fixtures.EngineFixtures test_fixtures.AnalyzeFixtures.test_flat \
-    test_fixtures.AnalyzeFixtures.test_two_ridges
+    test_fixtures.AnalyzeFixtures.test_two_ridges test_profile_tools
 
 USER app
 ENV HOST=0.0.0.0 PORT=10000 PYTHONUNBUFFERED=1

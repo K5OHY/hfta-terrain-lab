@@ -471,3 +471,125 @@ def elevation(lat, lon):
         return {"m": round(terrain.elevation(lat, lon), 1)}
     except Exception as e:
         raise TerrainUnavailable(f"Couldn't read terrain: {e}")
+
+
+def check_profile(text: str):
+    """Read an uploaded .PRO file before analysis: what was understood, and what to watch.
+
+    Returns the units found, size, spacing and height range, notes for the user, and
+    the profile written back out in meters (the cleaned file to take into HFTA).
+    """
+    if text is None or not text.strip():
+        raise InputError("The profile file is empty.")
+    if len(text) > 1_000_000:
+        raise InputError("The profile is too long.")
+    try:
+        d, h, units = terrain.parse_pro_units(text)
+    except ValueError as e:
+        raise InputError(str(e))
+    step = np.diff(d)
+    notes = []
+    if units is None:
+        notes.append("No 'feet' or 'meters' line at the top, so meters are assumed, as HFTA does. "
+                     "If the numbers are in feet, add a first line that says feet.")
+    rise = float(h.max() - h.min())
+    if rise > 1500:
+        notes.append(f"Heights span {rise:.0f} m. Check that the units are right.")
+    if d[-1] < 1000:
+        notes.append(f"The profile is only {d[-1]:.0f} m long. HFTA profiles usually run 4 km or more, "
+                     "so low angles may not be fully covered.")
+    if step.min() < 0.5 * step.max() and len(step) > 2:
+        notes.append(f"Point spacing varies from {step.min():.0f} m to {step.max():.0f} m. That's fine, "
+                     "but low spots between widely spaced points aren't seen.")
+    budget = engine.MAX_POINTS
+    red = None
+    if len(d) > budget:
+        _, _, red = profiles.reduce_profile(d, h, budget, ())
+        notes.append(f"{len(d)} points; the engine takes {budget}, so it keeps the ridges and the horizon "
+                     f"(largest difference {red['max_error_m']:.1f} m).")
+    return {
+        "units": units or "meters (assumed)", "points": int(len(d)), "length_m": round(float(d[-1]), 1),
+        "spacing_m": {"median": round(float(np.median(step)), 1), "min": round(float(step.min()), 1),
+                      "max": round(float(step.max()), 1)},
+        "height_m": {"start": round(float(h[0]), 1), "min": round(float(h.min()), 1), "max": round(float(h.max()), 1)},
+        "engine_points": int(min(len(d), budget)), "reduction": red,
+        "notes": notes, "pro_meters": terrain.to_pro(d, h),
+        "preview": {"d_m": _r(d, 1), "h_m": _r(h, 1)},
+    }
+
+
+SENS_OFFSET_M = 15.0   # half the 30 m sampling step
+SENS_LIMITS = (0.5, 1.5)   # dB: below the first the result is robust, above the second it is sensitive
+
+
+def sensitivity(r: Request):
+    """Does the result hold up if the terrain is read a little differently?
+
+    Re-runs the same antenna on variations of the profile that are all as plausible
+    as the original: the heading 1° either side (map only), the tower 15 m
+    forward or back along the heading, and the engine given half as many points. Reports
+    how much the low-angle comparison, the peak and the site score move.
+    """
+    heights, phases = antenna_setup(r)
+    if r.ant in vertical.VERTICALS:
+        raise InputError("The sensitivity check is for horizontal antennas.")
+    freq, soil = frequency(r), soil_name(r)
+    try:
+        d0, h0, _, _ = get_profile(r)
+    except ValueError as e:
+        if isinstance(e, InputError):
+            raise
+        raise InputError(str(e))
+    d0, h0 = np.asarray(d0, float), np.asarray(h0, float)
+    on_map = not r.profile_text
+    pct = None
+    if on_map and r.lat is not None:
+        reg = r.region if r.region in aoa.REGION_NAMES else aoa.auto_region(r.lat, r.lon, r.brg)
+        pct = aoa.distribution(r.lat, r.lon, reg, r.band) if reg else None
+    core = ANGLES <= CORE_MAX_DEG
+
+    def run(d, h, budget=None):
+        if budget:
+            d, h, _ = profiles.reduce_profile(d, h, budget, [z / FT_PER_M for z in heights])
+            d, h = _moved(d, h, max(0.0, r.move_ft) / FT_PER_M)
+        else:
+            d, h, _ = engine_profile(d, h, heights, r.move_ft)
+        g, f, _ = _full(tuple(d), tuple(h), tuple(heights), tuple(phases), freq, r.ant, soil, r.diffraction, 0.0)
+        i = int(np.argmax(np.where(core, g, -1e9)))
+        row = {"mean_db": round(analysis.mean_delta(g, f, ANGLES, *r.low), 2),
+               "power_db": round(analysis.power_ratio_db(g, f, ANGLES, *r.low), 2),
+               "peak_dbi": round(float(g[i]), 2), "peak_deg": float(ANGLES[i]), "site_db": None}
+        if pct is not None:
+            row["site_db"] = round(aoa.figure_of_merit(g, ANGLES, pct)[0] - aoa.figure_of_merit(f, ANGLES, pct)[0], 2)
+        return row
+
+    rows = [{"label": "As analyzed", **run(d0, h0)}]
+    if on_map:
+        for db in (-1, 1):
+            try:
+                d, h, _, _ = _profile(round(r.lat, 5), round(r.lon, 5), round((r.brg + db) % 360, 1),
+                                      round(r.dist_km, 1) * 1000)
+            except Exception:
+                continue
+            rows.append({"label": f"Heading {'+' if db > 0 else '−'}1°", **run(np.asarray(d, float), np.asarray(h, float))})
+    # The pin placed a little off: same base height, terrain read 15 m nearer or farther.
+    fwd = np.interp(np.minimum(d0 + SENS_OFFSET_M, d0[-1]), d0, h0)
+    back = np.interp(np.maximum(d0 - SENS_OFFSET_M, 0.0), d0, h0)
+    fwd[0] = back[0] = h0[0]
+    rows.append({"label": f"Tower {SENS_OFFSET_M:.0f} m forward", **run(d0, fwd)})
+    rows.append({"label": f"Tower {SENS_OFFSET_M:.0f} m back", **run(d0, back)})
+    rows.append({"label": "Engine given half the points", **run(d0, h0, budget=engine.MAX_POINTS // 2)})
+
+    base = rows[0]
+    def spread(key):
+        vals = [x[key] for x in rows if x[key] is not None]
+        return round(max(abs(v - base[key]) for v in vals), 2) if vals and base[key] is not None else None
+    moves = {"mean_db": spread("mean_db"), "power_db": spread("power_db"), "peak_dbi": spread("peak_dbi"),
+             "peak_deg": spread("peak_deg"), "site_db": spread("site_db")}
+    # The peak angle can jump between two lobes of nearly equal size, so it is shown
+    # but doesn't set the level; the dB figures do.
+    worst = max(v for k, v in moves.items() if v is not None and k != "peak_deg")
+    worst = round(worst, 1)
+    level = "robust" if worst <= SENS_LIMITS[0] else "sensitive" if worst > SENS_LIMITS[1] else "moderate"
+    return {"rows": rows, "moves": moves, "level": level, "limits_db": SENS_LIMITS,
+            "window_deg": list(r.low), "model_version": MODEL_VERSION}

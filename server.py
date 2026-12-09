@@ -125,6 +125,22 @@ async def heights(request: HTTPRequest, s: Settings):
         watcher.cancel()
 
 
+@app.post("/api/sensitivity")
+async def sensitivity(s: Settings):
+    """Re-runs the analysis on slightly different readings of the terrain."""
+    return await run_in_threadpool(_call, model.sensitivity, s.to_request())
+
+
+class ProfileFile(BaseModel):
+    text: str = Field(..., max_length=1000000)
+
+
+@app.post("/api/profile/check")
+def profile_check(p: ProfileFile):
+    """What the server understood from an uploaded .PRO file, before analysis."""
+    return _call(model.check_profile, p.text)
+
+
 @app.get("/api/find")
 def find(q: str):
     try:
