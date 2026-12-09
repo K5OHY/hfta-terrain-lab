@@ -187,12 +187,15 @@ def _full(d_m, h_m, heights_ft, phases, freq, ant_id, soil, diff, move_ft):
 _PATTERNS = {}   # key -> (core amplitude table, continuation element function, what was read)
 
 
-def _register_pattern(text):
+def _register_pattern(text, freq=None):
+    """Key for an imported pattern. MMANA models are run at the analysis frequency, so the key includes it."""
     import hashlib
-    key = hashlib.sha256(text.encode("utf-8", "replace")).hexdigest()[:20]
+    from . import maa
+    freq = round(float(freq), 4) if (freq and maa.looks_like_maa(text)) else None
+    key = hashlib.sha256(text.encode("utf-8", "replace")).hexdigest()[:20] + (f"@{freq:g}" if freq else "")
     if key not in _PATTERNS:
         try:
-            meta = patterns.parse(text)
+            meta = patterns.parse(text, freq_mhz=freq)
         except patterns.PatternError as e:
             raise InputError(str(e))
         el, db = np.array(meta["elev_deg"]), np.array(meta["gain_dbi"])
@@ -238,16 +241,19 @@ def _ant_key(r: Request):
         return r.ant
     if not r.pattern_text:
         raise InputError("Choose an antenna pattern file to begin.")
-    return CUSTOM + ":" + _register_pattern(r.pattern_text)
+    return CUSTOM + ":" + _register_pattern(r.pattern_text, frequency(r))
 
 
-def check_pattern(text: str):
+def check_pattern(text: str, band: str | None = None, mhz: float | None = None):
     """Read an antenna pattern file before analysis: what was found, and what to watch."""
     if not engine.user_patterns_available():
         raise InputError("Imported patterns aren't available on this server (patched core not built).")
     if text is None or not text.strip():
         raise InputError("The pattern file is empty.")
-    key = _register_pattern(text)
+    freq = None
+    if band:
+        freq = frequency(Request(ant=CUSTOM, band=band, mhz=mhz))
+    key = _register_pattern(text, freq)
     return {**_PATTERNS[key][2], "key": key}
 
 
