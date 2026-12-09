@@ -14,6 +14,10 @@ RUN apt-get update && apt-get install -y --no-install-recommends gfortran make g
 RUN git clone https://github.com/RioDXGroup/openhfta /openhfta \
     && cd /openhfta && git checkout --quiet ${OPENHFTA_COMMIT} \
     && make libopenytwcore.so
+# A second, patched copy for imported antenna patterns (tools/userpat). The stock
+# library above stays exactly as upstream builds it and serves every built-in antenna.
+COPY tools/userpat/ /userpat/
+RUN sh /userpat/build.sh /openhfta /openhfta
 
 FROM ${PY}
 # gfortran runtime for the core (same Debian release as the build stage)
@@ -23,16 +27,16 @@ RUN useradd --create-home app
 WORKDIR /app
 COPY requirements-deploy.txt .
 RUN pip install --no-cache-dir -r requirements-deploy.txt
-COPY --from=core /openhfta/libopenytwcore.so /app/openhfta/libopenytwcore.so
+COPY --from=core /openhfta/libopenytwcore.so /openhfta/libopenytwcore_pat.so /app/openhfta/
 COPY server.py ./
 COPY terrain_lab/ terrain_lab/
 COPY static/ static/
 COPY fixtures/ fixtures/
-COPY test_fixtures.py test_profile_tools.py ./
+COPY test_fixtures.py test_profile_tools.py test_patterns.py ./
 
 # Fail the build if the Linux core doesn't match the recorded Windows outputs.
 RUN python -m unittest test_fixtures.EngineFixtures test_fixtures.AnalyzeFixtures.test_flat \
-    test_fixtures.AnalyzeFixtures.test_two_ridges test_profile_tools
+    test_fixtures.AnalyzeFixtures.test_two_ridges test_profile_tools test_patterns
 
 USER app
 ENV HOST=0.0.0.0 PORT=10000 PYTHONUNBUFFERED=1

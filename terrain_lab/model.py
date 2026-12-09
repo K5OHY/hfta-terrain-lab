@@ -11,7 +11,7 @@ from functools import lru_cache
 
 import numpy as np
 
-from . import aoa, analysis, engine, highangle, places, profiles, terrain, vertical
+from . import aoa, analysis, engine, highangle, patterns, places, profiles, terrain, vertical
 from .version import MODEL_VERSION
 
 FT_PER_M = engine.FT_PER_M
@@ -26,6 +26,9 @@ ANTENNAS = {  # id -> (label, OpenHFTA type; None for verticals)
     "6el": ("6-element Yagi", "6-el Yagi"),
     "8el": ("8-element Yagi", "8-el Yagi"),
 }
+CUSTOM = "custom"   # an imported free-space pattern (patterns.py), run on the patched core
+if engine.user_patterns_available():
+    ANTENNAS[CUSTOM] = ("Your antenna (import a pattern)", None)
 # Verticals (our own experimental model, vertical.py) are hidden unless ENABLE_VERTICALS=1.
 ENABLE_VERTICALS = os.environ.get("ENABLE_VERTICALS", "0") == "1"
 if ENABLE_VERTICALS:
@@ -76,6 +79,8 @@ class Request:
     profile_text: str | None = None  # a .PRO profile instead of a location
     mhz: float | None = None         # exact frequency; None = the band preset
     region: str | None = None        # target region for the Figure of Merit; None = the one the beam points at
+    pattern_text: str | None = None  # imported free-space elevation pattern, used when ant == "custom"
+    pattern_name: str | None = None
 
     @classmethod
     def from_dict(cls, d):
@@ -106,6 +111,8 @@ class Request:
             raise InputError("Frequency must be 1.8 to 30 MHz.")
         if self.profile_text is not None and len(self.profile_text) > 1_000_000:
             raise InputError("The profile is too long.")
+        if self.pattern_text is not None and len(self.pattern_text) > 2_000_000:
+            raise InputError("The pattern file is too long.")
         return self
 
 
@@ -151,13 +158,59 @@ def _full(d_m, h_m, heights_ft, phases, freq, ant_id, soil, diff, move_ft):
         g, _, used, note = vertical.pattern_db(dm, hm, ant_id, h, freq, epsr, sigma, diff)
         _, f, _, _ = vertical.pattern_db(d_m, flat_m, ant_id, h, freq, epsr, sigma, diff)
         return g, f, {"kind": "vertical", "used_ft": round(used * FT_PER_M, 1), "note": note}
-    ant = ANTENNAS[ant_id][1]
     d_ft, h_ft = tuple(d_m * FT_PER_M), tuple(h_m * FT_PER_M)
-    ge = _pattern(d_ft, h_ft, heights_ft, phases, freq, ant, soil, diff, move_ft)
-    fe = _pattern(d_ft, tuple(np.full(len(d_ft), h_ft[0])), heights_ft, phases, freq, ant, soil, diff, 0.0)
+    if ant_id.startswith(CUSTOM + ":"):
+        table, elem, _ = _PATTERNS[ant_id.split(":", 1)[1]]
+        run = lambda hh, mv: engine.pattern(np.array(d_ft), np.array(hh), list(heights_ft), list(phases),
+                                            freq, "Dipole", soil, diff, mv, user_amp=table)
+        ge, fe, ant = run(h_ft, move_ft), run(np.full(len(d_ft), h_ft[0]), 0.0), None
+    else:
+        ant, elem = ANTENNAS[ant_id][1], None
+        ge = _pattern(d_ft, h_ft, heights_ft, phases, freq, ant, soil, diff, move_ft)
+        fe = _pattern(d_ft, tuple(np.full(len(d_ft), h_ft[0])), heights_ft, phases, freq, ant, soil, diff, 0.0)
     g, f = highangle.extend(dm, hm, np.full(len(hm), hm[0]), engine.ANGLES, ge, fe,
-                            list(heights_ft), list(phases), freq, ant, epsr, sigma)
+                            list(heights_ft), list(phases), freq, ant, epsr, sigma, elem=elem)
     return g, f, {"kind": "horizontal", "used_ft": None, "note": ""}
+
+
+_PATTERNS = {}   # key -> (core amplitude table, continuation element function, what was read)
+
+
+def _register_pattern(text):
+    import hashlib
+    key = hashlib.sha256(text.encode("utf-8", "replace")).hexdigest()[:20]
+    if key not in _PATTERNS:
+        try:
+            meta = patterns.parse(text)
+        except patterns.PatternError as e:
+            raise InputError(str(e))
+        el, db = np.array(meta["elev_deg"]), np.array(meta["gain_dbi"])
+        table = engine.user_table(el, db)
+        elem = lambda e, el=el, db=db: 10 ** (np.interp(np.degrees(np.abs(e)), el, db) / 20)
+        if len(_PATTERNS) > 200:
+            _PATTERNS.clear()
+            _full.cache_clear()
+        _PATTERNS[key] = (table, elem, meta)
+    return key
+
+
+def _ant_key(r: Request):
+    """The antenna id the calculations use: an imported pattern is "custom:<hash of the file>"."""
+    if r.ant != CUSTOM:
+        return r.ant
+    if not r.pattern_text:
+        raise InputError("Choose an antenna pattern file to begin.")
+    return CUSTOM + ":" + _register_pattern(r.pattern_text)
+
+
+def check_pattern(text: str):
+    """Read an antenna pattern file before analysis: what was found, and what to watch."""
+    if not engine.user_patterns_available():
+        raise InputError("Imported patterns aren't available on this server (patched core not built).")
+    if text is None or not text.strip():
+        raise InputError("The pattern file is empty.")
+    key = _register_pattern(text)
+    return {**_PATTERNS[key][2], "key": key}
 
 
 def _r(x, n=2):
@@ -261,7 +314,7 @@ def analyze(r: Request):
     red["horizon_source_deg"] = round(profiles.horizon_deg(d_src, h_src, top_m), 2)
     red["horizon_engine_deg"] = round(profiles.horizon_deg(d_m, h_m, top_m), 2)
     # the setback is already in the geometry, so the core and continuation get move 0
-    gain, flat, info = _full(tuple(d_m), tuple(h_m), tuple(heights), tuple(phases), freq, r.ant,
+    gain, flat, info = _full(tuple(d_m), tuple(h_m), tuple(heights), tuple(phases), freq, _ant_key(r),
                              soil, r.diffraction, 0.0)
     angles = ANGLES
     if info["kind"] == "vertical":
@@ -300,7 +353,17 @@ def analyze(r: Request):
     lobe_ref = float(gain[core].max()) if core.any() else None
     flat_ref = float(flat[core].max()) if core.any() else None
     warnings = []
-    if info["kind"] == "horizontal":
+    imported = _PATTERNS[_ant_key(r).split(":", 1)[1]][2] if r.ant == CUSTOM else None
+    if imported:
+        model_label = "OpenHFTA · imported pattern"
+        model_note = ("Up to 34.5° the curve is OpenHFTA's terrain model with your antenna's free-space pattern in "
+                      "place of HFTA's built-in one. The dotted continuation above 34.5° is experimental; a peak "
+                      "found there is marked ≈.")
+        pf = imported.get("freq_mhz")
+        if pf and abs(pf - freq) / freq > 0.03:
+            warnings.append(f"The pattern was modeled at {pf:g} MHz but this analysis is at {freq:g} MHz. "
+                            "Use a pattern modeled on this band.")
+    elif info["kind"] == "horizontal":
         warnings.append("Generic antenna model; element count alone does not specify a manufacturer's pattern.")
         model_label = "OpenHFTA · generic antenna"
         model_note = "Up to 34.5° the curve is OpenHFTA. The dotted continuation above 34.5° is experimental and has not been validated against HFTA or measurements; a peak found there is marked ≈."
@@ -321,7 +384,7 @@ def analyze(r: Request):
         "model_version": MODEL_VERSION,
         "provenance": {"terrain": prov, "engine": engine.info(), "continuation": highangle.METHOD if horiz else None,
                        "profile_reduction": red},
-        "label": ANTENNAS[r.ant][0], "freq": freq, "soil": soil, "source": source,
+        "label": (f"Imported: {r.pattern_name}" if imported and r.pattern_name else ANTENNAS[r.ant][0]), "freq": freq, "soil": soil, "source": source,
         "kind": info["kind"], "note": info["note"],
         "model_from": 34.75 if info["kind"] == "horizontal" else 0.25,
         "model": {"label": model_label, "note": model_note, "experimental": info["kind"] == "vertical", "core_max_deg": 34.5 if info["kind"] == "horizontal" else None},
@@ -363,6 +426,9 @@ def analyze(r: Request):
                      for a, i in zip(SELECTED_ANGLES, idx)],
         "spacing_m": round(float(d_src[1] - d_src[0]), 1) if len(d_src) > 1 else 0,
     }
+    if imported:
+        out["pattern_import"] = {k: imported[k] for k in ("peak_dbi", "peak_deg", "gain_0_dbi", "half_power_deg",
+                                                           "freq_mhz", "format", "elev_deg", "gain_dbi")}
     # Site score: needs a location (statistics depend on where the station is) and the HFTA range.
     if not r.profile_text and horiz:
         out["aoa"] = aoa.report(r.lat, r.lon, r.brg, r.band, gain, flat, angles, r.region)
@@ -397,7 +463,7 @@ def height_scan(r: Request, should_stop=None):
             raise Cancelled("scan stopped")
         hs = [z * h / top for z in heights]
         d_m, h_m, _ = engine_profile(np.asarray(d_src, float), np.asarray(h_src, float), hs, r.move_ft)
-        g, f, _ = _full(tuple(d_m), tuple(h_m), tuple(hs), tuple(phases), freq, r.ant, soil, r.diffraction, 0.0)
+        g, f, _ = _full(tuple(d_m), tuple(h_m), tuple(hs), tuple(phases), freq, _ant_key(r), soil, r.diffraction, 0.0)
         ft, _ = aoa.figure_of_merit(g, ANGLES, pct)
         ff, _ = aoa.figure_of_merit(f, ANGLES, pct)
         rows.append({"top_ft": h, "fom_terrain_dbi": round(ft, 2), "fom_flat_dbi": round(ff, 2)})
@@ -422,7 +488,7 @@ def sweep(r: Request, step: int = 10, should_stop=None):
         d_m, h_m, src, _ = _profile(round(r.lat, 5), round(r.lon, 5), float(b), round(r.dist_km, 1) * 1000)
         sources.add(src)
         d_m, h_m, _ = engine_profile(d_m, h_m, heights, r.move_ft)
-        g, f, _ = _full(tuple(d_m), tuple(h_m), tuple(heights), tuple(phases), frequency(r), r.ant,
+        g, f, _ = _full(tuple(d_m), tuple(h_m), tuple(heights), tuple(phases), frequency(r), _ant_key(r),
                         soil_name(r), r.diffraction, 0.0)
         rows.append(_r(g - f, 1))
         score.append(_heading_score(r, b, g, f, pcts))
@@ -554,7 +620,7 @@ def sensitivity(r: Request):
             d, h = _moved(d, h, max(0.0, r.move_ft) / FT_PER_M)
         else:
             d, h, _ = engine_profile(d, h, heights, r.move_ft)
-        g, f, _ = _full(tuple(d), tuple(h), tuple(heights), tuple(phases), freq, r.ant, soil, r.diffraction, 0.0)
+        g, f, _ = _full(tuple(d), tuple(h), tuple(heights), tuple(phases), freq, _ant_key(r), soil, r.diffraction, 0.0)
         i = int(np.argmax(np.where(core, g, -1e9)))
         row = {"mean_db": round(analysis.mean_delta(g, f, ANGLES, *r.low), 2),
                "power_db": round(analysis.power_ratio_db(g, f, ANGLES, *r.low), 2),

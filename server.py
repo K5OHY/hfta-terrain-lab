@@ -50,6 +50,8 @@ class Settings(BaseModel):
     profile_text: str | None = Field(None, max_length=1000000)
     mhz: float | None = Field(None, ge=1.8, le=30)   # exact frequency; checked against the band's edges
     region: str | None = Field(None, max_length=4)   # Figure of Merit target region (EU, JA, ...)
+    pattern_text: str | None = Field(None, max_length=2000000)   # imported free-space pattern (ant = "custom")
+    pattern_name: str | None = Field(None, max_length=200)
 
     @model_validator(mode="after")
     def valid_windows(self):
@@ -132,13 +134,19 @@ async def sensitivity(s: Settings):
 
 
 class ProfileFile(BaseModel):
-    text: str = Field(..., max_length=1000000)
+    text: str = Field(..., max_length=2000000)
 
 
 @app.post("/api/profile/check")
 def profile_check(p: ProfileFile):
     """What the server understood from an uploaded .PRO file, before analysis."""
     return _call(model.check_profile, p.text)
+
+
+@app.post("/api/pattern/check")
+def pattern_check(p: ProfileFile):
+    """What the server read from an antenna pattern file (NEC output, EZNEC table, CSV)."""
+    return _call(model.check_pattern, p.text)
 
 
 @app.get("/api/find")
