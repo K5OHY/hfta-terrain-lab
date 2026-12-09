@@ -188,7 +188,21 @@ def pattern(dist_ft, height_ft, ant_heights_ft, ant_phases, freq_mhz,
                 core(*args(1))
             finally:
                 setpat(ptr_r(amp), ctypes.byref(ctypes.c_int32(0)))
-    return out.astype(float)
+    return _fill_nonfinite(out.astype(float))
+
+
+def _fill_nonfinite(g):
+    """The core occasionally returns NaN at a single angle when a diffraction edge lines up
+    exactly with a ray (seen on steep mountain profiles). Fill such bins from their neighbours
+    so one degenerate angle can't break the whole result; fail only if nothing is usable."""
+    bad = ~np.isfinite(g)
+    if not bad.any():
+        return g
+    if bad.sum() > len(g) // 4:
+        raise ValueError("The terrain engine returned no usable result for this profile.")
+    i = np.arange(len(g))
+    g[bad] = np.interp(i[bad], i[~bad], g[~bad])
+    return g
 
 
 def flat_profile(dist_ft, base_ft):
