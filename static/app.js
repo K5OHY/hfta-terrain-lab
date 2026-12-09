@@ -477,13 +477,20 @@ function updateMapLine() {
 const fmtAng = (a, edge) => (edge ? `${+a}° (straight up)` : `${+a}°`);
 const sign = (x) => (x > 0 ? "+" : x < 0 ? "−" : "±") + Math.abs(x).toFixed(1);
 
+// "60 ft" for one antenna; "Antennas at 35 ft and 70 ft" for a stack.
+function heightsText(hs) {
+  const t = hs.map((h) => `${fmtLen(h)} ${u()}`);
+  if (t.length === 1) return t[0];
+  return "Antennas at " + (t.length === 2 ? t.join(" and ") : t.slice(0, -1).join(", ") + " and " + t.at(-1));
+}
+
 function render() {
   const d = last, s = d.summary, R = d.req;
   const hs = d.heights_ft.slice().sort((a, b) => a - b);
   const where = R.src === "map" ? `${R.brg}° ${compassName(R.brg)}` : (R.profile_name || "Profile file");
   const htxt = d.kind === "vertical"
     ? (R.ant === "v_qw" ? "ground-mounted" : `${fmtLen(hs[0])} ${u()} ${R.ant === "v_hw" ? "feed" : "base"}`)
-    : `${hs.map(fmtLen).join(" / ")} ${u()}`;
+    : heightsText(hs);
   $("title").textContent = `${d.label} · ${R.band.toUpperCase()}`;
   $("result-location").textContent = `${htxt} · ${where}` + (R.src === "map" ? ` · ${R.lat.toFixed(4)}, ${R.lon.toFixed(4)}` : "");
   $("model-note").textContent = d.model.note;
@@ -512,11 +519,13 @@ function render() {
   $("s-peak-sub").innerHTML = peakText(s.core_peak, s.full_peak);
   const low = s.low_delta;
   const pr = s.metrics.low.power_ratio_db;
-  $("s-low").innerHTML = low === null ? "–" : `${sign(low)}<small>dB mean</small> ${pr === null ? "" : `${sign(pr)}<small>dB power</small>`}`;
-  $("s-low").className = "val" + (low >= 1 ? " good" : low <= -1 ? " bad" : "");
+  $("s-low").innerHTML = low === null ? "–" :
+    `<div class="row"><b>${sign(low)} dB</b><span>mean difference</span></div>` +
+    (pr === null ? "" : `<div class="row"><b>${sign(pr)} dB</b><span>average-power ratio</span></div>`);
+  $("s-low").className = "val pair" + (low >= 1 ? " good" : low <= -1 ? " bad" : "");
   const mL = s.metrics.low, mH = s.metrics.high;
   const est = (m) => (m.method === "OpenHFTA" ? "" : " ≈");
-  $("s-low-sub").innerHTML = `terrain vs flat over ${mL.range_deg[0]}–${mL.range_deg[1]}°${est(mL)}: mean dB difference and average-power ratio. ` +
+  $("s-low-sub").innerHTML = `terrain vs flat over ${mL.range_deg[0]}–${mL.range_deg[1]}°${est(mL)}. ` +
     `A pattern comparison, not a prediction of contacts or DX.` +
     (mH.mean_db_diff === null ? "" : `<br>${mH.range_deg[0]}–${mH.range_deg[1]}°: ${sign(mH.mean_db_diff)} dB mean, ` +
       `${sign(mH.power_ratio_db)} dB power${est(mH)}`);
@@ -538,6 +547,8 @@ function render() {
   drawPattern();
   drawScore();
   drawTerrain();
+  drawQuality();
+  $("sweep-card").hidden = R.src !== "map";
 
   const lobeList = (arr) => arr.map(([g, a, m]) => `<li><b>${g.toFixed(1)} dBi</b> at ${a}°${m && m !== "OpenHFTA" ? ` <span class=estimate-mark title="${m}">≈</span>` : ""}</li>`).join("");
   $("lobes-terrain").innerHTML = lobeList(d.lobes.terrain);
@@ -703,6 +714,103 @@ function renderPins() {
   });
 }
 
+// ------------------------------------------------------------------ .PRO upload
+function srcBox() {
+  $("src-map").hidden = S.src !== "map";
+  $("src-file").hidden = S.src !== "file";
+  if (S.src === "file" && !S.profile_text) showError("Choose a .PRO profile file to begin.");
+  else if (S.src === "map") showError(null);
+}
+
+async function loadPro(file) {
+  const box = $("pro-check");
+  if (!file) return;
+  box.hidden = false; box.className = "pro-check"; box.textContent = "Reading the file…";
+  try {
+    if (file.size > 1_000_000) throw new Error("That file is over 1 MB, too big for a terrain profile.");
+    const text = await file.text();
+    const r = await fetch("/api/profile/check", {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text }) });
+    const c = await r.json();
+    if (!r.ok) throw new Error(apiError(c.detail));
+    S.profile_text = text; S.profile_name = file.name;
+    const m = (x) => (S.units === "m" ? `${Math.round(x)} m` : `${Math.round(x * FT_PER_M)} ft`);
+    box.innerHTML = `<b>${escapeHtml(file.name)}</b><br>` +
+      `Units: ${escapeHtml(c.units)} · ${c.points} points · ${fmtKm(Math.round(c.length_m / 100) / 10)} long · ` +
+      `spacing ${m(c.spacing_m.median)}${c.spacing_m.min !== c.spacing_m.max ? ` (${m(c.spacing_m.min)}–${m(c.spacing_m.max)})` : ""} · ` +
+      `ground ${m(c.height_m.min)}–${m(c.height_m.max)}, ${m(c.height_m.start)} at the tower` +
+      (c.notes.length ? `<ul>${c.notes.map((n) => `<li>${escapeHtml(n)}</li>`).join("")}</ul>` : "<br>") +
+      `<button class="linkbtn" id="pro-clean">Download the cleaned profile (.PRO, meters)</button>` +
+      `<br><span class="muted">The site score, height scan and 360° sweep need a map location.</span>`;
+    $("pro-clean").onclick = () => download(file.name.replace(/\.[^.]*$/, "") + "_clean.PRO", c.pro_meters);
+    showError(null);
+    schedule(0);
+  } catch (e) {
+    S.profile_text = null; S.profile_name = null;
+    box.className = "pro-check bad"; box.textContent = e.message;
+  }
+}
+
+// ------------------------------------------------------------------ data quality and sensitivity
+let sensFor = null, sensAbort = null;
+function drawQuality() {
+  const d = last, R = d.req, t = (d.provenance || {}).terrain || {}, red = d.reduction || {};
+  const m = (x) => (S.units === "m" ? `${x.toFixed(1)} m` : `${(x * FT_PER_M).toFixed(1)} ft`);
+  const rows = [
+    ["Elevation source", (t.product || d.source) + (t.output_resolution ? ` (${t.output_resolution})` : "")],
+    ["Fallback used", t.fallback_reason ? `Yes: ${t.fallback_reason.split(" (")[0]}` : "No"],
+    ["Profile", `${fmtKm(Math.round((t.length_m || d.profile_source?.d_m?.at(-1) || d.profile.d_m.at(-1)) / 100) / 10)} long, ${red.points_in || t.points} points, spacing ${m(t.sampling_step_m || d.spacing_m || 0)}`],
+    ["Points the engine used", `${red.points_out} of ${red.max_points} allowed`],
+    ["Largest change from reduction", red.reduced ? `${m(red.max_error_m)} (rms ${m(red.rms_error_m)})` : "None, every point used"],
+  ];
+  if (red.horizon_source_deg !== undefined)
+    rows.push(["Horizon, full vs. engine profile", `${red.horizon_source_deg}° vs. ${red.horizon_engine_deg}°`]);
+  $("quality").innerHTML = rows.map(([k, v]) => `<dt>${k}</dt><dd>${escapeHtml(String(v))}</dd>`).join("");
+  runSensitivity();
+}
+
+async function runSensitivity() {
+  const R = last.req, key = JSON.stringify(payload(R));
+  const badge = $("sens-badge"), msg = $("sens-msg"), tbl = $("sens-table");
+  if (last.kind !== "horizontal") {
+    badge.hidden = true; tbl.hidden = true; msg.textContent = "The sensitivity check is for horizontal antennas."; return;
+  }
+  if (sensFor === key) return;
+  sensFor = key;
+  if (sensAbort) sensAbort.abort();
+  sensAbort = new AbortController();
+  badge.hidden = true; tbl.hidden = true;
+  msg.textContent = "Checking how much the result depends on small changes in the terrain…";
+  try {
+    const r = await fetch("/api/sensitivity", { method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload(R)), signal: sensAbort.signal });
+    const s = await r.json();
+    if (!r.ok) throw new Error(apiError(s.detail));
+    if (sensFor !== key) return;
+    const hasSite = s.rows.some((x) => x.site_db !== null);
+    $("sens-site-h").hidden = !hasSite;
+    const b = s.rows[0];
+    const cell = (v, ref, unit = " dB") => (v === null ? "–" : `${sign(v)}${unit}` + (ref !== undefined && v !== ref ? ` <span class="muted">(${sign(v - ref)})</span>` : ""));
+    tbl.querySelector("tbody").innerHTML = s.rows.map((x, i) => `<tr><td>${escapeHtml(x.label)}</td>` +
+      `<td class="${i ? "" : "big"}">${cell(x.mean_db, i ? b.mean_db : undefined)}</td>` +
+      `<td>${cell(x.power_db, i ? b.power_db : undefined)}</td>` +
+      `<td>${x.peak_dbi.toFixed(1)} dBi at ${x.peak_deg}°</td>` +
+      (hasSite ? `<td>${cell(x.site_db, i ? b.site_db : undefined)}</td>` : "") + "</tr>").join("");
+    tbl.hidden = false;
+    const words = { robust: "Holds up", moderate: "Somewhat sensitive", sensitive: "Sensitive" };
+    badge.textContent = words[s.level]; badge.className = `badge ${s.level}`; badge.hidden = false;
+    const mv = s.moves, worst = Math.max(...["mean_db", "power_db", "peak_dbi", "site_db"].map((k) => mv[k] ?? 0));
+    msg.textContent = (s.level === "robust"
+      ? `Small changes in how the terrain is read move the results by at most ${worst.toFixed(1)} dB, so the data supports this result.`
+      : s.level === "moderate"
+      ? `Small changes in how the terrain is read move the results by up to ${worst.toFixed(1)} dB. Treat the numbers as a range.`
+      : `Small changes in how the terrain is read move the results by up to ${worst.toFixed(1)} dB. The terrain near the tower matters a lot here: check the pin position and heading, and treat the numbers as a range rather than exact values.`) +
+      (mv.peak_deg > 3 ? ` The peak jumps between lobes of similar size (up to ${mv.peak_deg}° apart).` : "");
+  } catch (e) {
+    if (e.name !== "AbortError" && sensFor === key) { msg.textContent = `Sensitivity check failed: ${e.message}`; sensFor = null; }
+  }
+}
+
 function escapeHtml(s) { return String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c])); }
 
 async function runSweep() {
@@ -798,6 +906,9 @@ async function init() {
   });
   segment("stack", S.n, (v) => setStack(+v));
   segment("units", S.units, setUnits);
+  segment("src", S.src, (v) => { S.src = v; srcBox(); if (v === "map" || S.profile_text) schedule(0); });
+  srcBox();
+  $("pro-file").addEventListener("change", (e) => loadPro(e.target.files[0]));
   segment("view", S.view, (v) => { S.view = v; writeHash(); if (last) drawPattern(); });
 
   buildCompass();
@@ -857,7 +968,7 @@ async function init() {
   $("pin").onclick = () => {
     if (!last) return;
     const R = last.req;
-    const hs = last.heights_ft.slice().sort((a, b) => a - b).map(fmtLen).join("/");
+    const hs = last.heights_ft.slice().sort((a, b) => a - b).map(fmtLen).join(" & ");
     const where = R.src === "map" ? `${R.brg}° ${compassName(R.brg)}` : R.profile_name;
     pins.push({ label: `${last.label} ${hs} ${u()}, ${R.band.toUpperCase()}, ${where}`, gain: last.gain.slice(), req: structuredClone(R),
       core: last.summary.core_peak, full: last.summary.full_peak, fom: last.aoa && last.aoa.fom_terrain_dbi, fomRegion: last.aoa && last.aoa.region, fomBand: R.band });

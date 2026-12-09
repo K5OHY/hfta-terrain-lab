@@ -382,15 +382,25 @@ def profile(lat, lon, bearing_deg, length_m=4410, step_m=30):
 
 def parse_pro(text):
     """Parse an HFTA .PRO file. Returns (dist_m, height_m)."""
+    d, h, _ = parse_pro_units(text)
+    return d, h
+
+
+def parse_pro_units(text):
+    """Parse an HFTA .PRO file. Returns (dist_m, height_m, units) where units is
+    "feet", "meters" or None (no header line: meters assumed, as HFTA does).
+    Commas, tabs and semicolons between the two numbers are accepted."""
+    text = text.lstrip("\ufeff")
     lines = [l.strip() for l in text.splitlines() if l.strip() and not l.lstrip().startswith(("#", ";"))]
     if not lines:
         raise ValueError("The profile file is empty.")
-    header = lines[0].lower()
+    header = lines[0].lower().strip(" ,;\t")
     has_header = header.startswith(("feet", "foot", "meters", "metres"))
-    factor = 1 / 3.28084 if header.startswith(("feet", "foot")) else 1.0
+    units = ("feet" if header.startswith(("feet", "foot")) else "meters") if has_header else None
+    factor = 1 / 3.28084 if units == "feet" else 1.0
     rows = []
     for line in lines[1:] if has_header else lines:
-        parts = line.split()
+        parts = line.replace(",", " ").replace(";", " ").split()
         try:
             rows.append((float(parts[0]) * factor, float(parts[1]) * factor))
         except (ValueError, IndexError):
@@ -404,7 +414,7 @@ def parse_pro(text):
         raise ValueError("Profile distance must be no more than 20 km.")
     # Returned at full density; profiles.reduce_profile fits it to the core's
     # 148-point budget without dropping ridges or the horizon.
-    return arr[:, 0], arr[:, 1]
+    return arr[:, 0], arr[:, 1], units
 
 
 def to_pro(dist_m, height_m):

@@ -29,6 +29,21 @@
   <aside class="panel card" id="station">
     <div class="panel-heading"><span class="step">01</span><div><h2>Your station</h2><p>Change a setting. See the difference.</p></div></div>
 
+    <div class="field">
+      <div class="seg wide" id="src" role="radiogroup" aria-label="Where the terrain comes from">
+        <button data-v="map" class="on">Map location</button><button data-v="file">HFTA .PRO file</button>
+      </div>
+    </div>
+
+    <div id="src-file" hidden>
+      <div class="field">
+        <label for="pro-file">Terrain profile</label>
+        <input id="pro-file" type="file" accept=".pro,.PRO,.txt,.csv,text/plain">
+        <p class="hint">An HFTA .PRO file: a first line that says feet or meters, then distance and elevation on each line, starting at the tower. It's sent only to calculate and isn't stored.</p>
+        <div id="pro-check" class="pro-check" hidden></div>
+      </div>
+    </div>
+
     <div id="src-map">
       <div class="field">
         <label for="find-q">Find the tower</label>
@@ -138,7 +153,7 @@
       </div>
       <div class="stats">
         <div class="stat"><div class="k">Modeled peak elevation gain <button class="info" data-tip="The strongest point of the modeled elevation pattern toward the beam heading, over your terrain, within the OpenHFTA range (0.25–34.5°). A higher peak from the experimental model above 35° is shown underneath, marked ≈ and not validated. dBi is gain compared with an isotropic antenna.">i</button></div><div class="val" id="s-peak">–</div><div class="sub" id="s-peak-sub"></div></div>
-        <div class="stat"><div class="k">Low-angle pattern vs flat <button class="info" data-tip="A diagnostic of the modeled pattern, not a prediction of contacts or DX. Mean dB difference: the terrain-minus-flat difference in dB at each 0.25° step across the low-angle window, averaged with every angle counted equally. Average-power ratio: the ratio of average power gain over the same angles, where deep nulls count for little. Neither is weighted by how often signals actually arrive at each angle. Angles above 34.5° use the experimental model (marked ≈). Change the window in More settings.">i</button></div><div class="val" id="s-low">–</div><div class="sub" id="s-low-sub"></div></div>
+        <div class="stat"><div class="k">Low-angle pattern vs flat <button class="info" data-tip="A diagnostic of the modeled pattern, not a prediction of contacts or DX. Mean dB difference: the terrain-minus-flat difference in dB at each 0.25° step across the low-angle window, averaged with every angle counted equally. Average-power ratio: the ratio of average power gain over the same angles, where deep nulls count for little. Neither is weighted by how often signals actually arrive at each angle. Angles above 34.5° use the experimental model (marked ≈). Change the window in More settings.">i</button></div><div class="val pair" id="s-low">–</div><div class="sub" id="s-low-sub"></div></div>
         <div class="stat"><div class="k">Flat ground peak <button class="info" data-tip="The same antenna at the same height over perfectly flat ground of the chosen type. It's the reference everything is compared with.">i</button></div><div class="val" id="s-flat">–</div><div class="sub" id="s-flat-sub"></div></div>
         <div class="stat"><div class="k">Ground in front <button class="info" data-tip="Average slope of the ground over the first kilometer toward the heading. Ground that falls away usually lowers the takeoff angle; rising ground raises it.">i</button></div><div class="val" id="s-ground">–</div><div class="sub" id="s-ground-sub"></div></div>
       </div>
@@ -187,6 +202,17 @@
       <div class="chart-wrap"><div id="terrain-chart" class="chart"></div><div class="chart-layer" id="terrain-layer" aria-hidden="true"><svg></svg></div></div>
       <p class="caption" id="terrain-cap"></p>
       <p class="caption prov" id="prov-cap"></p>
+    </div>
+
+    <div class="card quality-card" id="quality-card">
+      <div class="card-head">
+        <h3>How solid is this result? <button class="info" data-tip="Data quality: where the elevations came from and how they were turned into the profile the engine uses. Sensitivity: the same antenna re-run on readings of the terrain that are just as plausible (heading 1° either side, the tower 15 m forward or back, the engine given half the terrain points). If the numbers barely move, the data supports the result. If they move a lot, treat it as a range, and check the pin and heading carefully.">i</button></h3>
+        <span class="badge" id="sens-badge" hidden></span>
+      </div>
+      <dl class="quality" id="quality"></dl>
+      <div id="sens" class="sens"><p class="caption" id="sens-msg">Checking how much the result depends on small changes…</p>
+        <table class="tbl" id="sens-table" hidden><thead><tr><th>Terrain reading</th><th>Low-angle mean</th><th>Avg. power</th><th>Peak</th><th id="sens-site-h">Site score</th></tr></thead><tbody></tbody></table>
+      </div>
     </div>
 
     <div class="grid2" id="angle-details">
