@@ -509,6 +509,7 @@ function render() {
   $("ant-hint").textContent = d.kind === "vertical"
     ? "Vertically polarized, our own ray model. Gain ignores radial and near-field ground loss, so a real vertical reads lower, often by 1–3 dB or more with few radials." + (d.note ? " " + d.note : "")
     : R.ant === "custom" ? "Your antenna's free-space pattern, with the terrain and ground added by the engine."
+    : antInfo(R.ant).group === "modeled" ? "Our NEC model of this design in free space (gain shown in the list); the terrain and ground are added by the engine."
     : "Generic horizontal model, independent of brand. Exact designs can differ.";
 
   const approx = (est) => (est ? "≈" : "");
@@ -899,11 +900,13 @@ async function init() {
   // a pasted result link (new #lat=…&ant=…) in an open tab: start again from it
   window.addEventListener("hashchange", () => { if (/(^#|&)(lat|ant|band)=/.test(location.hash)) location.reload(); });
   options = await (await fetch("/api/options")).json();
-  const group = (kind, label) => `<optgroup label="${label}">` + options.antennas.filter((a) => a.kind === kind)
-    .map((a) => `<option value="${a.id}">${a.label}</option>`).join("") + "</optgroup>";
-  const hasVert = options.antennas.some((a) => a.kind === "vertical");
-  $("ant").innerHTML = hasVert ? group("horizontal", "Horizontal") + group("vertical", "Vertical")
-    : options.antennas.map((a) => `<option value="${a.id}">${a.label}</option>`).join("");
+  const groups = [["hfta", "HFTA's antennas"], ["modeled", "More antennas (our NEC models)"],
+    ["import", "Your own"], ["vertical", "Vertical (experimental)"]];
+  $("ant").innerHTML = groups.map(([g, label]) => {
+    const items = options.antennas.filter((a) => (a.group || "hfta") === g);
+    return items.length ? `<optgroup label="${label}">` + items.map((a) =>
+      `<option value="${a.id}">${escapeHtml(a.label)}${a.gain_dbi != null ? ` · ${a.gain_dbi.toFixed(1)} dBi` : ""}</option>`).join("") + "</optgroup>" : "";
+  }).join("");
   $("soil").innerHTML = options.soils.map((s) => `<option value="${s.id}">${s.label}</option>`).join("");
   if (!options.antennas.some((a) => a.id === S.ant)) {
     // links to a vertical (now hidden) open as a dipole at a sensible height

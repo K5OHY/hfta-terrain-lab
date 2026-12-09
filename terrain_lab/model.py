@@ -27,7 +27,18 @@ ANTENNAS = {  # id -> (label, OpenHFTA type; None for verticals)
     "8el": ("8-element Yagi", "8-el Yagi"),
 }
 CUSTOM = "custom"   # an imported free-space pattern (patterns.py), run on the patched core
+# More antennas: free-space patterns of our own NEC models (tools/antennas/designs.py),
+# run on the patched core like an imported pattern.
+LIBRARY_PATH = os.path.join(os.path.dirname(__file__), "data", "antennas.json")
+LIBRARY = {}
 if engine.user_patterns_available():
+    try:
+        import json as _json
+        LIBRARY = {k: v for k, v in _json.load(open(LIBRARY_PATH)).items() if not v.get("check_only")}
+    except (OSError, ValueError):
+        LIBRARY = {}
+    for _k, _v in LIBRARY.items():
+        ANTENNAS[_k] = (_v["label"], None)
     ANTENNAS[CUSTOM] = ("Your antenna (import a pattern)", None)
 # Verticals (our own experimental model, vertical.py) are hidden unless ENABLE_VERTICALS=1.
 ENABLE_VERTICALS = os.environ.get("ENABLE_VERTICALS", "0") == "1"
@@ -194,8 +205,24 @@ def _register_pattern(text):
     return key
 
 
+def _library_key(ant):
+    key = "lib-" + ant
+    if key not in _PATTERNS:
+        v = LIBRARY[ant]
+        el, db = np.array(v["elev_deg"]), np.array(v["gain_dbi"])
+        elem = lambda e, el=el, db=db: 10 ** (np.interp(np.degrees(np.abs(e)), el, db) / 20)
+        meta = {"peak_dbi": float(db.max()), "peak_deg": float(el[int(np.argmax(db))]), "gain_0_dbi": float(db[0]),
+                "half_power_deg": patterns._half_power(el, db), "freq_mhz": None, "format": "built-in NEC model",
+                "elev_deg": v["elev_deg"], "gain_dbi": v["gain_dbi"], "notes": []}
+        _PATTERNS[key] = (engine.user_table(el, db), elem, meta)
+    return key
+
+
 def _ant_key(r: Request):
-    """The antenna id the calculations use: an imported pattern is "custom:<hash of the file>"."""
+    """The antenna id the calculations use: an imported pattern is "custom:<hash of the file>",
+    a modeled library antenna "custom:lib-<id>"."""
+    if r.ant in LIBRARY:
+        return CUSTOM + ":" + _library_key(r.ant)
     if r.ant != CUSTOM:
         return r.ant
     if not r.pattern_text:
@@ -354,7 +381,15 @@ def analyze(r: Request):
     flat_ref = float(flat[core].max()) if core.any() else None
     warnings = []
     imported = _PATTERNS[_ant_key(r).split(":", 1)[1]][2] if r.ant == CUSTOM else None
-    if imported:
+    modeled = LIBRARY.get(r.ant)
+    if modeled:
+        model_label = "OpenHFTA · modeled antenna"
+        model_note = ("Up to 34.5° the curve is OpenHFTA's terrain model with this antenna's free-space pattern from "
+                      "our NEC model in place of HFTA's built-in one. The dotted continuation above 34.5° is "
+                      "experimental; a peak found there is marked ≈.")
+        warnings.append(f"Modeled antenna: our NEC design, {modeled['free_space_gain_dbi']:.1f} dBi in free space, "
+                        f"front-to-back {modeled['front_to_back_db']:.0f} dB. A real build can differ.")
+    elif imported:
         model_label = "OpenHFTA · imported pattern"
         model_note = ("Up to 34.5° the curve is OpenHFTA's terrain model with your antenna's free-space pattern in "
                       "place of HFTA's built-in one. The dotted continuation above 34.5° is experimental; a peak "
@@ -514,6 +549,9 @@ def _heading_score(r, brg, g, f, cache):
 def options():
     return {"antennas": [{"id": k, "label": v[0],
                           "kind": "vertical" if k in vertical.VERTICALS else "horizontal",
+                          "group": ("vertical" if k in vertical.VERTICALS else "import" if k == CUSTOM
+                                    else "modeled" if k in LIBRARY else "hfta"),
+                          "gain_dbi": LIBRARY[k]["free_space_gain_dbi"] if k in LIBRARY else None,
                           "height": (vertical.HEIGHT_LABEL[vertical.VERTICALS[k][2]]
                                      if k in vertical.VERTICALS else "Height")}
                          for k, v in ANTENNAS.items()],
