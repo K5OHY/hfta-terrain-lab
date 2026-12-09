@@ -83,6 +83,22 @@ class TerrainPipeline(unittest.TestCase):
             with self.assertRaises(model.Cancelled):
                 model.sweep(r, 10, should_stop=lambda: True)
 
+    def test_sweep_masks_flat_nulls_and_scores_every_heading(self):
+        r = model.Request(lat=32.23338, lon=-101.48916, brg=38, ant="dipole", band="20m", h_ft=35)
+        d = np.arange(0, 4400, 30.0)
+        hill = 100.0 - d / 40.0                          # tower on a steady slope
+        with patch.object(terrain, "prefetch_area", lambda *a, **k: None), \
+             patch.object(model, "_profile", lambda *a, **k: (d, hill, "test", {})):
+            out = model.sweep(r, 30)
+        self.assertEqual(len(out["bearings"]), 12)
+        self.assertLessEqual(max(out["angles"]), 35.0)
+        self.assertTrue(all(len(row) == len(out["angles"]) for row in out["delta"]))
+        self.assertTrue(any(v is None for row in out["delta"] for v in row))      # horizon null hidden
+        self.assertTrue(all(x is not None for x in out["dx"]))                       # every heading scored
+        self.assertEqual(len(out["relief"][0]), model.SWEEP_RELIEF_BINS)
+        self.assertAlmostEqual(out["relief"][0][0], -(d[:8].mean() / 40.0), delta=0.2)
+        self.assertTrue({"id", "name", "deg"} <= set(out["regions"][0]))
+
     def test_results_carry_provenance(self):
         text = "meters\n" + "\n".join(f"{i * 30} 100" for i in range(148))
         res = model.analyze(model.Request(ant="dipole", band="20m", h_ft=35, profile_text=text))

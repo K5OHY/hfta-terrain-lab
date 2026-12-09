@@ -100,7 +100,7 @@ function schedule(delay = 250) {
   if (inflight) inflight.abort();
   if (sweepAbort) sweepAbort.abort();
   setBusy(true);
-  if (last) { $("sweep-chart").hidden = true; }
+  if (last) { $("sweep-out").hidden = true; $("sweep-more").hidden = true; }
   writeHash();
   clearTimeout(timer);
   timer = setTimeout(analyze, delay);
@@ -860,20 +860,10 @@ async function runSweep() {
     const d = await r.json();
     if (!r.ok) throw new Error(d.detail || "Sweep failed");
     if (generation !== seq) return;
-    const z = d.angles.map((_, j) => d.delta.map((row) => row[j]));
-    const flatAll = d.delta.flat().map(Math.abs).sort((a, b) => a - b);
-    const lim = Math.min(10, flatAll[Math.floor(flatAll.length * 0.98)] || 1);
-    $("sweep-chart").hidden = false;
-    await Plotly.react("sweep-chart", [{ type: "heatmap", x: d.bearings, y: d.angles, z, zmin: -lim, zmax: lim,
-      colorscale: [[0, "#b3352b"], [0.5, "#f7f7f7"], [1, "#123c6e"]],
-      colorbar: { title: { text: "dB vs flat", side: "right" }, thickness: 12 },
-      hovertemplate: "Heading %{x}°, %{y}°: %{z:+.1f} dB<extra></extra>" }],
-      { ...baseLayout(), margin: { t: 12, r: 20, b: 52, l: 60 },
-        xaxis: axis("Heading", { ticksuffix: "°", dtick: 45 }), yaxis: axis("Elevation angle", { ticksuffix: "°" }),
-        shapes: [{ type: "line", x0: S.brg, x1: S.brg, yref: "paper", y0: 0, y1: 1, line: { color: "#18222f", dash: "dot", width: 1 } }] },
-      PLOT_CONFIG);
-    drawSweepScore(d);
     sweepCtx = d;
+    $("sweep-out").hidden = false; $("sweep-more").hidden = false;
+    drawSweepDisc();
+    if ($("sweep-more").open) await drawSweepHeat();
     $("sweep-readout").innerHTML = '<span class="muted">Point at a column to read it; click to use that heading.</span>';
   } catch (e) { if (e.name !== "AbortError") showError(e.message); }
   finally { btn.disabled = false; btn.textContent = "Run"; }
@@ -923,7 +913,7 @@ async function init() {
   $("angle-pick").addEventListener("input", (e) => setCursor(+e.target.value, true));
   bindLayer("pattern-layer", (x, y) => { const a = patternAngleAt(x, y); if (a !== null) setCursor(a, true); });
   bindLayer("terrain-layer", (x) => terrainCursor(x));
-  bindLayer("sweep-layer", (x, y) => sweepRead(x, y), (x, y) => { const p = sweepRead(x, y); if (p) setHeading(p.b); });
+  bindLayer("sweep-layer", (x, y) => sweepRead(x, y), (x, y) => { const p = sweepRead(x, y); if (p) useSweepHeading(p.b); });
   $("pattern-chart").on?.("plotly_afterplot", drawCursor);
   segment("band", S.band, (v) => { S.band = v; S.mhz = null; mhzBox(); stackNote(); schedule(); });
   mhzBox();
@@ -1011,6 +1001,7 @@ async function init() {
     drawPattern(); renderPins();
   };
   $("sweep-go").onclick = runSweep;
+  bindSweepDisc();
   $("region").onchange = (e) => { S.region = e.target.value || null; schedule(0); };
   $("hscan-go").onclick = runHeightScan;
   const csvHead = () => {
@@ -1165,7 +1156,7 @@ function sweepRead(x, y) {
   const near = (arr, v) => arr.reduce((best, cur, j) => (Math.abs(cur - v) < Math.abs(arr[best] - v) ? j : best), 0);
   const bi = near(sweepCtx.bearings, bv), ai = near(sweepCtx.angles, av);
   const b = sweepCtx.bearings[bi], a = sweepCtx.angles[ai], z = sweepCtx.delta[bi][ai];
-  $("sweep-readout").innerHTML = `<b>Heading ${b}°, ${a}°:</b> ${sign(z)} dB vs flat <span class="muted">· click to use this heading</span>`;
+  $("sweep-readout").innerHTML = `<b>Heading ${b}°, ${a}°:</b> ${z === null ? "flat-ground null" : sign(z) + " dB vs flat"} <span class="muted">· click to use this heading</span>`;
   return { b, a, z };
 }
 
@@ -1276,20 +1267,129 @@ async function runHeightScan() {
   } finally { btn.disabled = false; }
 }
 
-// Site score toward the region each heading points at (from the sweep).
-const REGION_COLORS = { EU: "#12645e", JA: "#8e44ad", SA: "#c38336", AS: "#1e88b5", AF: "#7a7f2d", OC: "#c2185b", US: "#5d6d7e" };
-function drawSweepScore(d) {
-  const ok = (d.score || []).some((x) => x);
-  $("sweep-score").hidden = !ok; $("sweep-score-cap").hidden = !ok;
-  if (!ok) return;
-  const names = { EU: "Europe", JA: "Japan / Far East", SA: "South America", AS: "South Asia", AF: "Southern Africa", OC: "Australia / Pacific", US: "USA" };
-  const regs = [...new Set(d.score.filter(Boolean).map((x) => x.region))];
-  const traces = regs.map((g) => ({ type: "bar", name: names[g], x: d.bearings.filter((_, i) => d.score[i] && d.score[i].region === g),
-    y: d.score.filter((x) => x && x.region === g).map((x) => x.delta_db), marker: { color: REGION_COLORS[g] },
-    hovertemplate: `Heading %{x}°: %{y:+.1f} dB<extra>${names[g]}</extra>` }));
-  Plotly.react("sweep-score", traces, { ...baseLayout(), showlegend: true, legend: { orientation: "h", y: 1.15 }, bargap: 0.1,
-    margin: { t: 30, r: 20, b: 44, l: 60 }, xaxis: axis("Heading", { ticksuffix: "°", dtick: 45, range: [-5, 360] }),
-    yaxis: axis("Site score (dB vs flat)", { zeroline: true }) }, PLOT_CONFIG);
-  $("sweep-score-cap").textContent = `Site score at each heading that points at a target region (within 35°): your terrain vs flat ground, ` +
-    `weighted by how often signals arrive at each angle on ${last.req.band}. Headings with no bar don't point at a region.`;
+// 360° sweep: top-down relief disc ringed by petals of terrain benefit (site score vs flat) per heading.
+const SWEEP_SHORT = { EU: "Europe", JA: "Japan", SA: "S America", AS: "S Asia", AF: "S Africa", OC: "Pacific", US: "USA" };
+function sweepInfo(i) {
+  const x = sweepCtx.dx && sweepCtx.dx[i];
+  const reg = x && x.region, r = (sweepCtx.regions || []).find((q) => q.id === reg);
+  return { b: sweepCtx.bearings[i], v: x ? x.delta_db : null, reg, name: r ? r.name : null };
+}
+function sweepSel() {
+  const n = sweepCtx.bearings.length, step = 360 / n;
+  return Math.round(norm360(S.brg) / step) % n;
+}
+function earthColor(t) {
+  const a = [[0, [85, 100, 63]], [0.5, [154, 160, 106]], [1, [232, 220, 188]]];
+  t = Math.max(0, Math.min(1, t));
+  for (let i = 1; i < a.length; i++) if (t <= a[i][0]) {
+    const u = (t - a[i - 1][0]) / (a[i][0] - a[i - 1][0]), p = a[i - 1][1], q = a[i][1];
+    return `rgb(${p.map((v, k) => Math.round(v + (q[k] - v) * u))})`;
+  }
+}
+function drawSweepDisc() {
+  const d = sweepCtx, svg = $("sweep-disc");
+  if (!d || !d.relief) return;
+  const W = 500, c = W / 2, R0 = W * .3, Rmax = W * .45, sc = (Rmax - R0) / 12;
+  const n = d.bearings.length, step = 360 / n, sel = sweepSel();
+  const rel = d.relief.flat(), lo = Math.min(-1, ...rel), hi = Math.max(0, ...rel);
+  const pt = (b, r) => [c + r * Math.sin(b * Math.PI / 180), c - r * Math.cos(b * Math.PI / 180)];
+  const quad = (a0, a1, r0, r1) => { const p = [pt(a0, r0), pt(a1, r0), pt(a1, r1), pt(a0, r1)]; return "M" + p.map((q) => q.map((v) => v.toFixed(1)).join(",")).join("L") + "Z"; };
+  const css = getComputedStyle(document.documentElement), cv = (k) => css.getPropertyValue(k).trim();
+  const help = cv("--navy"), hurt = cv("--bad"), ink = cv("--text"), muted = cv("--muted"), line = cv("--line-strong");
+  let h = "";
+  d.relief.forEach((row, i) => {
+    const b = d.bearings[i], K = row.length;
+    row.forEach((v, k) => {
+      const t = hi - lo < 1 ? 1 : (v - lo) / (hi - lo), col = earthColor(t);
+      h += `<path d="${quad(b - step / 2, b + step / 2, R0 * k / K, R0 * (k + 1) / K)}" fill="${col}" stroke="${col}" stroke-width=".6"/>`;
+    });
+  });
+  h += `<circle cx="${c}" cy="${c}" r="${R0}" fill="none" stroke="${ink}" stroke-opacity=".45"/>`;
+  [5, 10].forEach((v) => {
+    const [tx, ty] = pt(20, R0 + v * sc);
+    h += `<circle cx="${c}" cy="${c}" r="${R0 + v * sc}" fill="none" stroke="${line}" stroke-dasharray="3 4"/>` +
+      `<text x="${tx + 3}" y="${ty - 2}" font-size="11" fill="${muted}">+${v} dB</text>`;
+  });
+  d.bearings.forEach((b, i) => {
+    const v = sweepInfo(i).v;
+    if (v === null) return;
+    const r1 = R0 + 2 + Math.max(-R0 * .25, Math.min(12, v) * sc);
+    h += `<path d="${quad(b - step * .42, b + step * .42, R0 + 2, r1)}" fill="${v >= 0 ? help : hurt}" opacity="${i === sel ? 1 : .72}"/>`;
+  });
+  (d.regions || []).forEach((r) => {
+    const [x, y] = pt(r.deg, Rmax + 16), s = Math.sin(r.deg * Math.PI / 180);
+    const anc = s > .3 ? "start" : s < -.3 ? "end" : "middle";
+    h += `<text x="${x.toFixed(1)}" y="${(y + 4).toFixed(1)}" text-anchor="${anc}" font-size="13" font-weight="600" fill="${ink}">${escapeHtml(SWEEP_SHORT[r.id] || r.name)}</text>`;
+  });
+  ["N", "E", "S", "W"].forEach((t, k) => {
+    const [x, y] = pt(k * 90, R0 - 13);
+    h += `<text x="${x}" y="${y + 4}" text-anchor="middle" font-size="12" font-weight="700" fill="#fff" stroke="#3b4a33" stroke-width="3" paint-order="stroke">${t}</text>`;
+  });
+  const [sx, sy] = pt(d.bearings[sel], Rmax - 4);
+  h += `<line x1="${c}" y1="${c}" x2="${sx.toFixed(1)}" y2="${sy.toFixed(1)}" stroke="${ink}" stroke-width="2"/><circle cx="${sx.toFixed(1)}" cy="${sy.toFixed(1)}" r="5" fill="${ink}"/>` +
+    `<circle cx="${c}" cy="${c}" r="6" fill="${ink}" stroke="#fff" stroke-width="2"/>`;
+  svg.setAttribute("viewBox", `0 0 ${W} ${W}`);
+  svg.innerHTML = h;
+  drawSweepVerdict(sel);
+}
+function drawSweepVerdict(sel) {
+  const o = sweepInfo(sel), band = last ? last.req.band : "";
+  const big = $("sweep-big");
+  big.textContent = o.v === null ? "–" : `${sign(o.v)} dB`;
+  big.className = "sweep-big " + (o.v === null ? "" : o.v >= 0 ? "pos" : "neg");
+  $("sweep-hd").textContent = `Heading ${o.b}° ${compassName(o.b)}` + (o.reg ? `, toward ${o.name}` : "");
+  $("sweep-sub").textContent = o.v === null ? "No arrival-angle statistics here, so no score for this heading." :
+    o.reg ? `Your terrain vs flat ground, weighted by how often ${band} signals from ${o.name} arrive at each angle.` :
+      `No target region within 35° of this heading, so this uses typical DX arrival angles from your station.`;
+  const all = sweepCtx.bearings.map((_, i) => ({ i, ...sweepInfo(i) })).filter((x) => x.v !== null);
+  // one entry per direction: skip headings within 20° of one already listed
+  const pick = (arr) => arr.filter((o2, k, a) => a.findIndex((p) => Math.abs(((p.b - o2.b + 540) % 360) - 180) < 30) === k).slice(0, 4);
+  const li = (arr) => arr.map((x) => `<button type="button" data-b="${x.b}"><span>${x.b}° ${compassName(x.b)}` +
+    (x.reg ? ` <small>${escapeHtml(SWEEP_SHORT[x.reg] || x.name)}</small>` : "") +
+    `</span><b class="${x.v >= 0 ? "pos" : "neg"}">${sign(x.v)} dB</b></button>`).join("");
+  $("sweep-best").innerHTML = li(pick([...all].sort((a, b) => b.v - a.v)));
+  $("sweep-worst").innerHTML = li(pick([...all].sort((a, b) => a.v - b.v)));
+}
+async function drawSweepHeat() {
+  const d = sweepCtx;
+  if (!d) return;
+  const z = d.angles.map((_, j) => d.delta.map((row) => row[j]));
+  const vals = d.delta.flat().filter((v) => v !== null).map(Math.abs).sort((a, b) => a - b);
+  const lim = Math.min(10, vals[Math.floor(vals.length * 0.98)] || 1);
+  await Plotly.react("sweep-chart", [{ type: "heatmap", x: d.bearings, y: d.angles, z, zmin: -lim, zmax: lim, hoverongaps: false,
+    colorscale: [[0, "#b3352b"], [0.5, "#f7f7f7"], [1, "#12645e"]],
+    colorbar: { title: { text: "dB vs flat", side: "right" }, thickness: 12 },
+    hovertemplate: "Heading %{x}°, %{y}°: %{z:+.1f} dB<extra></extra>" }],
+    { ...baseLayout(), plot_bgcolor: "#e4e8e4", margin: { t: 12, r: 20, b: 52, l: 60 },
+      xaxis: axis("Heading", { ticksuffix: "°", dtick: 45 }), yaxis: axis("Elevation angle", { ticksuffix: "°", range: [0, 35] }),
+      shapes: [{ type: "line", x0: S.brg, x1: S.brg, yref: "paper", y0: 0, y1: 1, line: { color: "#18222f", dash: "dot", width: 1 } }] },
+    PLOT_CONFIG);
+  $("sweep-readout").innerHTML = '<span class="muted">Point at a column to read it; click to use that heading.</span>';
+}
+function sweepDiscHeading(e) {
+  const r = $("sweep-disc").getBoundingClientRect(), x = e.clientX - r.left - r.width / 2, y = e.clientY - r.top - r.height / 2;
+  const step = 360 / sweepCtx.bearings.length;
+  return norm360(Math.round(((Math.atan2(x, -y) * 180 / Math.PI + 360) % 360) / step) * step);
+}
+function bindSweepDisc() {
+  const disc = $("sweep-disc");
+  disc.addEventListener("click", (e) => { if (sweepCtx) useSweepHeading(sweepDiscHeading(e)); });
+  disc.addEventListener("keydown", (e) => {
+    if (!sweepCtx) return;
+    const step = 360 / sweepCtx.bearings.length;
+    if (e.key === "ArrowRight" || e.key === "ArrowUp") { useSweepHeading(S.brg + step); e.preventDefault(); }
+    if (e.key === "ArrowLeft" || e.key === "ArrowDown") { useSweepHeading(S.brg - step); e.preventDefault(); }
+  });
+  ["sweep-best", "sweep-worst"].forEach((id) => $(id).addEventListener("click", (e) => {
+    const b = e.target.closest("button"); if (b) useSweepHeading(+b.dataset.b);
+  }));
+  $("sweep-more").addEventListener("toggle", () => { if ($("sweep-more").open) drawSweepHeat(); });
+}
+// Picking a heading from the sweep keeps the sweep on screen; the main charts update for that heading.
+function useSweepHeading(b) {
+  const keep = sweepCtx;
+  setHeading(b);
+  sweepCtx = keep;
+  $("sweep-out").hidden = false; $("sweep-more").hidden = false;
+  drawSweepDisc();
 }
