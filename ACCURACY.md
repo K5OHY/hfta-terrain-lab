@@ -1,6 +1,6 @@
 # HFTA Terrain Lab: what is verified
 
-The app uses the bundled OpenHFTA core for generic horizontal dipoles and Yagis. It is independent of antenna brand. A generic element count does not describe a specific manufacturer's antenna. No claim of numerical equivalence with JK ALHP, original HFTA, NEC, or field measurements has been established by this update.
+The app uses the bundled OpenHFTA core for generic horizontal dipoles and Yagis. It is independent of antenna brand. A generic element count does not describe a specific manufacturer's antenna. Within 0.25–34.5° the engine matches the original HFTA engine (`YTWCore.dll`) to within 0.1 dB on 1,508 cases; see [VALIDATION.md](VALIDATION.md). No equivalence with JK ALHP, NEC or field measurements is claimed.
 
 ## Calculation ranges
 
@@ -22,11 +22,11 @@ Uploaded profiles are checked for finite numbers, a zero starting distance and i
 
 ## Differences from the reference tool
 
-JK's published explanation describes its own brand-specific free-space patterns and precomputed VOACAP arrival-angle data. This app has generic antenna models and no VOACAP dataset. Its adjustable angle windows are comparison tools; they are not predictions of arrival angles, band openings or contacts.
+JK's published explanation describes its own brand-specific free-space patterns and precomputed VOACAP arrival-angle data. This app has generic antenna models. Its site score uses our own VOACAP arrival-angle statistics, compared with N6BV's HFTA files in [AOA_STATS.md](AOA_STATS.md). The adjustable angle windows remain comparison tools; they are not predictions of arrival angles, band openings or contacts.
 
 Reference: https://jkantennas.com/jk-tools/alhp/
 Core: https://github.com/RioDXGroup/openhfta
 
-## To establish comparable accuracy
+## Further accuracy work
 
-Compare identical terrain profiles, antenna geometry/patterns, power normalization, soil and phase settings against original HFTA or another independently verified solver. Include flat terrain, known slopes, blocked horizons, null locations and stacks. For custom commercial antennas, obtain modeled or measured patterns with permission; a brand name alone is insufficient.
+The engine comparison with original HFTA is done (VALIDATION.md). Still open: comparison with an independent solver or measurements. Include flat terrain, known slopes, blocked horizons, null locations and stacks. For custom commercial antennas, obtain modeled or measured patterns with permission; a brand name alone is insufficient.

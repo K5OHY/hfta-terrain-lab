@@ -24,6 +24,7 @@ const S = {
   n: 1, hs: [70],                     // antenna heights in feet, bottom to top
   soil: "average", dist: 4.4, low: [1, 10], high: [10, 25], custom: "", move: 0, diff: true,
   units: "ft", view: "polar", profile_text: null, profile_name: null, mhz: null,   // mhz: exact frequency, null = band preset
+  region: null,                       // Figure of Merit target region; null = the one the beam points at
 };
 let last = null;          // last /api/analyze result, with .req = the settings it was computed for
 let pins = [];
@@ -69,6 +70,7 @@ function readHash() {
   if (p.get("u") === "m") S.units = "m";
   if (num("mhz") !== null) S.mhz = num("mhz");
   if (p.get("view") === "rect") S.view = "rect";
+  if (p.get("region")) S.region = p.get("region");
 }
 function writeHash(state = S) {
   const S = state;
@@ -85,6 +87,7 @@ function writeHash(state = S) {
   if (S.units === "m") p.set("u", "m");
   if (S.mhz) p.set("mhz", S.mhz);
   if (S.view === "rect") p.set("view", "rect");
+  if (S.region) p.set("region", S.region);
   history.replaceState(null, "", "#" + p.toString());
 }
 
@@ -106,14 +109,14 @@ function snapshot() {
   return {
     src: S.src, lat: S.lat, lon: S.lon, brg: S.brg, ant: S.ant, band: S.band, n: S.n, hs: S.hs.slice(),
     soil: S.soil, dist: S.dist, low: S.low.slice(), high: S.high.slice(), custom: S.custom, move: S.move,
-    diff: S.diff, profile_text: S.profile_text, profile_name: S.profile_name, units: S.units, mhz: S.mhz,
+    diff: S.diff, profile_text: S.profile_text, profile_name: S.profile_name, units: S.units, mhz: S.mhz, region: S.region,
   };
 }
 
 function payload(R) {
   const body = {
     brg: R.brg, ant: R.ant, band: R.band, h_ft: isVert(R.ant) ? R.hs[0] : Math.max(...R.hs), n: isVert(R.ant) ? 1 : R.n,
-    soil: R.soil, dist_km: R.dist, low: R.low, high: R.high, move_ft: R.move, diffraction: R.diff, mhz: R.mhz || null,
+    soil: R.soil, dist_km: R.dist, low: R.low, high: R.high, move_ft: R.move, diffraction: R.diff, mhz: R.mhz || null, region: R.region || null,
   };
   if (isVert(R.ant)) {
     /* one vertical: no stack or custom heights */
@@ -533,6 +536,7 @@ function render() {
     ` Average-power ratio over the same angles: ${sign(mL.power_ratio_db)} dB. Neither figure is weighted by arrival angle.`);
 
   drawPattern();
+  drawScore();
   drawTerrain();
 
   const lobeList = (arr) => arr.map(([g, a, m]) => `<li><b>${g.toFixed(1)} dBi</b> at ${a}°${m && m !== "OpenHFTA" ? ` <span class=estimate-mark title="${m}">≈</span>` : ""}</li>`).join("");
@@ -691,7 +695,8 @@ function renderPins() {
     li.innerHTML = `<span class="pin-sw" style="border-color:${PIN_COLORS[i % PIN_COLORS.length]}"></span>
       <span class="lbl">${escapeHtml(p.label)}: ${p.core ? `peak ${p.core.dbi.toFixed(1)} dBi at ${p.core.deg}° (OpenHFTA range)` : `≈${p.full.dbi.toFixed(1)} dBi at ${p.full.deg}° (experimental)`}` +
       `${p.core && p.full && p.full.deg !== p.core.deg ? `, full range ≈${p.full.dbi.toFixed(1)} at ${p.full.deg}°` : ""}; ` +
-      `<b>${sign(delta)} dB</b> mean dB difference vs. current over ${R.low[0]}–${R.low[1]}°</span>
+      `<b>${sign(delta)} dB</b> mean dB difference vs. current over ${R.low[0]}–${R.low[1]}°` +
+      (pinFom(p) === null ? "" : `; site score <b>${sign(pinFom(p))} dB</b> vs. current toward ${escapeHtml(last.aoa.region_name)}`) + `</span>
       <button title="Remove" aria-label="Remove">✕</button>`;
     li.querySelector("button").onclick = () => { pins.splice(i, 1); drawPattern(); renderPins(); };
     $("pins").appendChild(li);
@@ -726,6 +731,7 @@ async function runSweep() {
         xaxis: axis("Heading", { ticksuffix: "°", dtick: 45 }), yaxis: axis("Elevation angle", { ticksuffix: "°" }),
         shapes: [{ type: "line", x0: S.brg, x1: S.brg, yref: "paper", y0: 0, y1: 1, line: { color: "#18222f", dash: "dot", width: 1 } }] },
       PLOT_CONFIG);
+    drawSweepScore(d);
     sweepCtx = d;
     $("sweep-readout").innerHTML = '<span class="muted">Point at a column to read it; click to use that heading.</span>';
   } catch (e) { if (e.name !== "AbortError") showError(e.message); }
@@ -854,10 +860,12 @@ async function init() {
     const hs = last.heights_ft.slice().sort((a, b) => a - b).map(fmtLen).join("/");
     const where = R.src === "map" ? `${R.brg}° ${compassName(R.brg)}` : R.profile_name;
     pins.push({ label: `${last.label} ${hs} ${u()}, ${R.band.toUpperCase()}, ${where}`, gain: last.gain.slice(), req: structuredClone(R),
-      core: last.summary.core_peak, full: last.summary.full_peak });
+      core: last.summary.core_peak, full: last.summary.full_peak, fom: last.aoa && last.aoa.fom_terrain_dbi, fomRegion: last.aoa && last.aoa.region, fomBand: R.band });
     drawPattern(); renderPins();
   };
   $("sweep-go").onclick = runSweep;
+  $("region").onchange = (e) => { S.region = e.target.value || null; schedule(0); };
+  $("hscan-go").onclick = runHeightScan;
   const csvHead = () => {
     const s = last.summary, pk = (p) => (p ? `${p.dbi} dBi at ${p.deg} deg (${p.method})` : "n/a");
     const w = (m) => `${m.range_deg[0]}-${m.range_deg[1]} deg: mean dB difference ${m.mean_db_diff} dB, average-power ratio ${m.power_ratio_db} dB (${m.method})`;
@@ -1014,3 +1022,126 @@ function sweepRead(x, y) {
 }
 
 init().catch(e => { showError("Couldn't load the app: " + e.message); setBusy(false); });
+
+// ------------------------------------------------------------------ site score (Figure of Merit)
+// HFTA's Figure of Merit: 10·log10(Σ linear gain × share of arrivals) over 1–34°.
+function fomOf(gain, angles, pct) {
+  let sum = 0;
+  for (let a = 1; a <= 34 && a <= pct.length; a++) {
+    const i = angles.indexOf(a);
+    if (i >= 0) sum += Math.pow(10, gain[i] / 10) * pct[a - 1] / 100;
+  }
+  return sum > 0 ? 10 * Math.log10(sum) : null;
+}
+// A pin's score against the current result's statistics (same band and region only).
+function pinFom(p) {
+  const q = last && last.aoa;
+  if (!q || !q.pct || q.fom_terrain_dbi === null || p.fomBand !== last.req.band) return null;
+  const f = fomOf(p.gain, last.angles, q.pct);
+  return f === null ? null : Math.round((f - q.fom_terrain_dbi) * 10) / 10;
+}
+
+function drawScore() {
+  const d = last, q = d.aoa, card = $("score-card");
+  if (!hscanFor || hscanFor !== scanKey()) { $("hscan-chart").hidden = true; $("hscan-msg").textContent = ""; }
+  if (!q) { card.hidden = true; return; }
+  card.hidden = false;
+  const sel = $("region");
+  const opts = [`<option value="">Auto${q.auto_region ? ` (${escapeHtml(q.regions.find((r) => r.id === q.auto_region).name)})` : " (none ahead)"}</option>`]
+    .concat(q.regions.map((r) => `<option value="${r.id}">${escapeHtml(r.name)} · ${r.deg}° · ${fmtKm(Math.round(r.km / 100) * 100)}</option>`));
+  sel.innerHTML = opts.join("");
+  sel.value = d.req.region || "";
+  if (!q.pct) {
+    $("fom-delta").textContent = "–"; $("fom-delta").className = "val";
+    $("fom-sub").textContent = q.note || "";
+    $("aoa-cap").textContent = "";
+    Plotly.purge("aoa-chart");
+    return;
+  }
+  const dlt = q.fom_delta_db;
+  $("fom-delta").innerHTML = `${sign(dlt)}<small>dB</small>`;
+  $("fom-delta").className = "val" + (dlt >= 0.5 ? " good" : dlt <= -0.5 ? " bad" : "");
+  const off = q.off_beam_deg > 20 ? ` <span class="muted">(the beam is ${q.off_beam_deg}° off this region's direction)</span>` : "";
+  $("fom-sub").innerHTML = `toward <b>${escapeHtml(q.region_name)}</b> on ${d.req.band}${off}.<br>Figure of Merit ${q.fom_terrain_dbi.toFixed(1)} dBi over your terrain, ` +
+    `${q.fom_flat_dbi.toFixed(1)} dBi over flat ground. Signals on this path arrive most often at ${q.most_common_deg}°.`;
+  const A = d.angles, top = 40, idx = A.map((a, i) => (a <= top ? i : -1)).filter((i) => i >= 0);
+  const traces = [
+    { type: "bar", x: q.angles, y: q.pct, yaxis: "y2", marker: { color: "rgba(31,122,73,0.28)", line: { width: 0 } },
+      hovertemplate: "%{x}°: %{y:.1f}% of open time<extra>Arrival angles</extra>" },
+    { type: "scatter", mode: "lines", x: idx.map((i) => A[i]), y: idx.map((i) => d.flat[i]), line: { color: AMBER, dash: "dash", width: 2 },
+      hovertemplate: "%{x}°: %{y:.1f} dBi<extra>Flat ground</extra>" },
+    { type: "scatter", mode: "lines", x: idx.map((i) => A[i]), y: idx.map((i) => d.gain[i]), line: { color: NAVY, width: 2.6 },
+      hovertemplate: "%{x}°: %{y:.1f} dBi<extra>Your terrain</extra>" },
+  ];
+  const gmax = Math.max(...idx.map((i) => Math.max(d.gain[i], d.flat[i])));
+  const layout = { ...baseLayout(), hovermode: "x unified", margin: { t: 8, r: 52, b: 44, l: 52 },
+    xaxis: axis("Elevation angle", { range: [0, top + 0.5], ticksuffix: "°", dtick: 5, zeroline: false }),
+    yaxis: axis("Gain (dBi)", { range: [Math.max(FLOOR_DB, gmax - 30), gmax + 2], zeroline: false }),
+    yaxis2: axis("% of open time", { overlaying: "y", side: "right", showgrid: false, rangemode: "tozero", ticksuffix: "%", tickformat: ".0f", nticks: 5 }),
+    shapes: [{ type: "rect", xref: "x", yref: "paper", x0: 34.5, x1: top + 0.5, y0: 0, y1: 1, fillcolor: "rgba(195,131,54,0.07)", line: { width: 0 }, layer: "below" }] };
+  Plotly.react("aoa-chart", traces, layout, { ...PLOT_CONFIG });
+  const src = q.source;
+  $("aoa-cap").textContent = `Green bars: how often signals between here and ${q.region_name} use each elevation angle on ${d.req.band}, ` +
+    `over a solar cycle (VOACAP, sunspot numbers ${src.ssn_levels.map((x) => x[0]).join("–").replace(/–.*–/, "–")}, every hour of ${src.months.length} months). ` +
+    `${q.share_in_range_pct}% of them fall at 1–34°, the range the score uses, as in HFTA. ` +
+    "A long-term average, not a forecast; the statistics come from a " + `${src.grid_deg}° worldwide grid and are ours, not HFTA's.`;
+}
+
+// ------------------------------------------------------------------ height scan
+let hscanFor = null, hscanAbort = null;
+const scanKey = () => last ? JSON.stringify({ ...payload(last.req), h_ft: 0, custom: "" , n: last.req.n }) + (last.aoa && last.aoa.region) : "";
+async function runHeightScan() {
+  if (!last || !last.aoa || !last.aoa.pct) return;
+  if (hscanAbort) hscanAbort.abort();
+  hscanAbort = new AbortController();
+  const btn = $("hscan-go"), key = scanKey();
+  btn.disabled = true; $("hscan-msg").textContent = "Calculating the site score at about 25 heights…";
+  try {
+    const body = { ...payload(last.req), region: last.aoa.region };
+    const r = await fetch("/api/heights", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body), signal: hscanAbort.signal });
+    const q = await r.json();
+    if (!r.ok) throw new Error(apiError(q.detail));
+    hscanFor = key;
+    const x = q.rows.map((p) => toDisp(p.top_ft));
+    const cur = q.rows.find((p) => p.top_ft === q.current_ft);
+    const traces = [
+      { type: "scatter", mode: "lines", x, y: q.rows.map((p) => p.fom_flat_dbi), line: { color: AMBER, dash: "dash", width: 2 },
+        hovertemplate: `%{x:.0f} ${u()}: %{y:.1f} dBi<extra>Flat ground</extra>` },
+      { type: "scatter", mode: "lines+markers", x, y: q.rows.map((p) => p.fom_terrain_dbi), line: { color: NAVY, width: 2.6 }, marker: { size: 5, color: NAVY },
+        hovertemplate: `%{x:.0f} ${u()}: %{y:.1f} dBi<extra>Your terrain</extra>` },
+      ...(cur ? [{ type: "scatter", mode: "markers", x: [toDisp(cur.top_ft)], y: [cur.fom_terrain_dbi], marker: { size: 12, color: TOWER, symbol: "diamond" },
+        hovertemplate: `Now: %{x:.0f} ${u()}, %{y:.1f} dBi<extra></extra>` }] : []),
+    ];
+    const lo = toDisp(q.within_half_db_ft[0]), hi = toDisp(q.within_half_db_ft[1]);
+    const layout = { ...baseLayout(), hovermode: "x unified", margin: { t: 8, r: 20, b: 44, l: 52 },
+      xaxis: axis(`${q.stack_ratio.length > 1 ? "Top antenna height" : "Antenna height"} (${u()})`, { zeroline: false }),
+      yaxis: axis("Figure of Merit (dBi)", { zeroline: false }),
+      shapes: [{ type: "rect", xref: "x", yref: "paper", x0: lo, x1: hi, y0: 0, y1: 1, fillcolor: "rgba(31,122,73,0.09)", line: { width: 0 }, layer: "below" }] };
+    $("hscan-chart").hidden = false;
+    await Plotly.react("hscan-chart", traces, layout, PLOT_CONFIG);
+    const best = q.rows.find((p) => p.top_ft === q.best_ft);
+    $("hscan-msg").innerHTML = `Toward ${escapeHtml(q.region_name)} on ${q.band}, heights of <b>${fmtLen(q.within_half_db_ft[0])}–${fmtLen(q.within_half_db_ft[1])} ${u()}</b> score within 0.5 dB of the best ` +
+      `(${best.fom_terrain_dbi.toFixed(1)} dBi at ${fmtLen(q.best_ft)} ${u()})` + (cur ? `; now ${cur.fom_terrain_dbi.toFixed(1)} dBi at ${fmtLen(cur.top_ft)} ${u()}.` : ".") +
+      (q.stack_ratio.length > 1 ? " The stack keeps its proportions." : "") + " Green band: within 0.5 dB.";
+  } catch (e) {
+    if (e.name !== "AbortError") $("hscan-msg").textContent = e.message;
+  } finally { btn.disabled = false; }
+}
+
+// Site score toward the region each heading points at (from the sweep).
+const REGION_COLORS = { EU: "#12645e", JA: "#8e44ad", SA: "#c38336", AS: "#1e88b5", AF: "#7a7f2d", OC: "#c2185b", US: "#5d6d7e" };
+function drawSweepScore(d) {
+  const ok = (d.score || []).some((x) => x);
+  $("sweep-score").hidden = !ok; $("sweep-score-cap").hidden = !ok;
+  if (!ok) return;
+  const names = { EU: "Europe", JA: "Japan / Far East", SA: "South America", AS: "South Asia", AF: "Southern Africa", OC: "Australia / Pacific", US: "USA" };
+  const regs = [...new Set(d.score.filter(Boolean).map((x) => x.region))];
+  const traces = regs.map((g) => ({ type: "bar", name: names[g], x: d.bearings.filter((_, i) => d.score[i] && d.score[i].region === g),
+    y: d.score.filter((x) => x && x.region === g).map((x) => x.delta_db), marker: { color: REGION_COLORS[g] },
+    hovertemplate: `Heading %{x}°: %{y:+.1f} dB<extra>${names[g]}</extra>` }));
+  Plotly.react("sweep-score", traces, { ...baseLayout(), showlegend: true, legend: { orientation: "h", y: 1.15 }, bargap: 0.1,
+    margin: { t: 30, r: 20, b: 44, l: 60 }, xaxis: axis("Heading", { ticksuffix: "°", dtick: 45, range: [-5, 360] }),
+    yaxis: axis("Site score (dB vs flat)", { zeroline: true }) }, PLOT_CONFIG);
+  $("sweep-score-cap").textContent = `Site score at each heading that points at a target region (within 35°): your terrain vs flat ground, ` +
+    `weighted by how often signals arrive at each angle on ${last.req.band}. Headings with no bar don't point at a region.`;
+}

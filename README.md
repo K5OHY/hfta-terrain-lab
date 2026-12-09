@@ -1,6 +1,6 @@
 # HFTA Terrain Lab
 
-A browser-based HF terrain analysis tool for horizontally polarized antennas. Click your tower on a map, pick an antenna, band and height, and see how the ground along the beam heading changes the elevation pattern compared with flat ground. It aims to reproduce the results of N6BV's HFTA (High Frequency Terrain Assessment) up to 34.5° elevation, but you don't need to build a terrain profile by hand. It fetches the elevation data for you. It hasn't yet been checked side by side against the original HFTA.
+A browser-based HF terrain analysis tool for horizontally polarized antennas. Click your tower on a map, pick an antenna, band and height, and see how the ground along the beam heading changes the elevation pattern compared with flat ground. Up to 34.5° elevation it gives the same numbers as N6BV's HFTA (High Frequency Terrain Assessment): checked side by side against the original HFTA engine on 1,508 cases, the largest difference was 0.09 dB ([VALIDATION.md](VALIDATION.md)). You don't need to build a terrain profile by hand. It fetches the elevation data for you.
 
 By Tim, K5OHY.
 
@@ -9,13 +9,15 @@ By Tim, K5OHY.
 - **Station:** you can find your site by grid square (e.g. `EM12kp`), address, ZIP or lat/lon, and then drag the pin to the tower base.
 - **Antennas:** a dipole or generic 2–8 element Yagis, single or stacked up to 4 high (fed in phase), on 160–10 m or at an exact frequency.
 - **Results:** a polar or rectangular elevation pattern, terrain vs flat ground, the main lobes, deep nulls, and a gain table at selected angles.
+- **Site score:** HFTA's Figure of Merit, which weights the pattern by how often signals arrive at each angle on the path to Europe, Japan, South America, South Asia, southern Africa, the Pacific or the USA, for any location in the world. Shown with the arrival-angle chart and as terrain vs flat ground ([AOA_STATS.md](AOA_STATS.md)).
+- **Best height for the path:** the site score at about 25 heights, over your terrain and flat ground, with the heights that come within 0.5 dB of the best.
 - **Terrain profile chart:** the ground slice along the heading.
 - **All around the tower:** a sweep every 5° (72 headings) that shows where your terrain helps or hurts at each elevation angle.
 - **Exports:** the pattern as CSV and the terrain profile as an HFTA `.PRO` file, so you can load the same profile into the original HFTA. You can also share a link to any result.
 
 ## Engine and limits
 
-Calculations up to 34.5° elevation use the **[OpenHFTA](https://github.com/RioDXGroup/openhfta)** core from RioDXGroup. It's an open-source rebuild of HFTA's YTWCore that aims to reproduce the original program's output. This app uses upstream commit `7d62e86` without changes. OpenHFTA is released under the BSD Zero Clause License.
+Calculations up to 34.5° elevation use the **[OpenHFTA](https://github.com/RioDXGroup/openhfta)** core from RioDXGroup. It's an open-source rebuild of HFTA's YTWCore; side by side with the original engine it agrees within 0.1 dB ([VALIDATION.md](VALIDATION.md)). This app uses upstream commit `7d62e86` without changes. OpenHFTA is released under the BSD Zero Clause License.
 
 - **Horizontal polarization only,** as in HFTA. Verticals are not offered.
 - **0.25–34.5° is OpenHFTA.** Above that, the app draws an experimental two-ray continuation (dotted, marked ≈). It hasn't been validated against HFTA or measurements. For low antennas the main lobe often falls in that range.
