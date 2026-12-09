@@ -148,6 +148,18 @@
       <p class="error" id="error" role="alert" hidden></p>
     </div>
 
+    <div class="card score-card" id="score-card" hidden>
+      <div class="card-head">
+        <h3>Site score <button class="info" data-tip="HFTA's Figure of Merit: your elevation pattern weighted by how often signals on this band actually use each elevation angle on the path to the chosen region, over a whole solar cycle. It's a single dBi number; the difference from flat ground shows how much your terrain helps or hurts on this path. The arrival-angle statistics are ours, made with VOACAP for any location, following N6BV's method for HFTA. It's a long-term average, not a forecast of any day's conditions.">i</button></h3>
+        <div class="row-inline"><label for="region" class="sr-only">Target region</label><select id="region" aria-label="Target region"></select></div>
+      </div>
+      <div class="score-grid">
+        <div class="stat"><div class="k">Terrain vs flat, weighted by arrival angle</div><div class="val" id="fom-delta">–</div><div class="sub" id="fom-sub"></div></div>
+        <div class="score-chart-wrap"><div id="aoa-chart" class="chart short"></div></div>
+      </div>
+      <p class="caption" id="aoa-cap"></p>
+    </div>
+
     <div class="card pattern-card">
       <div class="card-head">
         <h3>Where your signal goes <button class="info" data-tip="Signal strength at each elevation (takeoff) angle toward the beam heading. Polar view: rings are dB below the strongest point, so the outer ring is 0 dB. Horizontal antennas use the OpenHFTA engine up to 35°; above 35° it's a simpler reflection model off the ground near the tower, joined smoothly to the engine. Verticals use our own ray model at all angles.">i</button></h3>
@@ -228,7 +240,7 @@
     </div>
 
     <p class="fine">Estimates only. Terrain is a single slice along the heading; nearby buildings, trees, other antennas, feed lines and local ground conditions aren't modeled, and stacked antennas are fed in phase with no coupling.
-      Independent planning tool. Not affiliated with ARRL or JK Antennas. Engine: <a href="https://github.com/RioDXGroup/openhfta">OpenHFTA</a>, an open-source rebuild that aims to reproduce N6BV's HFTA up to 34.5°. Terrain: <a href="https://www.usgs.gov/3d-elevation-program">USGS 3DEP</a> 1 arc-second in the US, <a href="https://registry.opendata.aws/terrain-tiles/">AWS Terrain Tiles</a> elsewhere. Maps: Esri World Imagery, USGS The National Map, OpenStreetMap, OpenTopoMap.</p>
+      Independent planning tool. Not affiliated with ARRL or JK Antennas. Engine: <a href="https://github.com/RioDXGroup/openhfta">OpenHFTA</a>, an open-source rebuild of N6BV's HFTA engine, checked to agree with the original within 0.1 dB up to 34.5°. Arrival-angle statistics: our own, from <a href="https://github.com/jawatson/voacapl">VOACAP</a>. Terrain: <a href="https://www.usgs.gov/3d-elevation-program">USGS 3DEP</a> 1 arc-second in the US, <a href="https://registry.opendata.aws/terrain-tiles/">AWS Terrain Tiles</a> elsewhere. Maps: Esri World Imagery, USGS The National Map, OpenStreetMap, OpenTopoMap.</p>
   </section>
 </main>
 

@@ -316,3 +316,11 @@ details.more[open] summary { border-bottom: 1px solid var(--line); margin-bottom
   .info::after { width: 220px; }
   .chart.tall { height: 340px; }
 }
+
+/* site score (Figure of Merit) */
+.score-grid { display: grid; grid-template-columns: minmax(220px, 1fr) 2.2fr; gap: 14px; align-items: stretch; }
+.score-grid .stat .val { font-size: 38px; }
+.score-chart-wrap { min-width: 0; }
+.chart.short { height: 230px; }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+@media (max-width: 760px) { .score-grid { grid-template-columns: 1fr; } }

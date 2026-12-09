@@ -49,6 +49,7 @@ class Settings(BaseModel):
     diffraction: bool = True
     profile_text: str | None = Field(None, max_length=1000000)
     mhz: float | None = Field(None, ge=1.8, le=30)   # exact frequency; checked against the band's edges
+    region: str | None = Field(None, max_length=4)   # Figure of Merit target region (EU, JA, ...)
 
     @model_validator(mode="after")
     def valid_windows(self):

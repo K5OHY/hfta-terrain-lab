@@ -11,7 +11,7 @@ from functools import lru_cache
 
 import numpy as np
 
-from . import analysis, engine, highangle, places, profiles, terrain, vertical
+from . import aoa, analysis, engine, highangle, places, profiles, terrain, vertical
 from .version import MODEL_VERSION
 
 FT_PER_M = engine.FT_PER_M
@@ -75,6 +75,7 @@ class Request:
     diffraction: bool = True
     profile_text: str | None = None  # a .PRO profile instead of a location
     mhz: float | None = None         # exact frequency; None = the band preset
+    region: str | None = None        # target region for the Figure of Merit; None = the one the beam points at
 
     @classmethod
     def from_dict(cls, d):
@@ -316,7 +317,7 @@ def analyze(r: Request):
         warnings.append(f"The engine takes {red['max_points']} terrain points; the reduced profile misses the "
                         f"detailed one by up to {red['max_error_m']:.1f} m.")
 
-    return {
+    out = {
         "model_version": MODEL_VERSION,
         "provenance": {"terrain": prov, "engine": engine.info(), "continuation": highangle.METHOD if horiz else None,
                        "profile_reduction": red},
@@ -362,6 +363,10 @@ def analyze(r: Request):
                      for a, i in zip(SELECTED_ANGLES, idx)],
         "spacing_m": round(float(d_src[1] - d_src[0]), 1) if len(d_src) > 1 else 0,
     }
+    # Site score: needs a location (statistics depend on where the station is) and the HFTA range.
+    if not r.profile_text and horiz:
+        out["aoa"] = aoa.report(r.lat, r.lon, r.brg, r.band, gain, flat, angles, r.region)
+    return out
 
 
 def sweep(r: Request, step: int = 10, should_stop=None):
