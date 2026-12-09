@@ -25,6 +25,7 @@ const S = {
   soil: "average", dist: 4.4, low: [1, 10], high: [10, 25], custom: "", move: 0, diff: true,
   units: "ft", view: "polar", profile_text: null, profile_name: null, mhz: null,   // mhz: exact frequency, null = band preset
   region: null,                       // Figure of Merit target region; null = the one the beam points at
+  pattern_text: null, pattern_name: null,   // imported antenna pattern (ant "custom"); never put in links
 };
 let last = null;          // last /api/analyze result, with .req = the settings it was computed for
 let pins = [];
@@ -52,7 +53,7 @@ function readHash() {
   if (num("lat") !== null) S.lat = num("lat");
   if (num("lon") !== null) S.lon = num("lon");
   if (num("brg") !== null) S.brg = norm360(num("brg"));
-  if (p.get("ant")) S.ant = p.get("ant");
+  if (p.get("ant")) S.ant = p.get("ant") === "custom" ? "3el" : p.get("ant");   // a pattern file can't travel in a link
   if (p.get("band")) S.band = p.get("band").toLowerCase();
   if (p.get("h")) {
     const hs = p.get("h").split(",").map(Number).filter((x) => x >= 0).slice(0, 4);
@@ -110,6 +111,7 @@ function snapshot() {
     src: S.src, lat: S.lat, lon: S.lon, brg: S.brg, ant: S.ant, band: S.band, n: S.n, hs: S.hs.slice(),
     soil: S.soil, dist: S.dist, low: S.low.slice(), high: S.high.slice(), custom: S.custom, move: S.move,
     diff: S.diff, profile_text: S.profile_text, profile_name: S.profile_name, units: S.units, mhz: S.mhz, region: S.region,
+    pattern_text: S.pattern_text, pattern_name: S.pattern_name,
   };
 }
 
@@ -132,11 +134,13 @@ function payload(R) {
   }
   if (R.src === "file") body.profile_text = R.profile_text;
   else { body.lat = R.lat; body.lon = R.lon; }
+  if (R.ant === "custom") { body.pattern_text = R.pattern_text; body.pattern_name = R.pattern_name; }
   return body;
 }
 
 async function analyze() {
   if (S.src === "file" && !S.profile_text) { showError("Choose a .PRO profile file to begin."); setBusy(false); return; }
+  if (S.ant === "custom" && !S.pattern_text) { showError("Choose an antenna pattern file to begin."); setBusy(false); return; }
   const req = snapshot(), my = ++seq;
   if (inflight) inflight.abort();
   inflight = new AbortController();
@@ -352,6 +356,8 @@ function setAntenna(id) {
 
 function kindUI() {
   const vert = isVert(S.ant);
+  $("pat-field").hidden = S.ant !== "custom";
+  if (S.ant === "custom" && !S.pattern_text) showError("Choose an antenna pattern file to begin.");
   $("stack-field").hidden = vert;
   $("custom-field").hidden = vert;
 }
@@ -502,6 +508,7 @@ function render() {
     (d.kind === "vertical" ? `<span class="badge vert" title="OpenHFTA is horizontal only; verticals use our own ray model">Experimental vertical</span>` : "");
   $("ant-hint").textContent = d.kind === "vertical"
     ? "Vertically polarized, our own ray model. Gain ignores radial and near-field ground loss, so a real vertical reads lower, often by 1–3 dB or more with few radials." + (d.note ? " " + d.note : "")
+    : R.ant === "custom" ? "Your antenna's free-space pattern, with the terrain and ground added by the engine."
     : "Generic horizontal model, independent of brand. Exact designs can differ.";
 
   const approx = (est) => (est ? "≈" : "");
@@ -751,6 +758,31 @@ async function loadPro(file) {
   }
 }
 
+async function loadPattern(file) {
+  const box = $("pat-check");
+  if (!file) return;
+  box.hidden = false; box.className = "pro-check"; box.textContent = "Reading the pattern…";
+  try {
+    if (file.size > 2_000_000) throw new Error("That file is over 2 MB, too big for a pattern.");
+    const text = await file.text();
+    const r = await fetch("/api/pattern/check", {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text }) });
+    const c = await r.json();
+    if (!r.ok) throw new Error(apiError(c.detail));
+    S.pattern_text = text; S.pattern_name = file.name;
+    box.innerHTML = `<b>${escapeHtml(file.name)}</b> · ${escapeHtml(c.format)}${c.freq_mhz ? ` at ${c.freq_mhz} MHz` : ""}<br>` +
+      `Free-space gain ${c.gain_0_dbi.toFixed(2)} dBi at the horizon` +
+      (c.peak_deg > 0 ? `, peak ${c.peak_dbi.toFixed(2)} dBi at ${c.peak_deg}°` : "") +
+      (c.half_power_deg !== null ? `; 3 dB down at ${c.half_power_deg}°` : "") +
+      `<ul>${c.notes.map((n) => `<li>${escapeHtml(n)}</li>`).join("")}</ul>`;
+    showError(null);
+    schedule(0);
+  } catch (e) {
+    S.pattern_text = null; S.pattern_name = null;
+    box.className = "pro-check bad"; box.textContent = e.message;
+  }
+}
+
 // ------------------------------------------------------------------ data quality and sensitivity
 let sensFor = null, sensAbort = null;
 function drawQuality() {
@@ -909,6 +941,7 @@ async function init() {
   segment("src", S.src, (v) => { S.src = v; srcBox(); if (v === "map" || S.profile_text) schedule(0); });
   srcBox();
   $("pro-file").addEventListener("change", (e) => loadPro(e.target.files[0]));
+  $("pat-file").addEventListener("change", (e) => loadPattern(e.target.files[0]));
   segment("view", S.view, (v) => { S.view = v; writeHash(); if (last) drawPattern(); });
 
   buildCompass();
@@ -991,6 +1024,7 @@ async function init() {
     "meters\n" + last.profile.d_m.map((d, i) => `${d.toFixed(1).padStart(12)} ${last.profile.h_m[i].toFixed(1).padStart(8)}`).join("\n") + "\n");
   $("copy-link").onclick = async () => {
     if (S.src === "file") { showError("Uploaded profile contents stay on this computer and cannot be included in a link. Download the .PRO file to share it."); return; }
+    if (S.ant === "custom") { showError("An imported antenna pattern can't be included in a link. Share the pattern file with the link."); return; }
     if (last) writeHash({ ...last.req, view: S.view });
     try { await navigator.clipboard.writeText(location.href); $("copy-link").textContent = "Link copied"; }
     catch { $("copy-link").textContent = "Copy the address bar"; }

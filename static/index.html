@@ -97,6 +97,11 @@
       <label for="ant">Antenna</label>
       <select id="ant"></select>
       <p class="hint" id="ant-hint">Horizontally polarized.</p>
+      <div id="pat-field" hidden>
+        <input id="pat-file" type="file" accept=".out,.txt,.csv,.nec,text/plain" aria-label="Antenna pattern file">
+        <p class="hint">Your antenna's <b>free-space</b> elevation pattern along the boom, from EZNEC (far-field table), 4nec2 or any NEC program (the .out file), or a two-column table of elevation (°) and gain (dBi). Model it in free space: the terrain supplies the ground. In MMANA-GAL, save the model as NEC and run it in 4nec2.</p>
+        <div id="pat-check" class="pro-check" hidden></div>
+      </div>
     </div>
 
     <div class="field">

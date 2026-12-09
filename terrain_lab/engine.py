@@ -38,6 +38,11 @@ SOIL_TYPES = {
 }
 
 _LIB_NAMES = ("libopenytwcore.so", "libOpenYTWCore.dylib", "OpenYTWCore.dll")
+# Patched copy for imported antenna patterns (tools/userpat); built-in antennas never use it.
+_PAT_LIB_NAMES = ("libopenytwcore_pat.so", "libOpenYTWCore_pat.dylib", "OpenYTWCore_pat.dll")
+DIPOLE_FIELD = 1.281          # the core's field-amplitude factor for antenna type 1 (2.15 dBi)
+USER_TABLE_STEP = 0.1         # degrees of |elevation| per table entry, 0..90
+USER_TABLE_N = 901
 UPSTREAM = "https://github.com/RioDXGroup/openhfta"
 UPSTREAM_COMMIT = "7d62e863f1d27372c97df3ac6ef53092fb58bd50"   # source of the bundled library (BASELINE.md)
 _info = None
@@ -58,14 +63,17 @@ _lock = threading.Lock()
 _func = None
 
 
-def _find_lib():
+def _find_lib(names=_LIB_NAMES):
     env = os.environ.get("OPENHFTA_LIB")
-    if env:
+    if env and names is _LIB_NAMES:
         return env
     here = Path(__file__).resolve().parent
+    dirs = [here / "openhfta", here, here.parent / "openhfta", here.parent]
+    if env:
+        dirs.insert(0, Path(env).parent)
     # the package's own folder, then the project root (where openhfta/ is checked out)
-    for d in (here / "openhfta", here, here.parent / "openhfta", here.parent):
-        for name in _LIB_NAMES:
+    for d in dirs:
+        for name in names:
             if (d / name).exists():
                 return str(d / name)
     raise FileNotFoundError(
@@ -87,9 +95,44 @@ def _core():
     return _func
 
 
+_pat = None
+
+
+def user_patterns_available():
+    try:
+        _find_lib(_PAT_LIB_NAMES)
+        return True
+    except FileNotFoundError:
+        return False
+
+
+def _pat_core():
+    global _pat
+    if _pat is None:
+        lib = ctypes.CDLL(_find_lib(_PAT_LIB_NAMES))
+        f = lib.ytwcore1_
+        f_real = ctypes.POINTER(ctypes.c_float)
+        f_int = ctypes.POINTER(ctypes.c_int16)
+        f.argtypes = [f_real, f_real, f_real, f_real, f_real, f_real,
+                      f_int, f_int, f_int, f_real, f_real, f_int]
+        f.restype = None
+        s = lib.setuserpat_
+        s.argtypes = [f_real, ctypes.POINTER(ctypes.c_int32)]
+        s.restype = None
+        _pat = (f, s)
+    return _pat
+
+
+def user_table(elev_deg, gain_dbi):
+    """Free-space gain (dBi) vs elevation -> the core's amplitude table (0..90° by 0.1°)."""
+    grid = np.arange(USER_TABLE_N) * USER_TABLE_STEP
+    db = np.interp(grid, np.asarray(elev_deg, float), np.asarray(gain_dbi, float))
+    return (10 ** (db / 20) / DIPOLE_FIELD).astype(np.float32)
+
+
 def pattern(dist_ft, height_ft, ant_heights_ft, ant_phases, freq_mhz,
             antenna_type="Dipole", soil="Average", diffraction=True,
-            move_back_ft=0.0):
+            move_back_ft=0.0, user_amp=None):
     """Return 140 gain values (dB) for elevation angles ANGLES.
 
     dist_ft/height_ft: terrain profile starting at the tower (distance 0).
@@ -126,11 +169,25 @@ def pattern(dist_ft, height_ft, ant_heights_ft, ant_phases, freq_mhz,
     short = lambda v: ctypes.byref(ctypes.c_int16(v))
     ptr_r = lambda a: a.ctypes.data_as(ctypes.POINTER(ctypes.c_float))
 
+    args = lambda typ: (ptr_r(dg0), ptr_r(hg0), ptr_r(hant), real(freq_mhz),
+                        real(epsr), real(sigma), short(typ),
+                        short(0 if diffraction else 1), short(0), real(0.0),
+                        ptr_r(out), phases.ctypes.data_as(ctypes.POINTER(ctypes.c_int16)))
     with _lock:
-        _core()(ptr_r(dg0), ptr_r(hg0), ptr_r(hant), real(freq_mhz),
-                real(epsr), real(sigma), short(ANTENNA_TYPES[antenna_type]),
-                short(0 if diffraction else 1), short(0), real(0.0),
-                ptr_r(out), phases.ctypes.data_as(ctypes.POINTER(ctypes.c_int16)))
+        if user_amp is None:
+            _core()(*args(ANTENNA_TYPES[antenna_type]))
+        else:
+            # an imported pattern: the patched core, with the table in place of
+            # the built-in element shape; type 1 sets the dipole amplitude factor
+            amp = np.ascontiguousarray(user_amp, dtype=np.float32)
+            if amp.shape != (USER_TABLE_N,):
+                raise ValueError("The pattern table must have 901 values (0-90° by 0.1°).")
+            core, setpat = _pat_core()
+            setpat(ptr_r(amp), ctypes.byref(ctypes.c_int32(1)))
+            try:
+                core(*args(1))
+            finally:
+                setpat(ptr_r(amp), ctypes.byref(ctypes.c_int32(0)))
     return out.astype(float)
 
 

@@ -27,6 +27,8 @@ YAGI_BW = {"2-el Yagi": 120, "3-el Yagi": 105, "4-el Yagi": 95, "5-el Yagi": 85,
 
 
 def _elem(bw):
+    if callable(bw):          # an imported pattern: amplitude vs elevation (radians)
+        return bw
     if bw is None:
         return lambda e: np.ones_like(np.asarray(e, dtype=float))
     def f(e):
@@ -88,9 +90,12 @@ def join(engine_angles, engine_db, model_db):
 
 
 def extend(dist_m, ground_m, flat_ground_m, engine_angles, gain, flat,
-           heights_ft, phases, freq, ant, epsr, sigma):
-    """Full 0.25-90° terrain and flat-ground curves for a horizontal antenna."""
-    bw = YAGI_BW.get(ant)
+           heights_ft, phases, freq, ant, epsr, sigma, elem=None):
+    """Full 0.25-90° terrain and flat-ground curves for a horizontal antenna.
+
+    elem: optional amplitude-vs-elevation function (radians) of an imported pattern.
+    """
+    bw = elem if elem is not None else YAGI_BW.get(ant)
     mg = _model_db(dist_m, ground_m, heights_ft, phases, freq, bw, epsr, sigma)
     mf = _model_db(dist_m, flat_ground_m, heights_ft, phases, freq, bw, epsr, sigma)
     return join(engine_angles, gain, mg), join(engine_angles, flat, mf)
