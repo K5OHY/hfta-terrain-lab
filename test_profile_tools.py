@@ -1,5 +1,8 @@
 """Uploaded .PRO checks and the terrain sensitivity check (no network needed)."""
+import os
 import unittest
+
+import numpy as np
 
 from terrain_lab import model, terrain
 
@@ -69,6 +72,23 @@ class Sensitivity(unittest.TestCase):
         flat = "meters\n" + "".join(f"{d} 100\n" for d in range(0, 4500, 30))
         s = model.sensitivity(model.Request(profile_text=flat, ant="dipole", band="20m", h_ft=40))
         self.assertEqual(s["level"], "robust")
+
+class EngineNaN(unittest.TestCase):
+    """A steep mountain profile (Guadalupe Mountains, heading 180°, 10 m) made the core
+    return NaN at one angle, which broke the JSON response with a 500."""
+
+    def test_single_nan_bins_are_filled(self):
+        from terrain_lab import engine
+        g = np.array([1.0, 2.0, float("nan"), 4.0, 5.0])
+        self.assertEqual(engine._fill_nonfinite(g.copy()).tolist(), [1.0, 2.0, 3.0, 4.0, 5.0])
+        with self.assertRaises(ValueError):
+            engine._fill_nonfinite(np.full(8, np.nan))
+
+    def test_mountain_profile_gives_a_finite_result(self):
+        import json
+        text = open(os.path.join(os.path.dirname(__file__), "fixtures", "guadalupe_180_nan.pro")).read()
+        r = model.analyze(model.Request(ant="dipole", band="10m", h_ft=20, profile_text=text))
+        json.dumps(r, allow_nan=False)
 
 
 if __name__ == "__main__":
