@@ -1,4 +1,6 @@
 """Imported antenna patterns: parsing, checks, and the patched core."""
+import os
+import os
 import unittest
 from pathlib import Path
 
@@ -105,6 +107,32 @@ class PatchedCore(unittest.TestCase):
         flat = "meters\n" + "".join(f"{x} 100\n" for x in range(0, 4500, 30))
         with self.assertRaises(model.InputError):
             model.analyze(model.Request(profile_text=flat, ant="custom", band="20m", h_ft=60))
+
+class MmanaImport(unittest.TestCase):
+    """MMANA .maa files are modeled with nec2c in free space at the analysis band's frequency."""
+
+    def setUp(self):
+        from terrain_lab import maa
+        if not maa.available():
+            self.skipTest("nec2c not installed")
+        self.text = open(os.path.join(os.path.dirname(__file__), "fixtures", "patterns", "dipole.maa")).read()
+
+    def test_dipole_matches_free_space_theory(self):
+        p = patterns.parse(self.text, "dipole.maa")
+        self.assertEqual(p["format"], "MMANA model")
+        self.assertAlmostEqual(p["gain_0_dbi"], 2.15, delta=0.2)      # half-wave dipole broadside
+        self.assertEqual(p["peak_deg"], 0.0)
+        self.assertAlmostEqual(p["gain_dbi"][90], p["gain_0_dbi"], delta=0.5)   # broadside cut is round overhead too
+        self.assertAlmostEqual(p["freq_mhz"], 14.15)
+
+    def test_runs_at_the_band_frequency(self):
+        p = patterns.parse(self.text, "dipole.maa", freq_mhz=21.2)
+        self.assertAlmostEqual(p["freq_mhz"], 21.2)
+        self.assertTrue(any("modeled at 21.2 MHz" in n for n in p["notes"]))
+
+    def test_bad_file_gets_a_plain_reason(self):
+        with self.assertRaises(patterns.PatternError):
+            patterns.parse("x\n*\n14\n***Wires***\nnope\n", "bad.maa")
 
 
 if __name__ == "__main__":

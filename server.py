@@ -143,10 +143,16 @@ def profile_check(p: ProfileFile):
     return _call(model.check_profile, p.text)
 
 
+class PatternFile(BaseModel):
+    text: str = Field(..., max_length=2000000)
+    band: str | None = Field(None, max_length=8)   # MMANA models are run at this band's frequency
+    mhz: float | None = None
+
+
 @app.post("/api/pattern/check")
-def pattern_check(p: ProfileFile):
-    """What the server read from an antenna pattern file (NEC output, EZNEC table, CSV)."""
-    return _call(model.check_pattern, p.text)
+def pattern_check(p: PatternFile):
+    """What the server read from an antenna pattern file (NEC output, EZNEC table, CSV, MMANA .maa)."""
+    return _call(model.check_pattern, p.text, p.band, p.mhz)
 
 
 @app.get("/api/find")

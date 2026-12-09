@@ -1,0 +1,17 @@
+Test dipole (free space, 20 m)
+*
+14.15
+***Wires***
+1
+0.0,	-5.1,	10.0,	0.0,	5.1,	10.0,	1.000e-03,	-1
+***Source***
+1,	1
+w1c,	0.0,	1.0
+***Load***
+0,	1
+***Segmentation***
+800,	80,	2.0,	2
+***G/H/M/R/AzEl/X***
+0,	10.0,	0,	50.0,	120,	60,	0.0
+###Comment###
+Synthetic test model

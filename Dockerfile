@@ -20,8 +20,8 @@ COPY tools/userpat/ /userpat/
 RUN sh /userpat/build.sh /openhfta /openhfta
 
 FROM ${PY}
-# gfortran runtime for the core (same Debian release as the build stage)
-RUN apt-get update && apt-get install -y --no-install-recommends libgfortran5 \
+# gfortran runtime for the core (same Debian release as the build stage); nec2c models MMANA .maa imports
+RUN apt-get update && apt-get install -y --no-install-recommends libgfortran5 nec2c \
     && rm -rf /var/lib/apt/lists/*
 RUN useradd --create-home app
 WORKDIR /app

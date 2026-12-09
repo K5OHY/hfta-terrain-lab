@@ -767,7 +767,8 @@ async function loadPattern(file) {
     if (file.size > 2_000_000) throw new Error("That file is over 2 MB, too big for a pattern.");
     const text = await file.text();
     const r = await fetch("/api/pattern/check", {
-      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text }) });
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ text, band: S.band, mhz: S.mhz ?? null }) });
     const c = await r.json();
     if (!r.ok) throw new Error(apiError(c.detail));
     S.pattern_text = text; S.pattern_name = file.name;

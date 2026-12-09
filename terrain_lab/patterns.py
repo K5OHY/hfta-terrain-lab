@@ -21,6 +21,8 @@ import re
 
 import numpy as np
 
+from . import maa
+
 FLOOR_DB = -60.0           # NEC writes -999.99 for "no field"
 MAX_STEP_DEG = 5.0
 MIN_TOP_DEG = 35.0         # the engine needs the pattern at least up to here
@@ -154,7 +156,7 @@ def _parse_table(text):
     return e, None, g, g, notes
 
 
-def parse(text, filename=""):
+def parse(text, filename="", freq_mhz=None):
     """Free-space gain (dBi) at 0..90° elevation, 1° steps, plus what was read.
 
     Returns a dict: elev_deg, gain_dbi, peak_dbi, peak_deg, freq_mhz, format, notes.
@@ -162,15 +164,23 @@ def parse(text, filename=""):
     """
     if not text or not text.strip():
         raise PatternError("The pattern file is empty.")
-    got = _parse_nec(text)
-    fmt = "NEC output"
+    got, fmt, maa_freq = None, "NEC output", None
+    if maa.looks_like_maa(text):
+        try:
+            m = maa.model(text, freq_mhz)
+        except maa.MaaError as e:
+            raise PatternError(str(e))
+        got, fmt = (m["elev"], m["v"], m["h"], m["tot"], list(m["notes"])), "MMANA model"
+        maa_freq = m["freq_mhz"]
+    else:
+        got = _parse_nec(text)
     if got is None:
         got = _parse_table(text)
         fmt = "table"
     if got is None:
         raise PatternError("Couldn't find an elevation pattern in this file. Use NEC output with a "
-                           "RADIATION PATTERNS table, EZNEC's far-field table, or two columns: "
-                           "elevation in degrees and gain in dBi.")
+                           "RADIATION PATTERNS table, EZNEC's far-field table, an MMANA .maa model, or two "
+                           "columns: elevation in degrees and gain in dBi.")
     e, v, h, tot, notes = got
     use = h if h is not None else tot
     pol = "horizontal polarization" if (h is not None and v is not None) else "the gain column"
@@ -219,7 +229,7 @@ def parse(text, filename=""):
             "peak_dbi": round(float(gg[pk]), 2), "peak_deg": float(ee[pk]),
             "gain_0_dbi": round(float(gg[0]), 2),
             "half_power_deg": _half_power(grid, out),
-            "freq_mhz": _freq(text), "format": fmt, "notes": notes, "filename": filename}
+            "freq_mhz": maa_freq or _freq(text), "format": fmt, "notes": notes, "filename": filename}
 
 
 def _half_power(grid, db):
