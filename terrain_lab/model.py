@@ -414,6 +414,7 @@ def sweep(r: Request, step: int = 10, should_stop=None):
         raise InputError("Missing location")
     heights, phases = antenna_setup(r)
     brs, rows, sources = list(range(0, 360, step)), [], set()
+    score, pcts = [], {}
     terrain.prefetch_area(r.lat, r.lon, r.dist_km * 1000)
     for b in brs:
         if should_stop and should_stop():
@@ -424,8 +425,24 @@ def sweep(r: Request, step: int = 10, should_stop=None):
         g, f, _ = _full(tuple(d_m), tuple(h_m), tuple(heights), tuple(phases), frequency(r), r.ant,
                         soil_name(r), r.diffraction, 0.0)
         rows.append(_r(g - f, 1))
+        score.append(_heading_score(r, b, g, f, pcts))
     return {"bearings": brs, "angles": _r(ANGLES), "delta": rows, "sources": sorted(sources),
-            "model_version": MODEL_VERSION}
+            "score": score, "model_version": MODEL_VERSION}
+
+
+def _heading_score(r, brg, g, f, cache):
+    """Site score (terrain minus flat Figure of Merit) toward the region this heading points at."""
+    reg = aoa.auto_region(r.lat, r.lon, brg)
+    if reg is None or r.ant in vertical.VERTICALS:
+        return None
+    if reg not in cache:
+        cache[reg] = aoa.distribution(r.lat, r.lon, reg, r.band)
+    pct = cache[reg]
+    if pct is None:
+        return None
+    ft, _ = aoa.figure_of_merit(g, ANGLES, pct)
+    ff, _ = aoa.figure_of_merit(f, ANGLES, pct)
+    return {"region": reg, "fom_terrain_dbi": round(ft, 2), "delta_db": round(ft - ff, 2)}
 
 
 def options():

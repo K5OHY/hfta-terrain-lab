@@ -731,6 +731,7 @@ async function runSweep() {
         xaxis: axis("Heading", { ticksuffix: "°", dtick: 45 }), yaxis: axis("Elevation angle", { ticksuffix: "°" }),
         shapes: [{ type: "line", x0: S.brg, x1: S.brg, yref: "paper", y0: 0, y1: 1, line: { color: "#18222f", dash: "dot", width: 1 } }] },
       PLOT_CONFIG);
+    drawSweepScore(d);
     sweepCtx = d;
     $("sweep-readout").innerHTML = '<span class="muted">Point at a column to read it; click to use that heading.</span>';
   } catch (e) { if (e.name !== "AbortError") showError(e.message); }
@@ -1125,4 +1126,22 @@ async function runHeightScan() {
   } catch (e) {
     if (e.name !== "AbortError") $("hscan-msg").textContent = e.message;
   } finally { btn.disabled = false; }
+}
+
+// Site score toward the region each heading points at (from the sweep).
+const REGION_COLORS = { EU: "#12645e", JA: "#8e44ad", SA: "#c38336", AS: "#1e88b5", AF: "#7a7f2d", OC: "#c2185b", US: "#5d6d7e" };
+function drawSweepScore(d) {
+  const ok = (d.score || []).some((x) => x);
+  $("sweep-score").hidden = !ok; $("sweep-score-cap").hidden = !ok;
+  if (!ok) return;
+  const names = { EU: "Europe", JA: "Japan / Far East", SA: "South America", AS: "South Asia", AF: "Southern Africa", OC: "Australia / Pacific", US: "USA" };
+  const regs = [...new Set(d.score.filter(Boolean).map((x) => x.region))];
+  const traces = regs.map((g) => ({ type: "bar", name: names[g], x: d.bearings.filter((_, i) => d.score[i] && d.score[i].region === g),
+    y: d.score.filter((x) => x && x.region === g).map((x) => x.delta_db), marker: { color: REGION_COLORS[g] },
+    hovertemplate: `Heading %{x}°: %{y:+.1f} dB<extra>${names[g]}</extra>` }));
+  Plotly.react("sweep-score", traces, { ...baseLayout(), showlegend: true, legend: { orientation: "h", y: 1.15 }, bargap: 0.1,
+    margin: { t: 30, r: 20, b: 44, l: 60 }, xaxis: axis("Heading", { ticksuffix: "°", dtick: 45, range: [-5, 360] }),
+    yaxis: axis("Site score (dB vs flat)", { zeroline: true }) }, PLOT_CONFIG);
+  $("sweep-score-cap").textContent = `Site score at each heading that points at a target region (within 35°): your terrain vs flat ground, ` +
+    `weighted by how often signals arrive at each angle on ${last.req.band}. Headings with no bar don't point at a region.`;
 }
