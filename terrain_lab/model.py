@@ -522,26 +522,51 @@ def height_scan(r: Request, should_stop=None):
             "stack_ratio": [round(z / top, 3) for z in heights], "model_version": MODEL_VERSION}
 
 
+SWEEP_MAX_DEG = 35.0        # the heatmap stays in the validated engine range
+SWEEP_RELIEF_BINS = 20       # terrain heights per heading for the top-down relief disc
+SWEEP_NULL_DB = 15.0        # hide cells where flat ground is this far below its own peak
+
+
 def sweep(r: Request, step: int = 10, should_stop=None):
-    """Terrain-minus-flat at every heading; should_stop() is checked between headings."""
+    """Terrain-minus-flat at every heading; should_stop() is checked between headings.
+
+    delta: per heading, terrain minus flat at 0.25..35° (None where flat ground has a
+    null, because a difference against a null is meaningless).
+    dx: per heading, the site score (terrain minus flat, weighted by arrival angles)
+    toward the region it points at, or toward a typical DX path when it points at none.
+    """
     if r.lat is None or r.lon is None:
         raise InputError("Missing location")
     heights, phases = antenna_setup(r)
     brs, rows, sources = list(range(0, 360, step)), [], set()
-    score, pcts = [], {}
+    score, dx, pcts, relief = [], [], {}, []
+    keep = np.asarray(ANGLES) <= SWEEP_MAX_DEG
     terrain.prefetch_area(r.lat, r.lon, r.dist_km * 1000)
     for b in brs:
         if should_stop and should_stop():
             raise Cancelled("sweep stopped")
         d_m, h_m, src, _ = _profile(round(r.lat, 5), round(r.lon, 5), float(b), round(r.dist_km, 1) * 1000)
         sources.add(src)
+        hh = np.asarray(h_m, dtype=float)
+        relief.append([round(float(x), 1) for x in
+                       (np.array([c.mean() for c in np.array_split(hh, SWEEP_RELIEF_BINS)]) - hh[0])])
         d_m, h_m, _ = engine_profile(d_m, h_m, heights, r.move_ft)
         g, f, _ = _full(tuple(d_m), tuple(h_m), tuple(heights), tuple(phases), frequency(r), _ant_key(r),
                         soil_name(r), r.diffraction, 0.0)
-        rows.append(_r(g - f, 1))
-        score.append(_heading_score(r, b, g, f, pcts))
-    return {"bearings": brs, "angles": _r(ANGLES), "delta": rows, "sources": sorted(sources),
-            "score": score, "model_version": MODEL_VERSION}
+        g, f = np.asarray(g)[keep], np.asarray(f)[keep]
+        delta = np.round(g - f, 1).astype(object)
+        delta[f < f.max() - SWEEP_NULL_DB] = None
+        rows.append([None if v is None else float(v) for v in delta])
+        sc = _heading_score(r, b, g, f, pcts)
+        score.append(sc)
+        dx.append(sc or _typical_score(r, g, f, pcts))
+    return {"bearings": brs, "angles": _r(np.asarray(ANGLES)[keep]), "delta": rows, "sources": sorted(sources),
+            "score": score, "dx": dx, "relief": relief, "regions": _sweep_regions(r),
+            "null_db": SWEEP_NULL_DB, "model_version": MODEL_VERSION}
+
+
+def _sweep_regions(r):
+    return [{"id": x["id"], "name": x["name"], "deg": x["deg"]} for x in aoa.regions_from(r.lat, r.lon) if x["km"] >= 1500]
 
 
 def _heading_score(r, brg, g, f, cache):
@@ -554,9 +579,32 @@ def _heading_score(r, brg, g, f, cache):
     pct = cache[reg]
     if pct is None:
         return None
-    ft, _ = aoa.figure_of_merit(g, ANGLES, pct)
-    ff, _ = aoa.figure_of_merit(f, ANGLES, pct)
+    ft, _ = aoa.figure_of_merit(g, ANGLES[:len(g)], pct)
+    ff, _ = aoa.figure_of_merit(f, ANGLES[:len(f)], pct)
     return {"region": reg, "fom_terrain_dbi": round(ft, 2), "delta_db": round(ft - ff, 2)}
+
+
+def _typical_score(r, g, f, cache):
+    """Site score against the average arrival angles of every DX region from this station."""
+    if r.ant in vertical.VERTICALS:
+        return None
+    if "_typical" not in cache:
+        ds = []
+        for reg in aoa.regions_from(r.lat, r.lon):
+            if reg["km"] < 1500:
+                continue
+            if reg["id"] not in cache:
+                cache[reg["id"]] = aoa.distribution(r.lat, r.lon, reg["id"], r.band)
+            if cache[reg["id"]] is not None:
+                ds.append(np.asarray(cache[reg["id"]], dtype=float))
+        n = min((len(d) for d in ds), default=0)
+        cache["_typical"] = np.mean([d[:n] for d in ds], axis=0) if ds else None
+    pct = cache["_typical"]
+    if pct is None:
+        return None
+    ft, _ = aoa.figure_of_merit(g, ANGLES[:len(g)], pct)
+    ff, _ = aoa.figure_of_merit(f, ANGLES[:len(f)], pct)
+    return {"region": None, "fom_terrain_dbi": round(ft, 2), "delta_db": round(ft - ff, 2)}
 
 
 def options():

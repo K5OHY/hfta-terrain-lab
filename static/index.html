@@ -6,7 +6,7 @@
   <title>HFTA Terrain Lab · HF antenna planning</title>
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>📡</text></svg>">
   <link rel="stylesheet" href="/static/vendor/leaflet/leaflet.css">
-  <link rel="stylesheet" href="/static/style.css?v=18">
+  <link rel="stylesheet" href="/static/style.css?v=19">
   <link rel="stylesheet" href="/static/refinement.css?v=6">
 </head>
 <body>
@@ -216,7 +216,7 @@
       </div>
       <dl class="quality" id="quality"></dl>
       <div id="sens" class="sens"><p class="caption" id="sens-msg">Checking how much the result depends on small changes…</p>
-        <table class="tbl" id="sens-table" hidden><thead><tr><th>Terrain reading</th><th>Low-angle mean</th><th>Avg. power</th><th>Peak</th><th id="sens-site-h">Site score</th></tr></thead><tbody></tbody></table>
+        <div class="tbl-scroll"><table class="tbl" id="sens-table" hidden><thead><tr><th>Terrain reading</th><th>Low-angle mean</th><th>Avg. power</th><th>Peak</th><th id="sens-site-h">Site score</th></tr></thead><tbody></tbody></table></div>
       </div>
     </div>
 
@@ -250,11 +250,22 @@
       <div class="card-head"><h3>All around the tower</h3>
         <div class="row-inline"><select id="sweep-step"><option value="5" selected>every 5° (72 headings)</option><option value="10">every 10°</option><option value="15">every 15°</option></select>
         <button class="btn small" id="sweep-go">Run</button></div></div>
-      <p class="caption">Every heading at once: blue where your terrain helps compared with flat ground, red where it hurts, for the current antenna, band and height. Click a column to use that heading.</p>
-      <p class="cursor-read" id="sweep-readout" aria-live="polite"></p>
-      <div class="chart-wrap"><div id="sweep-chart" class="chart tall" hidden></div><div class="chart-layer" id="sweep-layer" aria-hidden="true"><svg></svg></div></div>
-      <div id="sweep-score" class="chart short" hidden></div>
-      <p class="caption" id="sweep-score-cap" hidden></p>
+      <p class="caption">Every heading at once, for the current antenna, band and height. Petals show how much your terrain helps (outward) or hurts (inward) compared with flat ground, weighted by the angles signals actually arrive at toward the region each heading points at. Click the disc to use a heading.</p>
+      <div class="sweep-out" id="sweep-out" hidden>
+        <div class="sweep-disc-wrap"><svg id="sweep-disc" tabindex="0" role="img" aria-label="Terrain and DX benefit around the tower; use arrow keys to pick a heading"></svg>
+          <p class="sweep-legend"><span>Terrain below tower <i class="ramp"></i> level</span><span><i class="sw help"></i>helps</span><span><i class="sw hurt"></i>hurts</span></p></div>
+        <div class="sweep-verdict" aria-live="polite">
+          <div class="sweep-big" id="sweep-big"></div>
+          <div class="sweep-hd" id="sweep-hd"></div>
+          <p class="caption" id="sweep-sub"></p>
+          <div class="sweep-lists"><div><h4>Best directions</h4><div id="sweep-best"></div></div><div><h4>Least help</h4><div id="sweep-worst"></div></div></div>
+        </div>
+      </div>
+      <details class="sweep-more" id="sweep-more" hidden><summary>Angle-by-angle detail</summary>
+        <p class="caption">Terrain minus flat at every heading and angle up to 35°. Grey cells are where flat ground itself has a null (including right at the horizon); a difference against a null means nothing, so they're hidden.</p>
+        <p class="cursor-read" id="sweep-readout" aria-live="polite"></p>
+        <div class="chart-wrap"><div id="sweep-chart" class="chart tall"></div><div class="chart-layer" id="sweep-layer" aria-hidden="true"><svg></svg></div></div>
+      </details>
     </div>
 
     <details class="card reading-guide" id="reading-guide">
@@ -284,6 +295,6 @@
 
 <script src="/static/vendor/leaflet/leaflet.js"></script>
 <script src="/static/vendor/plotly.min.js"></script>
-<script src="/static/app.js?v=19"></script>
+<script src="/static/app.js?v=20"></script>
 </body>
 </html>
