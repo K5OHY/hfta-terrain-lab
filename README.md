@@ -1,0 +1,73 @@
+# HFTA Terrain Lab
+
+A browser-based HF terrain analysis tool for horizontally polarized antennas. Click your tower on a map, pick an antenna, band and height, and see how the ground along the beam heading changes the elevation pattern compared with flat ground. It does the same job as N6BV's HFTA (High Frequency Terrain Assessment), but you don't need to build a terrain profile by hand. It fetches the elevation data for you.
+
+By Tim, K5OHY.
+
+## What it does
+
+- **Station:** you can find your site by grid square (e.g. `EM12kp`), address, ZIP or lat/lon, and then drag the pin to the tower base.
+- **Antennas:** a dipole or generic 2–8 element Yagis, single or stacked up to 4 high (fed in phase), on 160–10 m or at an exact frequency.
+- **Results:** a polar or rectangular elevation pattern, terrain vs flat ground, the main lobes, deep nulls, and a gain table at selected angles.
+- **Terrain profile chart:** the ground slice along the heading.
+- **All around the tower:** a sweep every 5° (72 headings) that shows where your terrain helps or hurts at each elevation angle.
+- **Exports:** the pattern as CSV and the terrain profile as an HFTA `.PRO` file, so you can cross-check it in the original HFTA. You can also share a link to any result.
+
+## Engine and limits
+
+Calculations up to 34.5° elevation use the **[OpenHFTA](https://github.com/RioDXGroup/openhfta)** core from RioDXGroup. It's an open-source rebuild of HFTA's YTWCore that aims to reproduce the original program's output. This app uses upstream commit `7d62e86` without changes. OpenHFTA is released under the BSD Zero Clause License.
+
+- **Horizontal polarization only,** as in HFTA. Verticals are not offered.
+- **0.25–34.5° is OpenHFTA.** Above that, the app draws an experimental two-ray continuation (dotted, marked ≈). It hasn't been validated against HFTA or measurements. For low antennas the main lobe often falls in that range.
+- **Generic antenna patterns.** An element count doesn't describe any manufacturer's design.
+- **A single 2-D slice of terrain per heading.** Buildings, trees, other antennas and local ground conditions aren't modeled.
+
+See [ACCURACY.md](ACCURACY.md) for what has and hasn't been verified, and [BASELINE.md](BASELINE.md) for the recorded reference results.
+
+## Terrain data
+
+- **United States:** USGS 3DEP elevation on a 1 arc-second (~30 m) grid.
+- **Elsewhere:** AWS Terrain Tiles, a free worldwide blend of sources such as SRTM, EU-DEM and national datasets. The US also falls back to these if 3DEP doesn't respond.
+- **Profile sampling:** each profile runs 4.4 km from the tower at 30 m spacing (148 points, the most the core takes). You can change the distance under More settings.
+- **Your own data:** you can upload your own `.PRO` profile instead.
+
+## Hosted version
+
+The app is deployed on [Render](https://render.com) from this repository (free plan, using `render.yaml` and the `Dockerfile`). After 15 minutes without visitors it goes to sleep. The next visit then takes about 30–60 seconds to load, and after that it runs normally.
+
+The Docker build compiles OpenHFTA for Linux from the pinned upstream commit. The build fails unless that engine reproduces the recorded test fixtures exactly. The **Linux build** GitHub check runs the same build on every push.
+
+## Run it locally
+
+Windows, with Python 3.12+ and a gfortran compiler (e.g. WinLibs):
+
+```powershell
+git clone https://github.com/RioDXGroup/openhfta openhfta
+cd openhfta; git checkout 7d62e863f1d27372c97df3ac6ef53092fb58bd50; mingw32-make; cd ..
+python -m venv .venv
+.venv\Scripts\pip install -r requirements-deploy.txt
+.venv\Scripts\python server.py
+```
+
+Then open http://localhost:8502. Once it's set up, `Open HFTA.cmd` starts the server and opens the browser.
+
+With Docker (any OS):
+
+```bash
+docker build -t hfta-terrain-lab .
+docker run -p 10000:10000 hfta-terrain-lab
+```
+
+Then open http://localhost:10000.
+
+Tests: `python -m unittest test_planning test_fixtures test_terrain_pipeline`
+
+## Credits
+
+- **HFTA:** Dean Straw, N6BV, distributed with the ARRL Antenna Book. This is an independent project, not affiliated with ARRL.
+- **OpenHFTA core:** RioDXGroup.
+- **Elevation:** USGS 3D Elevation Program; AWS Terrain Tiles (Mapzen/Tilezen).
+- **Maps:** Esri World Imagery, USGS The National Map, OpenStreetMap, OpenTopoMap. Geocoding by OpenStreetMap Nominatim.
+- **Libraries:** Plotly.js, Leaflet, FastAPI.
+
+Estimates only: use it for planning and comparison, not as a guarantee of on-air performance.
