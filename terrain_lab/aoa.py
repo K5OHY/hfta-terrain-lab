@@ -30,6 +30,7 @@ REGION_CENTERS = {"EU": (50.0, 12.0), "JA": (36.0, 138.0), "SA": (-18.0, -58.0),
                   "AF": (-27.0, 25.0), "OC": (-33.0, 150.0), "US": (39.0, -96.0)}
 AUTO_MAX_OFF_DEG = 35.0   # auto-pick a region only if the beam points within this of it
 FOM_MAX_DEG = 34          # HFTA's Figure of Merit uses 1-34° (its pattern ends at 35°)
+NEAREST_MAX_KM = 1500.0   # islands: fall back to the nearest computed cell within this
 
 
 @lru_cache(maxsize=1)
@@ -110,7 +111,19 @@ def distribution(lat, lon, region, band):
             acc += w * g["pct"][ii, jj, k, m]
             wsum += w
     if wsum <= 0 or acc.sum() <= 0:
-        return None
+        # Islands and coasts: the surrounding ocean cells were not computed.
+        # Use the nearest cell that has statistics, if it is close enough.
+        best, best_km = None, NEAREST_MAX_KM
+        for ii in range(len(lats)):
+            for jj in range(len(lons)):
+                if not g["have"][ii, jj, k] or g["pct"][ii, jj, k, m].sum() <= 0:
+                    continue
+                d = _km(lat, lon, float(lats[ii]), float(lons[jj]))
+                if d < best_km:
+                    best, best_km = (ii, jj), d
+        if best is None:
+            return None
+        acc = g["pct"][best[0], best[1], k, m].astype(float)
     return acc / acc.sum() * 100.0
 
 
