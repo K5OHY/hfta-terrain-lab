@@ -117,7 +117,7 @@ class Library(unittest.TestCase):
 
     def test_listed_and_runs(self):
         ids = {a["id"]: a for a in model.options()["antennas"]}
-        for k in ("inv_v", "moxon", "quad2", "quad3", "lpda", "yagi7", "yagi10"):
+        for k in ("inv_v", "moxon", "hexbeam", "quad2", "quad3", "lpda", "yagi7", "yagi10"):
             self.assertEqual(ids[k]["group"], "modeled")
             r = model.analyze(model.Request(profile_text=self.FLAT, ant=k, band="20m", h_ft=70))
             self.assertEqual(r["model"]["label"], "OpenHFTA · modeled antenna")
@@ -125,6 +125,12 @@ class Library(unittest.TestCase):
             fs = model.LIBRARY[k]["free_space_gain_dbi"]
             self.assertTrue(fs + 4.5 < r["summary"]["core_flat_peak"]["dbi"] < fs + 6.2, msg=k)
         self.assertNotIn("ref_yagi3", ids)          # check-only models stay out of the list
+
+    def test_hexbeam_per_band(self):
+        a = model.analyze(model.Request(profile_text=self.FLAT, ant="hexbeam", band="10m", h_ft=40))
+        self.assertIn("4.5 dBi", a["warnings"][0])
+        with self.assertRaisesRegex(model.InputError, "modeled for"):
+            model.analyze(model.Request(profile_text=self.FLAT, ant="hexbeam", band="30m", h_ft=40))
 
     def test_gain_order(self):
         g = {k: v["free_space_gain_dbi"] for k, v in model.LIBRARY.items()}

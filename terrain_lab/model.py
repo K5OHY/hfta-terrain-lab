@@ -205,10 +205,21 @@ def _register_pattern(text):
     return key
 
 
-def _library_key(ant):
-    key = "lib-" + ant
+def _library_entry(ant, band):
+    """(pattern entry, band it was modeled on, or None) for a library antenna; per band where it has one."""
+    v = LIBRARY[ant]
+    bb = v.get("by_band")
+    if not bb:
+        return v, None
+    if band in bb:
+        return bb[band], band
+    raise InputError(f"{v['label']} is modeled for {', '.join(b.upper() for b in bb)} only. Pick one of those bands.")
+
+
+def _library_key(ant, band=None):
+    v, used = _library_entry(ant, band)
+    key = "lib-" + ant + (f"-{used}" if used else "")
     if key not in _PATTERNS:
-        v = LIBRARY[ant]
         el, db = np.array(v["elev_deg"]), np.array(v["gain_dbi"])
         elem = lambda e, el=el, db=db: 10 ** (np.interp(np.degrees(np.abs(e)), el, db) / 20)
         meta = {"peak_dbi": float(db.max()), "peak_deg": float(el[int(np.argmax(db))]), "gain_0_dbi": float(db[0]),
@@ -222,7 +233,7 @@ def _ant_key(r: Request):
     """The antenna id the calculations use: an imported pattern is "custom:<hash of the file>",
     a modeled library antenna "custom:lib-<id>"."""
     if r.ant in LIBRARY:
-        return CUSTOM + ":" + _library_key(r.ant)
+        return CUSTOM + ":" + _library_key(r.ant, r.band)
     if r.ant != CUSTOM:
         return r.ant
     if not r.pattern_text:
@@ -387,8 +398,10 @@ def analyze(r: Request):
         model_note = ("Up to 34.5° the curve is OpenHFTA's terrain model with this antenna's free-space pattern from "
                       "our NEC model in place of HFTA's built-in one. The dotted continuation above 34.5° is "
                       "experimental; a peak found there is marked ≈.")
-        warnings.append(f"Modeled antenna: our NEC design, {modeled['free_space_gain_dbi']:.1f} dBi in free space, "
-                        f"front-to-back {modeled['front_to_back_db']:.0f} dB. A real build can differ.")
+        entry, used = _library_entry(r.ant, r.band)
+        src = "an MMANA model run in NEC" if modeled.get("by_band") else "our NEC design"
+        warnings.append(f"Modeled antenna: {src}, {entry['free_space_gain_dbi']:.1f} dBi in free space, "
+                        f"front-to-back {entry['front_to_back_db']:.0f} dB. A real build can differ.")
     elif imported:
         model_label = "OpenHFTA · imported pattern"
         model_note = ("Up to 34.5° the curve is OpenHFTA's terrain model with your antenna's free-space pattern in "
