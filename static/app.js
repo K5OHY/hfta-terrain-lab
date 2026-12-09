@@ -864,6 +864,7 @@ async function init() {
   };
   $("sweep-go").onclick = runSweep;
   $("region").onchange = (e) => { S.region = e.target.value || null; schedule(0); };
+  $("hscan-go").onclick = runHeightScan;
   const csvHead = () => {
     const s = last.summary, pk = (p) => (p ? `${p.dbi} dBi at ${p.deg} deg (${p.method})` : "n/a");
     const w = (m) => `${m.range_deg[0]}-${m.range_deg[1]} deg: mean dB difference ${m.mean_db_diff} dB, average-power ratio ${m.power_ratio_db} dB (${m.method})`;
@@ -1041,6 +1042,7 @@ function pinFom(p) {
 
 function drawScore() {
   const d = last, q = d.aoa, card = $("score-card");
+  if (!hscanFor || hscanFor !== scanKey()) { $("hscan-chart").hidden = true; $("hscan-msg").textContent = ""; }
   if (!q) { card.hidden = true; return; }
   card.hidden = false;
   const sel = $("region");
@@ -1082,4 +1084,45 @@ function drawScore() {
     `over a solar cycle (VOACAP, sunspot numbers ${src.ssn_levels.map((x) => x[0]).join("–").replace(/–.*–/, "–")}, every hour of ${src.months.length} months). ` +
     `${q.share_in_range_pct}% of them fall at 1–34°, the range the score uses, as in HFTA. ` +
     "A long-term average, not a forecast; the statistics come from a " + `${src.grid_deg}° worldwide grid and are ours, not HFTA's.`;
+}
+
+// ------------------------------------------------------------------ height scan
+let hscanFor = null, hscanAbort = null;
+const scanKey = () => last ? JSON.stringify({ ...payload(last.req), h_ft: 0, custom: "" , n: last.req.n }) + (last.aoa && last.aoa.region) : "";
+async function runHeightScan() {
+  if (!last || !last.aoa || !last.aoa.pct) return;
+  if (hscanAbort) hscanAbort.abort();
+  hscanAbort = new AbortController();
+  const btn = $("hscan-go"), key = scanKey();
+  btn.disabled = true; $("hscan-msg").textContent = "Calculating the site score at about 25 heights…";
+  try {
+    const body = { ...payload(last.req), region: last.aoa.region };
+    const r = await fetch("/api/heights", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body), signal: hscanAbort.signal });
+    const q = await r.json();
+    if (!r.ok) throw new Error(apiError(q.detail));
+    hscanFor = key;
+    const x = q.rows.map((p) => toDisp(p.top_ft));
+    const cur = q.rows.find((p) => p.top_ft === q.current_ft);
+    const traces = [
+      { type: "scatter", mode: "lines", x, y: q.rows.map((p) => p.fom_flat_dbi), line: { color: AMBER, dash: "dash", width: 2 },
+        hovertemplate: `%{x:.0f} ${u()}: %{y:.1f} dBi<extra>Flat ground</extra>` },
+      { type: "scatter", mode: "lines+markers", x, y: q.rows.map((p) => p.fom_terrain_dbi), line: { color: NAVY, width: 2.6 }, marker: { size: 5, color: NAVY },
+        hovertemplate: `%{x:.0f} ${u()}: %{y:.1f} dBi<extra>Your terrain</extra>` },
+      ...(cur ? [{ type: "scatter", mode: "markers", x: [toDisp(cur.top_ft)], y: [cur.fom_terrain_dbi], marker: { size: 12, color: TOWER, symbol: "diamond" },
+        hovertemplate: `Now: %{x:.0f} ${u()}, %{y:.1f} dBi<extra></extra>` }] : []),
+    ];
+    const lo = toDisp(q.within_half_db_ft[0]), hi = toDisp(q.within_half_db_ft[1]);
+    const layout = { ...baseLayout(), hovermode: "x unified", margin: { t: 8, r: 20, b: 44, l: 52 },
+      xaxis: axis(`${q.stack_ratio.length > 1 ? "Top antenna height" : "Antenna height"} (${u()})`, { zeroline: false }),
+      yaxis: axis("Figure of Merit (dBi)", { zeroline: false }),
+      shapes: [{ type: "rect", xref: "x", yref: "paper", x0: lo, x1: hi, y0: 0, y1: 1, fillcolor: "rgba(31,122,73,0.09)", line: { width: 0 }, layer: "below" }] };
+    $("hscan-chart").hidden = false;
+    await Plotly.react("hscan-chart", traces, layout, PLOT_CONFIG);
+    const best = q.rows.find((p) => p.top_ft === q.best_ft);
+    $("hscan-msg").innerHTML = `Toward ${escapeHtml(q.region_name)} on ${q.band}, heights of <b>${fmtLen(q.within_half_db_ft[0])}–${fmtLen(q.within_half_db_ft[1])} ${u()}</b> score within 0.5 dB of the best ` +
+      `(${best.fom_terrain_dbi.toFixed(1)} dBi at ${fmtLen(q.best_ft)} ${u()})` + (cur ? `; now ${cur.fom_terrain_dbi.toFixed(1)} dBi at ${fmtLen(cur.top_ft)} ${u()}.` : ".") +
+      (q.stack_ratio.length > 1 ? " The stack keeps its proportions." : "") + " Green band: within 0.5 dB.";
+  } catch (e) {
+    if (e.name !== "AbortError") $("hscan-msg").textContent = e.message;
+  } finally { btn.disabled = false; }
 }

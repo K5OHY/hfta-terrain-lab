@@ -10,6 +10,7 @@ By Tim, K5OHY.
 - **Antennas:** a dipole or generic 2–8 element Yagis, single or stacked up to 4 high (fed in phase), on 160–10 m or at an exact frequency.
 - **Results:** a polar or rectangular elevation pattern, terrain vs flat ground, the main lobes, deep nulls, and a gain table at selected angles.
 - **Site score:** HFTA's Figure of Merit, which weights the pattern by how often signals arrive at each angle on the path to Europe, Japan, South America, South Asia, southern Africa, the Pacific or the USA, for any location in the world. Shown with the arrival-angle chart and as terrain vs flat ground ([AOA_STATS.md](AOA_STATS.md)).
+- **Best height for the path:** the site score at about 25 heights, over your terrain and flat ground, with the heights that come within 0.5 dB of the best.
 - **Terrain profile chart:** the ground slice along the heading.
 - **All around the tower:** a sweep every 5° (72 headings) that shows where your terrain helps or hurts at each elevation angle.
 - **Exports:** the pattern as CSV and the terrain profile as an HFTA `.PRO` file, so you can load the same profile into the original HFTA. You can also share a link to any result.

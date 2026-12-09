@@ -324,3 +324,5 @@ details.more[open] summary { border-bottom: 1px solid var(--line); margin-bottom
 .chart.short { height: 230px; }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
 @media (max-width: 760px) { .score-grid { grid-template-columns: 1fr; } }
+.height-scan { border-top: 1px solid var(--line); margin-top: 14px; padding-top: 12px; }
+.height-scan h4 { font-size: 15px; font-weight: 600; }

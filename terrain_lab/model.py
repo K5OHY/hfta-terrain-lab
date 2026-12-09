@@ -369,6 +369,45 @@ def analyze(r: Request):
     return out
 
 
+def height_scan(r: Request, should_stop=None):
+    """Site score at a range of antenna heights, for the current heading, band and region.
+
+    A stack is scaled in proportion (its top antenna goes to each height). Returns
+    the Figure of Merit over the terrain and over flat ground at each height, so the
+    page can show which heights work best on the path, without chasing one exact value.
+    """
+    if r.lat is None or r.lon is None or r.profile_text:
+        raise InputError("The height scan needs a location.")
+    heights, phases = antenna_setup(r)
+    if r.ant in vertical.VERTICALS:
+        raise InputError("The height scan is for horizontal antennas.")
+    freq, soil = frequency(r), soil_name(r)
+    reg = r.region if r.region in aoa.REGION_NAMES else aoa.auto_region(r.lat, r.lon, r.brg)
+    pct = aoa.distribution(r.lat, r.lon, reg, r.band) if reg else None
+    if pct is None:
+        raise InputError("No arrival-angle statistics for this heading; pick a target region.")
+    d_src, h_src, _, _ = get_profile(r)
+    top = max(heights)
+    wavelength_ft = 983.571 / freq
+    lo, hi = max(10.0, 0.15 * wavelength_ft), min(400.0, 2.5 * wavelength_ft)
+    scan = sorted({round(float(x)) for x in np.linspace(lo, hi, 25)} | {round(top)})
+    rows = []
+    for h in scan:
+        if should_stop and should_stop():
+            raise Cancelled("scan stopped")
+        hs = [z * h / top for z in heights]
+        d_m, h_m, _ = engine_profile(np.asarray(d_src, float), np.asarray(h_src, float), hs, r.move_ft)
+        g, f, _ = _full(tuple(d_m), tuple(h_m), tuple(hs), tuple(phases), freq, r.ant, soil, r.diffraction, 0.0)
+        ft, _ = aoa.figure_of_merit(g, ANGLES, pct)
+        ff, _ = aoa.figure_of_merit(f, ANGLES, pct)
+        rows.append({"top_ft": h, "fom_terrain_dbi": round(ft, 2), "fom_flat_dbi": round(ff, 2)})
+    best = max(rows, key=lambda x: x["fom_terrain_dbi"])
+    near = [x["top_ft"] for x in rows if x["fom_terrain_dbi"] >= best["fom_terrain_dbi"] - 0.5]
+    return {"region": reg, "region_name": aoa.REGION_NAMES[reg], "band": r.band, "current_ft": round(top),
+            "rows": rows, "best_ft": best["top_ft"], "within_half_db_ft": [min(near), max(near)],
+            "stack_ratio": [round(z / top, 3) for z in heights], "model_version": MODEL_VERSION}
+
+
 def sweep(r: Request, step: int = 10, should_stop=None):
     """Terrain-minus-flat at every heading; should_stop() is checked between headings."""
     if r.lat is None or r.lon is None:

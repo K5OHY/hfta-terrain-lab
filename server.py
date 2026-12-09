@@ -103,6 +103,28 @@ async def sweep(request: HTTPRequest, s: Settings, step: int = Query(10, ge=5, l
         watcher.cancel()
 
 
+@app.post("/api/heights")
+async def heights(request: HTTPRequest, s: Settings):
+    """Site score at a range of heights; stops if the browser goes away."""
+    stop = threading.Event()
+
+    async def watch():
+        while not stop.is_set():
+            if await request.is_disconnected():
+                stop.set()
+                return
+            await asyncio.sleep(0.25)
+
+    watcher = asyncio.create_task(watch())
+    try:
+        return await run_in_threadpool(_call, model.height_scan, s.to_request(), stop.is_set)
+    except Cancelled:
+        raise HTTPException(499, "Height scan stopped: the request was closed.")
+    finally:
+        stop.set()
+        watcher.cancel()
+
+
 @app.get("/api/find")
 def find(q: str):
     try:
