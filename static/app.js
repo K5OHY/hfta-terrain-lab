@@ -498,22 +498,23 @@ function render() {
   // Two scopes, never merged: the OpenHFTA range (0.25–34.5°) and the full 0.25–90° range.
   const peakText = (core, full, extra) => {
     if (!core) return `at ${full.deg}° · experimental vertical model`;
-    let t = `at ${core.deg}°${core.at_edge ? " (top of the OpenHFTA range; it may rise above)" : ""} · OpenHFTA 0.25–34.5°${extra || ""}`;
+    let t = `at ${core.deg}° elevation${core.at_edge ? " (the range limit; the pattern may keep rising above it)" : ""} · within the OpenHFTA range 0.25–34.5°${extra || ""}`;
     if (full && full.deg !== core.deg)
-      t += `<br>Full 0.25–90°: ≈${full.dbi.toFixed(1)} dBi at ${full.deg}°${full.at_edge ? " (straight up)" : ""}, ` +
-        (full.method === "continuation" ? "simpler model above 35°" : full.method);
+      t += `<br><span class="muted">Experimental, not validated: ≈${full.dbi.toFixed(1)} dBi at ${full.deg}°${full.at_edge ? " (straight up)" : ""}` +
+        (full.method === "continuation" ? " from the simpler model above 35°" : ` (${full.method})`) + "</span>";
     return t;
   };
   const headline = (core, full) => (core ? `${core.dbi.toFixed(1)}` : `≈${full.dbi.toFixed(1)}`) + "<small>dBi</small>";
   $("s-peak").innerHTML = headline(s.core_peak, s.full_peak);
   $("s-peak-sub").innerHTML = peakText(s.core_peak, s.full_peak);
   const low = s.low_delta;
-  $("s-low").innerHTML = low === null ? "–" : `${sign(low)}<small>dB</small>`;
+  const pr = s.metrics.low.power_ratio_db;
+  $("s-low").innerHTML = low === null ? "–" : `${sign(low)}<small>dB mean</small> ${pr === null ? "" : `${sign(pr)}<small>dB power</small>`}`;
   $("s-low").className = "val" + (low >= 1 ? " good" : low <= -1 ? " bad" : "");
   const mL = s.metrics.low, mH = s.metrics.high;
   const est = (m) => (m.method === "OpenHFTA" ? "" : " ≈");
-  $("s-low-sub").innerHTML = `mean dB difference over ${mL.range_deg[0]}–${mL.range_deg[1]}°${est(mL)} · ` +
-    `average-power ratio ${mL.power_ratio_db === null ? "–" : sign(mL.power_ratio_db) + " dB"}` +
+  $("s-low-sub").innerHTML = `terrain vs flat over ${mL.range_deg[0]}–${mL.range_deg[1]}°${est(mL)}: mean dB difference and average-power ratio. ` +
+    `A pattern comparison, not a prediction of contacts or DX.` +
     (mH.mean_db_diff === null ? "" : `<br>${mH.range_deg[0]}–${mH.range_deg[1]}°: ${sign(mH.mean_db_diff)} dB mean, ` +
       `${sign(mH.power_ratio_db)} dB power${est(mH)}`);
   $("s-flat").innerHTML = headline(s.core_flat_peak, s.full_flat_peak);

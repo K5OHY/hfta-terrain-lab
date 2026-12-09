@@ -137,8 +137,8 @@
         <div class="badges" id="badges"></div>
       </div>
       <div class="stats">
-        <div class="stat"><div class="k">Peak gain <button class="info" data-tip="The strongest point of the pattern toward the beam heading, over your terrain. dBi is gain compared with an isotropic antenna.">i</button></div><div class="val" id="s-peak">–</div><div class="sub" id="s-peak-sub"></div></div>
-        <div class="stat"><div class="k">Low angles vs flat <button class="info" data-tip="Mean dB difference: the terrain-minus-flat difference in dB at each 0.25° step across the low-angle window, averaged with every angle counted equally. Average-power ratio: the ratio of average power gain over the same angles, where deep nulls count for little. Neither is weighted by how often signals actually arrive at each angle. Change the window in More settings.">i</button></div><div class="val" id="s-low">–</div><div class="sub" id="s-low-sub"></div></div>
+        <div class="stat"><div class="k">Modeled peak elevation gain <button class="info" data-tip="The strongest point of the modeled elevation pattern toward the beam heading, over your terrain, within the OpenHFTA range (0.25–34.5°). A higher peak from the experimental model above 35° is shown underneath, marked ≈ and not validated. dBi is gain compared with an isotropic antenna.">i</button></div><div class="val" id="s-peak">–</div><div class="sub" id="s-peak-sub"></div></div>
+        <div class="stat"><div class="k">Low-angle pattern vs flat <button class="info" data-tip="A diagnostic of the modeled pattern, not a prediction of contacts or DX. Mean dB difference: the terrain-minus-flat difference in dB at each 0.25° step across the low-angle window, averaged with every angle counted equally. Average-power ratio: the ratio of average power gain over the same angles, where deep nulls count for little. Neither is weighted by how often signals actually arrive at each angle. Angles above 34.5° use the experimental model (marked ≈). Change the window in More settings.">i</button></div><div class="val" id="s-low">–</div><div class="sub" id="s-low-sub"></div></div>
         <div class="stat"><div class="k">Flat ground peak <button class="info" data-tip="The same antenna at the same height over perfectly flat ground of the chosen type. It's the reference everything is compared with.">i</button></div><div class="val" id="s-flat">–</div><div class="sub" id="s-flat-sub"></div></div>
         <div class="stat"><div class="k">Ground in front <button class="info" data-tip="Average slope of the ground over the first kilometer toward the heading. Ground that falls away usually lowers the takeoff angle; rising ground raises it.">i</button></div><div class="val" id="s-ground">–</div><div class="sub" id="s-ground-sub"></div></div>
       </div>
@@ -228,12 +228,12 @@
     </div>
 
     <p class="fine">Estimates only. Terrain is a single slice along the heading; nearby buildings, trees, other antennas, feed lines and local ground conditions aren't modeled, and stacked antennas are fed in phase with no coupling.
-      Independent planning tool. Not affiliated with ARRL or JK Antennas. Engine: <a href="https://github.com/RioDXGroup/openhfta">OpenHFTA</a>, a reimplementation of N6BV's HFTA. Terrain: <a href="https://www.usgs.gov/3d-elevation-program">USGS 3DEP</a> 1 arc-second in the US, <a href="https://registry.opendata.aws/terrain-tiles/">AWS Terrain Tiles</a> elsewhere. Maps: Esri World Imagery, USGS The National Map, OpenStreetMap, OpenTopoMap.</p>
+      Independent planning tool. Not affiliated with ARRL or JK Antennas. Engine: <a href="https://github.com/RioDXGroup/openhfta">OpenHFTA</a>, an open-source rebuild that aims to reproduce N6BV's HFTA up to 34.5°. Terrain: <a href="https://www.usgs.gov/3d-elevation-program">USGS 3DEP</a> 1 arc-second in the US, <a href="https://registry.opendata.aws/terrain-tiles/">AWS Terrain Tiles</a> elsewhere. Maps: Esri World Imagery, USGS The National Map, OpenStreetMap, OpenTopoMap.</p>
   </section>
 </main>
 
 <script src="/static/vendor/leaflet/leaflet.js"></script>
 <script src="/static/vendor/plotly.min.js"></script>
-<script src="/static/app.js?v=18"></script>
+<script src="/static/app.js?v=19"></script>
 </body>
 </html>

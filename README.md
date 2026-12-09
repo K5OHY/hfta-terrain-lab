@@ -1,6 +1,6 @@
 # HFTA Terrain Lab
 
-A browser-based HF terrain analysis tool for horizontally polarized antennas. Click your tower on a map, pick an antenna, band and height, and see how the ground along the beam heading changes the elevation pattern compared with flat ground. It does the same job as N6BV's HFTA (High Frequency Terrain Assessment), but you don't need to build a terrain profile by hand. It fetches the elevation data for you.
+A browser-based HF terrain analysis tool for horizontally polarized antennas. Click your tower on a map, pick an antenna, band and height, and see how the ground along the beam heading changes the elevation pattern compared with flat ground. It aims to reproduce the results of N6BV's HFTA (High Frequency Terrain Assessment) up to 34.5° elevation, but you don't need to build a terrain profile by hand. It fetches the elevation data for you. It hasn't yet been checked side by side against the original HFTA.
 
 By Tim, K5OHY.
 
@@ -11,7 +11,7 @@ By Tim, K5OHY.
 - **Results:** a polar or rectangular elevation pattern, terrain vs flat ground, the main lobes, deep nulls, and a gain table at selected angles.
 - **Terrain profile chart:** the ground slice along the heading.
 - **All around the tower:** a sweep every 5° (72 headings) that shows where your terrain helps or hurts at each elevation angle.
-- **Exports:** the pattern as CSV and the terrain profile as an HFTA `.PRO` file, so you can cross-check it in the original HFTA. You can also share a link to any result.
+- **Exports:** the pattern as CSV and the terrain profile as an HFTA `.PRO` file, so you can load the same profile into the original HFTA. You can also share a link to any result.
 
 ## Engine and limits
 
@@ -29,7 +29,6 @@ See [ACCURACY.md](ACCURACY.md) for what has and hasn't been verified, and [BASEL
 - **United States:** USGS 3DEP elevation on a 1 arc-second (~30 m) grid.
 - **Elsewhere:** AWS Terrain Tiles, a free worldwide blend of sources such as SRTM, EU-DEM and national datasets. The US also falls back to these if 3DEP doesn't respond.
 - **Profile sampling:** each profile runs 4.4 km from the tower at 30 m spacing (148 points, the most the core takes). You can change the distance under More settings.
-- **Your own data:** you can upload your own `.PRO` profile instead.
 
 ## Hosted version
 
