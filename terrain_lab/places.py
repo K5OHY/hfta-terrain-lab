@@ -6,6 +6,11 @@ import re
 
 import requests
 
+from .version import MODEL_VERSION
+
+# Identify the app to the free geocoders, as their usage policies ask.
+HEADERS = {"User-Agent": f"HFTA-Terrain-Lab/{MODEL_VERSION} (+https://hfta-terrain-lab.onrender.com)"}
+
 GRID_RE = re.compile(r"^[A-R]{2}[0-9]{2}([A-X]{2}([0-9]{2})?)?$", re.I)
 
 # Representative points for each DX area; headings are computed from the station.
@@ -41,7 +46,7 @@ def grid_to_latlon(grid):
 
 
 def find(query):
-    """Grid square, 'lat, lon', or an address/ZIP (via OpenStreetMap Nominatim).
+    """Grid square, 'lat, lon', or an address/ZIP (OpenStreetMap Nominatim, then Esri, Photon and the US Census geocoder).
 
     Returns (lat, lon, label) or raises ValueError.
     """
@@ -52,18 +57,64 @@ def find(query):
     m = re.match(r"^\s*(-?\d+(?:\.\d+)?)\s*[, ]\s*(-?\d+(?:\.\d+)?)\s*$", q)
     if m:
         return float(m.group(1)), float(m.group(2)), q
-    try:
-        r = requests.get("https://nominatim.openstreetmap.org/search",
-                         params={"q": q, "format": "json", "limit": 1},
-                         headers={"User-Agent": "HFTA-Web/0.2 (ham radio terrain tool)"},
-                         timeout=15)
-        r.raise_for_status()
-        hits = r.json()
-    except Exception as e:
-        raise ValueError(f"Address lookup failed ({e}). Try a grid square or lat, lon.")
-    if not hits:
+    errors = []
+    for name, lookup in (("OpenStreetMap", _nominatim), ("Esri", _esri), ("Photon", _photon), ("US Census", _census)):
+        try:
+            hit = lookup(q)
+        except Exception as e:   # blocked, busy or down: try the next geocoder
+            errors.append(f"{name}: {e}")
+            continue
+        if hit:
+            return hit
+        errors.append(f"{name}: no match")
+    if all(e.endswith("no match") for e in errors):
         raise ValueError("No match. Try a grid square (e.g. FN31pk) or lat, lon.")
-    return float(hits[0]["lat"]), float(hits[0]["lon"]), hits[0].get("display_name", q)
+    raise ValueError(f"Address lookup failed ({'; '.join(errors)}). Try a grid square or lat, lon.")
+
+
+def _json(url, params):
+    """GET and parse JSON; a non-JSON answer (e.g. a block page) becomes a readable error."""
+    r = requests.get(url, params=params, headers=HEADERS, timeout=10)
+    try:
+        r.raise_for_status()
+        return r.json()
+    except ValueError:
+        raise RuntimeError(f"HTTP {r.status_code}, not JSON: {r.text[:80].strip()!r}")
+    except requests.HTTPError:
+        raise RuntimeError(f"HTTP {r.status_code}")
+
+
+def _nominatim(q):
+    hits = _json("https://nominatim.openstreetmap.org/search", {"q": q, "format": "json", "limit": 1})
+    if hits:
+        return float(hits[0]["lat"]), float(hits[0]["lon"]), hits[0].get("display_name", q)
+
+
+def _esri(q):
+    """Esri World Geocoder, single searches without storing results (no key needed)."""
+    c = _json("https://geocode.arcgis.com/arcgis/rest/services/World/GeocodeServer/findAddressCandidates",
+              {"SingleLine": q, "maxLocations": 1, "outFields": "", "f": "json"}).get("candidates") or []
+    if c and c[0].get("score", 0) >= 80:
+        return float(c[0]["location"]["y"]), float(c[0]["location"]["x"]), c[0].get("address", q)
+
+
+def _photon(q):
+    feats = _json("https://photon.komoot.io/api/", {"q": q, "limit": 1}).get("features") or []
+    if feats:
+        lon, lat = feats[0]["geometry"]["coordinates"][:2]
+        p = feats[0].get("properties", {})
+        label = ", ".join(str(p[k]) for k in ("name", "city", "state", "country") if p.get(k)) or q
+        return float(lat), float(lon), label
+
+
+def _census(q):
+    """US street addresses only."""
+    j = _json("https://geocoding.geo.census.gov/geocoder/locations/onelineaddress",
+              {"address": q, "benchmark": "Public_AR_Current", "format": "json"})
+    m = (j.get("result") or {}).get("addressMatches") or []
+    if m:
+        c = m[0]["coordinates"]
+        return float(c["y"]), float(c["x"]), m[0].get("matchedAddress", q)
 
 
 def bearing_to(lat1, lon1, lat2, lon2):

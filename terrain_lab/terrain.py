@@ -30,6 +30,8 @@ ZOOM = 14  # ~9.5 m per pixel at the equator, finer toward the poles
 CACHE_DIR = Path.home() / ".cache" / "hfta-web" / "tiles"
 EARTH_R = 6371008.8
 
+from .places import HEADERS  # noqa: E402  (same User-Agent for every outside service)
+
 DEP_URL = ("https://elevation.nationalmap.gov/arcgis/rest/services/"
            "3DEPElevation/ImageServer/exportImage")
 DEP_CACHE = Path.home() / ".cache" / "hfta-web" / "3dep"
@@ -84,7 +86,7 @@ def _tile(z, x, y):
             return _decode_tile(path.read_bytes())
         except Exception:
             path.unlink(missing_ok=True)       # damaged cache file: fetch it again
-    r = requests.get(TILE_URL.format(z=z, x=x, y=y), timeout=15)
+    r = requests.get(TILE_URL.format(z=z, x=x, y=y), headers=HEADERS, timeout=15)
     r.raise_for_status()
     arr = _decode_tile(r.content)            # validate before caching
     _atomic_write(path, r.content)
@@ -201,10 +203,14 @@ def _fetch_block(tx, ty, deadline):
         if left <= 0.5:
             raise DeadlineExceeded(f"no answer within the time limit (last error: {err})" if err else "no answer within the time limit")
         try:
-            j = requests.get(DEP_URL, params=params, timeout=min(10.0, left)).json()
+            resp = requests.get(DEP_URL, params=params, headers=HEADERS, timeout=min(10.0, left))
+            try:
+                j = resp.json()
+            except ValueError:
+                raise RuntimeError(f"HTTP {resp.status_code} from USGS, not JSON: {resp.text[:80].strip()!r}")
             if "href" not in j:
                 raise RuntimeError(j.get("error", {}).get("message", "no image"))
-            r = requests.get(j["href"], timeout=min(10.0, max(1.0, _remaining(deadline))))
+            r = requests.get(j["href"], headers=HEADERS, timeout=min(10.0, max(1.0, _remaining(deadline))))
             r.raise_for_status()
             a = np.asarray(Image.open(io.BytesIO(r.content)), dtype=np.float32)
             if a.shape != (DEP_N, DEP_N):
