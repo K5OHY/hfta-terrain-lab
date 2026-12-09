@@ -749,6 +749,8 @@ async function init() {
     }
   }));
   readHash();
+  // a pasted result link (new #lat=…&ant=…) in an open tab: start again from it
+  window.addEventListener("hashchange", () => { if (/(^#|&)(lat|ant|band)=/.test(location.hash)) location.reload(); });
   options = await (await fetch("/api/options")).json();
   const group = (kind, label) => `<optgroup label="${label}">` + options.antennas.filter((a) => a.kind === kind)
     .map((a) => `<option value="${a.id}">${a.label}</option>`).join("") + "</optgroup>";

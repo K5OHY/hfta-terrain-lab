@@ -27,7 +27,7 @@ def lobes(gain, angles, within_db=10.0, min_prominence_db=3.0, ref_max=None):
         while right < n - 1 and g[right + 1] <= g[i]:
             right += 1
         base = max(g[left:i + 1].min(), g[i:right + 1].min())
-        if g[i] >= top - within_db and (g[i] - base >= min_prominence_db or g[i] >= top):
+        if g[i] >= top - within_db and (g[i] - base >= min_prominence_db or i == int(np.argmax(g)) or g[i] == top):
             out.append((float(g[i]), float(angles[i])))
     return out
 
