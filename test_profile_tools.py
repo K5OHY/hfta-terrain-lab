@@ -72,6 +72,43 @@ class Sensitivity(unittest.TestCase):
         flat = "meters\n" + "".join(f"{d} 100\n" for d in range(0, 4500, 30))
         s = model.sensitivity(model.Request(profile_text=flat, ant="dipole", band="20m", h_ft=40))
         self.assertEqual(s["level"], "robust")
+        labels = [x["label"] for x in s["rows"]]
+        self.assertIn("Antenna 1 ft lower", labels)
+        self.assertIn("Antenna 1 ft higher", labels)
+        self.assertIsNone(s["height_artifact"])
+
+
+class HeightArtifact(unittest.TestCase):
+    """N6BV's ±1 ft check, on made-up curves."""
+
+    def curves(self):
+        base = 10 - 0.02 * (model.ANGLES - 8) ** 2
+        return {-1: base - 0.1, 0: base.copy(), 1: base + 0.1}
+
+    def test_smooth_curves_pass(self):
+        self.assertIsNone(model._height_artifact(self.curves()))
+
+    def test_spike_only_at_chosen_height(self):
+        c = self.curves()
+        i = int(np.argmin(abs(model.ANGLES - 9)))
+        c[0][i] += 2.5
+        a = model._height_artifact(c)
+        self.assertEqual((a["deg"], a["kind"]), (float(model.ANGLES[i]), "spike"))
+        self.assertGreaterEqual(a["db"], 2)
+
+    def test_bump_shared_by_neighbours_is_terrain(self):
+        c = self.curves()
+        i = int(np.argmin(abs(model.ANGLES - 9)))
+        for k in c:
+            c[k][i] -= 2.5
+        self.assertIsNone(model._height_artifact(c))
+
+    def test_deep_null_is_ignored(self):
+        c = self.curves()
+        i = int(np.argmin(abs(model.ANGLES - 30)))   # ~-11 dB below the peak
+        c[0][i] += 3
+        self.assertIsNone(model._height_artifact(c))
+
 
 class EngineNaN(unittest.TestCase):
     """A steep mountain profile (Guadalupe Mountains, heading 180°, 10 m) made the core

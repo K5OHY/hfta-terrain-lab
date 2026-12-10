@@ -693,6 +693,37 @@ SENS_OFFSET_M = 15.0   # half the 30 m sampling step
 SENS_LIMITS = (0.5, 1.5)   # dB: below the first the result is robust, above the second it is sensitive
 
 
+ARTIFACT_DB = 1.5        # a bump or dip at least this big (N6BV's example was 1.4 dB)...
+ARTIFACT_NOISE_X = 4     # ...and at least this many times the curves' usual bin-to-bin ripple
+ARTIFACT_FLOOR_DB = 6    # only angles within this of the peak, where it would change a decision
+
+
+def _ripple(g):
+    """How far each angle sticks out from the median of its 5-bin neighbourhood."""
+    p = np.pad(g, 2, mode="edge")
+    win = np.lib.stride_tricks.sliding_window_view(p, 5)
+    return g - np.median(win, axis=1)
+
+
+def _height_artifact(curves):
+    """N6BV's ±1 ft test (HFTA manual p. 12): a narrow spike or hole in the curve at the chosen
+    height that the curves 1 ft lower and higher don't have is a ray-tracing artifact, not terrain.
+    Returns {deg, db, kind} for the worst such angle 1–34° near the peak, or None."""
+    if not all(k in curves for k in (-1, 0, 1)):
+        return None
+    lo, mid, hi = (np.asarray(curves[k], float) for k in (-1, 0, 1))
+    sel = (ANGLES >= 1) & (ANGLES <= 34)
+    rm, rl, rh = _ripple(mid), _ripple(lo), _ripple(hi)
+    noise = float(np.median(np.abs(np.r_[rl[sel], rh[sel]])))
+    quiet = max(0.5, 2 * noise)
+    ok = sel & (mid >= mid[sel].max() - ARTIFACT_FLOOR_DB) & (np.abs(rl) < quiet) & (np.abs(rh) < quiet)
+    d = np.where(ok, rm, 0.0)
+    i = int(np.argmax(np.abs(d)))
+    if abs(d[i]) < max(ARTIFACT_DB, ARTIFACT_NOISE_X * noise):
+        return None
+    return {"deg": float(ANGLES[i]), "db": round(float(d[i]), 1), "kind": "spike" if d[i] > 0 else "hole"}
+
+
 def sensitivity(r: Request):
     """Does the result hold up if the terrain is read a little differently?
 
@@ -719,13 +750,18 @@ def sensitivity(r: Request):
         pct = aoa.distribution(r.lat, r.lon, reg, r.band) if reg else None
     core = ANGLES <= CORE_MAX_DEG
 
-    def run(d, h, budget=None):
+    curves = {}
+
+    def run(d, h, budget=None, hts=None, tag=None):
+        hts = heights if hts is None else hts
         if budget:
-            d, h, _ = profiles.reduce_profile(d, h, budget, [z / FT_PER_M for z in heights])
+            d, h, _ = profiles.reduce_profile(d, h, budget, [z / FT_PER_M for z in hts])
             d, h = _moved(d, h, max(0.0, r.move_ft) / FT_PER_M)
         else:
-            d, h, _ = engine_profile(d, h, heights, r.move_ft)
-        g, f, _ = _full(tuple(d), tuple(h), tuple(heights), tuple(phases), freq, _ant_key(r), soil, r.diffraction, 0.0)
+            d, h, _ = engine_profile(d, h, hts, r.move_ft)
+        g, f, _ = _full(tuple(d), tuple(h), tuple(hts), tuple(phases), freq, _ant_key(r), soil, r.diffraction, 0.0)
+        if tag is not None:
+            curves[tag] = np.asarray(g, float)
         i = int(np.argmax(np.where(core, g, -1e9)))
         row = {"mean_db": round(analysis.mean_delta(g, f, ANGLES, *r.low), 2),
                "power_db": round(analysis.power_ratio_db(g, f, ANGLES, *r.low), 2),
@@ -734,7 +770,13 @@ def sensitivity(r: Request):
             row["site_db"] = round(aoa.figure_of_merit(g, ANGLES, pct)[0] - aoa.figure_of_merit(f, ANGLES, pct)[0], 2)
         return row
 
-    rows = [{"label": "As analyzed", **run(d0, h0)}]
+    rows = [{"label": "As analyzed", **run(d0, h0, tag=0)}]
+    # N6BV's check from the HFTA manual: rerun 1 ft lower and higher. Ray tracing can put a
+    # spike or hole at one exact height that the heights either side don't show.
+    for dh in (-1, 1):
+        hts = [max(1.0, z + dh) for z in heights]
+        rows.append({"label": f"Antenna{'s' if len(heights) > 1 else ''} 1 ft {'higher' if dh > 0 else 'lower'}",
+                     **run(d0, h0, hts=hts, tag=dh)})
     if on_map:
         for db in (-1, 1):
             try:
@@ -763,4 +805,5 @@ def sensitivity(r: Request):
     worst = round(worst, 1)
     level = "robust" if worst <= SENS_LIMITS[0] else "sensitive" if worst > SENS_LIMITS[1] else "moderate"
     return {"rows": rows, "moves": moves, "level": level, "limits_db": SENS_LIMITS,
+            "height_artifact": _height_artifact(curves),
             "window_deg": list(r.low), "model_version": MODEL_VERSION}

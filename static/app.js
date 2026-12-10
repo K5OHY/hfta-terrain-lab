@@ -842,11 +842,14 @@ async function runSensitivity() {
     badge.textContent = words[s.level]; badge.className = `badge ${s.level}`; badge.hidden = false;
     const mv = s.moves, worst = Math.max(...["mean_db", "power_db", "peak_dbi", "site_db"].map((k) => mv[k] ?? 0));
     msg.textContent = (s.level === "robust"
-      ? `Small changes in how the terrain is read move the results by at most ${worst.toFixed(1)} dB, so the data supports this result.`
+      ? `Small changes in how the terrain is read, or in the antenna height, move the results by at most ${worst.toFixed(1)} dB, so the data supports this result.`
       : s.level === "moderate"
-      ? `Small changes in how the terrain is read move the results by up to ${worst.toFixed(1)} dB. Treat the numbers as a range.`
-      : `Small changes in how the terrain is read move the results by up to ${worst.toFixed(1)} dB. The terrain near the tower matters a lot here: check the pin position and heading, and treat the numbers as a range rather than exact values.`) +
-      (mv.peak_deg > 3 ? ` The peak jumps between lobes of similar size (up to ${mv.peak_deg}° apart).` : "");
+      ? `Small changes in how the terrain is read, or in the antenna height, move the results by up to ${worst.toFixed(1)} dB. Treat the numbers as a range.`
+      : `Small changes in how the terrain is read, or in the antenna height, move the results by up to ${worst.toFixed(1)} dB. The terrain near the tower matters a lot here: check the pin position and heading, and treat the numbers as a range rather than exact values.`) +
+      (mv.peak_deg > 3 ? ` The peak jumps between lobes of similar size (up to ${mv.peak_deg}° apart).` : "") +
+      (s.height_artifact ? ` At ${s.height_artifact.deg}° this exact height shows a ${s.height_artifact.kind} of ` +
+        `${Math.abs(s.height_artifact.db).toFixed(1)} dB that 1 ft lower and higher don't: likely a ray-tracing artifact ` +
+        `(N6BV's ±1 ft check), so trust the neighbouring heights there.` : "");
   } catch (e) {
     if (e.name !== "AbortError" && sensFor === key) { msg.textContent = `Sensitivity check failed: ${e.message}`; sensFor = null; }
   }
