@@ -587,7 +587,11 @@ function drawTerrain() {
   const tops = d.heights_ft.map((h) => toDisp(h));
   const top = Math.max(...tops);
   const tx = 0;   // the returned profile already includes any setback, with the tower at 0
-  const lo = Math.min(0, ...rel), hi = Math.max(top, ...rel), pad = (hi - lo) * 0.12 + 5;
+  // On big terrain (a mountain falling 3,000 ft) a 30 ft tower would be a flat stub, so draw it
+  // at least 8% of the terrain span tall; the label and hover keep the real heights.
+  const span0 = Math.max(...rel, 0) - Math.min(0, ...rel);
+  const drawTop = Math.max(top, span0 * 0.08), sc = top > 0 ? drawTop / top : 1, notToScale = sc > 1.05;
+  const lo = Math.min(0, ...rel), hi = Math.max(drawTop, ...rel), pad = (hi - lo) * 0.12 + 5;
   const range = [lo - pad * 0.6, hi + pad];
   // grey: the detailed profile; navy: the reduced profile the engine actually used
   const src = d.profile_source;
@@ -597,8 +601,9 @@ function drawTerrain() {
     { x, y: rel, type: "scatter", mode: "lines", fill: "tozeroy", line: { color: NAVY, width: 2.2 },
       fillcolor: "rgba(18,60,110,0.13)", hovertemplate: `%{x:.2f} ${du}: %{y:+.0f} ${u()}<extra></extra>` },
     { x, y: rel.map((r) => r + base), yaxis: "y2", type: "scatter", mode: "lines", line: { width: 0 }, hoverinfo: "skip", opacity: 0 },
-    { x: [tx, tx], y: [0, top], type: "scatter", mode: "lines", line: { color: TOWER, width: 3 }, hoverinfo: "skip" },
-    { x: tops.map(() => tx), y: tops, type: "scatter", mode: "markers", hovertemplate: `%{y:.0f} ${u()} above the tower base<extra></extra>`,
+    { x: [tx, tx], y: [0, drawTop], type: "scatter", mode: "lines", line: { color: TOWER, width: 3 }, hoverinfo: "skip" },
+    { x: tops.map(() => tx), y: tops.map((t) => t * sc), customdata: tops, type: "scatter", mode: "markers",
+      hovertemplate: `%{customdata:.0f} ${u()} above the tower base<extra></extra>`,
       marker: { symbol: "line-ew", size: 18, line: { width: 4, color: TOWER } } },
   ];
   const layout = {
@@ -606,8 +611,10 @@ function drawTerrain() {
     xaxis: axis(`Distance from tower (${du})`, { zeroline: false }),
     yaxis: axis(`Height vs. tower base (${u()})`, { range }),
     yaxis2: axis(`Above sea level (${u()})`, { overlaying: "y", side: "right", range: [range[0] + base, range[1] + base], showgrid: false, tickformat: ",.0f" }),
-    annotations: [{ x: tx, y: top, xanchor: "left", xshift: 10, showarrow: false,
-      text: `<b>${Math.round(top)} ${u()}</b> (${Math.round(top + base).toLocaleString()} ${u()} MSL)`, font: { color: TOWER, size: 12.5 } }],
+    annotations: [{ x: tx, y: drawTop, xanchor: "left", xshift: 10, showarrow: false,
+      text: `<b>${Math.round(top)} ${u()}</b> (${Math.round(top + base).toLocaleString()} ${u()} MSL)` +
+        (notToScale ? `<br><span style="font-size:11px">tower drawn taller than scale</span>` : ""),
+      font: { color: TOWER, size: 12.5 } }],
   };
   terrCtx = { x, rel, base, du };
   Plotly.react("terrain-chart", traces, layout, PLOT_CONFIG).then(() => terrainCursor(null));
