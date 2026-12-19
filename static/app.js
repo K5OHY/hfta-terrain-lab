@@ -2,8 +2,8 @@
 "use strict";
 
 const FT_PER_M = 3.28084;
-const NAVY = "#12645e", AMBER = "#c38336", TOWER = "#c0392b", GOOD = "#1f7a49";
-const PIN_COLORS = ["#1f7a49", "#8e44ad", "#c2185b", "#1e88b5", "#7a7f2d"];
+const NAVY = "#5ec8d8", AMBER = "#f0a63a", TOWER = "#ff6b5a", GOOD = "#5fd08f";
+const PIN_COLORS = ["#5fd08f", "#c792ea", "#ff8fb1", "#7aa7ff", "#d7d36b"];
 const FLOOR_DB = -15;
 const RINGS = [0, -3, -6, -10, -20, -30];
 const COMPASS = ["N", "NNE", "NE", "ENE", "E", "ESE", "SE", "SSE", "S", "SSW", "SW", "WSW", "W", "WNW", "NW", "NNW"];
@@ -295,6 +295,7 @@ function setLocation(lat, lon, run = true, recenter = false) {
   $("lat").value = S.lat; $("lon").value = S.lon;
   refreshHeadings();
   updateMapMarker(recenter);
+  locText();
   if (run) schedule();
 }
 
@@ -430,7 +431,7 @@ function initMap() {
   marker = L.marker([S.lat, S.lon], { draggable: true, title: "Tower (drag to move)" }).addTo(map);
   marker.on("dragend", () => { const p = marker.getLatLng(); setLocation(p.lat, p.lng); });
   beam = L.polyline([], { color: TOWER, weight: 3, opacity: 0.95 }).addTo(map);
-  endMark = L.circleMarker([S.lat, S.lon], { radius: 4, color: TOWER, fillColor: "#fff", fillOpacity: 1, weight: 2 })
+  endMark = L.circleMarker([S.lat, S.lon], { radius: 4, color: TOWER, fillColor: "#0e151c", fillOpacity: 1, weight: 2 })
     .bindTooltip("", { permanent: true, direction: "right", className: "end-label", offset: [6, 0] }).addTo(map);
   map.on("click", (e) => setLocation(e.latlng.lat, e.latlng.lng));
   const saved = store.get("layer");
@@ -557,6 +558,8 @@ function render() {
   drawTerrain();
   drawQuality();
   $("sweep-card").hidden = R.src !== "map";
+  $("tab-around").hidden = R.src !== "map";
+  tabAvailable();
 
   const lobeList = (arr) => arr.map(([g, a, m]) => `<li><b>${g.toFixed(1)} dBi</b> at ${a}°${m && m !== "OpenHFTA" ? ` <span class=estimate-mark title="${m}">≈</span>` : ""}</li>`).join("");
   $("lobes-terrain").innerHTML = lobeList(d.lobes.terrain);
@@ -571,12 +574,12 @@ function render() {
 const PLOT_CONFIG = { displayModeBar: false, responsive: true, scrollZoom: false, doubleClick: false,
   showAxisDragHandles: false, showAxisRangeEntryBoxes: false, editable: false };
 const baseLayout = () => ({
-  font: { family: "Inter, system-ui, sans-serif", size: 12.5, color: "#18222f" },
+  font: { family: "Inter, system-ui, sans-serif", size: 12.5, color: "#e6edf2" },
   paper_bgcolor: "rgba(0,0,0,0)", plot_bgcolor: "rgba(0,0,0,0)",
   margin: { t: 12, r: 64, b: 52, l: 64 }, showlegend: false, hovermode: false, dragmode: false,
-  hoverlabel: { bgcolor: "#fff", bordercolor: "#cad4e1", font: { color: "#18222f", family: "Inter, sans-serif" } },
+  hoverlabel: { bgcolor: "#0e151c", bordercolor: "#33475a", font: { color: "#e6edf2", family: "Inter, sans-serif" } },
 });
-const axis = (title, extra = {}) => ({ title: { text: title, font: { size: 12.5, color: "#64708a" } }, gridcolor: "#edf1f6", zerolinecolor: "#cad4e1", linecolor: "#cad4e1", fixedrange: true, ...extra });
+const axis = (title, extra = {}) => ({ title: { text: title, font: { size: 12.5, color: "#9fb0bf" } }, gridcolor: "#24323f", zerolinecolor: "#33475a", linecolor: "#33475a", fixedrange: true, ...extra });
 
 function drawTerrain() {
   const d = last, R = d.req, metric = S.units === "m";
@@ -597,9 +600,9 @@ function drawTerrain() {
   const src = d.profile_source;
   const traces = [
     ...(src ? [{ x: src.d_m.map((m) => m / div), y: src.h_m.map((h) => h * k - base), type: "scatter", mode: "lines",
-      line: { color: "#9aa7ba", width: 1 }, hoverinfo: "skip" }] : []),
+      line: { color: "#6f8294", width: 1 }, hoverinfo: "skip" }] : []),
     { x, y: rel, type: "scatter", mode: "lines", fill: "tozeroy", line: { color: NAVY, width: 2.2 },
-      fillcolor: "rgba(18,60,110,0.13)", hovertemplate: `%{x:.2f} ${du}: %{y:+.0f} ${u()}<extra></extra>` },
+      fillcolor: "rgba(94,200,216,0.13)", hovertemplate: `%{x:.2f} ${du}: %{y:+.0f} ${u()}<extra></extra>` },
     { x, y: rel.map((r) => r + base), yaxis: "y2", type: "scatter", mode: "lines", line: { width: 0 }, hoverinfo: "skip", opacity: 0 },
     { x: [tx, tx], y: [0, drawTop], type: "scatter", mode: "lines", line: { color: TOWER, width: 3 }, hoverinfo: "skip" },
     { x: tops.map(() => tx), y: tops.map((t) => t * sc), customdata: tops, type: "scatter", mode: "markers",
@@ -653,9 +656,9 @@ function drawPattern() {
     const r = (g) => g.map((v) => logR(v - ref));
     traces = [
       { type: "barpolar", theta: [(R.low[0] + R.low[1]) / 2], width: [R.low[1] - R.low[0]], r: [1],
-        marker: { color: "rgba(31,122,73,0.08)", line: { width: 0 } }, hoverinfo: "skip" },
+        marker: { color: "rgba(95,208,143,0.12)", line: { width: 0 } }, hoverinfo: "skip" },
       { type: "scatterpolar", mode: "lines", theta: [0, ...A, A.at(-1)], r: [0, ...r(d.gain), 0], fill: "toself",
-        fillcolor: "rgba(18,60,110,0.16)", line: { width: 0 }, hoverinfo: "skip" },
+        fillcolor: "rgba(94,200,216,0.16)", line: { width: 0 }, hoverinfo: "skip" },
       ...series.flatMap((s) => {
         const cut = d.kind === "horizontal" ? A.findIndex(a => a >= d.model_from) : 0;
         const part = (start, end, approx) => ({ type: "scatterpolar", mode: "lines", theta: A.slice(start, end), r: r(s.g.slice(start, end)), name: s.name,
@@ -672,10 +675,10 @@ function drawPattern() {
     layout = { ...baseLayout(), margin: { t: 30, r: 16, b: 34, l: 24 },
       polar: { sector: [0, 90], bgcolor: "rgba(0,0,0,0)", hole: 0, domain: { x: [0, 1], y: [0, 1] },
         radialaxis: { range: [0, 1], tickvals: RINGS.map(logR), ticktext: RINGS.map((db) => (db ? `${db}` : "0 dB")),
-          angle: 0, tickangle: 0, gridcolor: "#e3e8ef", linecolor: "#cad4e1", tickfont: { size: 11, color: "#64708a" }, showline: true },
+          angle: 0, tickangle: 0, gridcolor: "#24323f", linecolor: "#33475a", tickfont: { size: 11, color: "#9fb0bf" }, showline: true },
         angularaxis: { direction: "counterclockwise", rotation: 0, tickvals: [0, 10, 20, 30, 35, 40, 50, 60, 70, 80, 90],
           ticktext: ["0°", "10°", "20°", "30°", "", "40°", "50°", "60°", "70°", "80°", "90°"],
-          gridcolor: "#edf1f6", linecolor: "#cad4e1", tickfont: { size: 11.5 } } },
+          gridcolor: "#24323f", linecolor: "#33475a", tickfont: { size: 11.5 } } },
  };
     $("ringnote").innerHTML = `Outer ring = <b>${ref.toFixed(1)} dBi</b> · dotted curves: experimental estimates`;
     $("pattern-cap").textContent = "Elevation angle runs counterclockwise from the horizon (0°) to straight up (90°). " +
@@ -685,7 +688,7 @@ function drawPattern() {
     const clip = (g) => g.map((v) => Math.max(v, FLOOR_DB));
     traces = series.map((s) => ({ type: "scatter", mode: "lines", x: A, y: clip(s.g), customdata: s.g, name: s.name,
       line: { color: s.color, dash: s.dash, width: s.width },
-      fill: s.name === "Your terrain" ? "tozeroy" : "none", fillcolor: "rgba(18,60,110,0.08)",
+      fill: s.name === "Your terrain" ? "tozeroy" : "none", fillcolor: "rgba(94,200,216,0.08)",
       hovertemplate: `%{x}°: %{customdata:.1f} dBi<extra>${escapeHtml(s.name)}</extra>` }));
     traces.push({ type: "scatter", mode: "markers", x: [A[pk]], y: [d.gain[pk]], marker: { color: NAVY, size: 9 }, hovertemplate: "Peak %{y:.1f} dBi at %{x}°<extra></extra>" });
     traces.push({ type: "scatter", mode: "markers", x: d.nulls.map((n) => n[1]), y: d.nulls.map((n) => Math.max(n[0], FLOOR_DB)),
@@ -693,12 +696,12 @@ function drawPattern() {
     layout = { ...baseLayout(), margin: { t: 12, r: 20, b: 52, l: 60 },
       xaxis: axis("Elevation (takeoff) angle", { range: [0, 90.5], ticksuffix: "°", dtick: 10, zeroline: false }),
       yaxis: axis("Gain (dBi)", { range: [FLOOR_DB, ref + 2], zeroline: false }),
-      shapes: [{ type: "rect", xref: "x", yref: "paper", x0: R.low[0], x1: R.low[1], y0: 0, y1: 1, fillcolor: "rgba(31,122,73,0.07)", line: { width: 0 }, layer: "below" }] };
+      shapes: [{ type: "rect", xref: "x", yref: "paper", x0: R.low[0], x1: R.low[1], y0: 0, y1: 1, fillcolor: "rgba(95,208,143,0.09)", line: { width: 0 }, layer: "below" }] };
     $("ringnote").textContent = "";
     if (d.kind === "horizontal") {
-      layout.shapes.push({ type: "rect", xref: "x", yref: "paper", x0: 34.5, x1: 90, y0: 0, y1: 1, fillcolor: "rgba(195,131,54,0.07)", line: { color: "#9aa7ba", dash: "dot", width: 1 } });
+      layout.shapes.push({ type: "rect", xref: "x", yref: "paper", x0: 34.5, x1: 90, y0: 0, y1: 1, fillcolor: "rgba(240,166,58,0.08)", line: { color: "#6f8294", dash: "dot", width: 1 } });
       layout.annotations = [{ x: 35, y: 1, yref: "paper", xanchor: "left", yanchor: "top", xshift: 6, showarrow: false,
-        text: "experimental continuation", font: { size: 11.5, color: "#64708a" } }];
+        text: "experimental continuation", font: { size: 11.5, color: "#9fb0bf" } }];
     }
     $("pattern-cap").textContent = "Gain toward the beam heading at each elevation angle. Solid navy: your terrain. Dashed amber: the same antenna and height over flat ground. " +
       (d.kind === "vertical" ? "Vertical: our own ray model." : "Shaded region above 34.5°: experimental continuation; a peak found there is marked ≈.");
@@ -733,6 +736,9 @@ function renderPins() {
 function srcBox() {
   $("src-map").hidden = S.src !== "map";
   $("src-file").hidden = S.src !== "file";
+  $("heading-grp").hidden = S.src !== "map";
+  $("dx-grp").hidden = S.src !== "map";
+  locText();
   if (S.src === "file" && !S.profile_text) showError("Choose a .PRO profile file to begin.");
   else if (S.src === "map") showError(null);
 }
@@ -748,7 +754,7 @@ async function loadPro(file) {
       method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text }) });
     const c = await r.json();
     if (!r.ok) throw new Error(apiError(c.detail));
-    S.profile_text = text; S.profile_name = file.name;
+    S.profile_text = text; S.profile_name = file.name; locText();
     const m = (x) => (S.units === "m" ? `${Math.round(x)} m` : `${Math.round(x * FT_PER_M)} ft`);
     box.innerHTML = `<b>${escapeHtml(file.name)}</b><br>` +
       `Units: ${escapeHtml(c.units)} · ${c.points} points · ${fmtKm(Math.round(c.length_m / 100) / 10)} long · ` +
@@ -890,11 +896,15 @@ async function init() {
     const target = document.querySelector(a.getAttribute("href"));
     if (target) {
       e.preventDefault();
+      const tab = target.closest(".tabpanel");
+      if (tab) showTab(tab.dataset.panel);
       if (target.tagName === "DETAILS") target.open = true;
       target.scrollIntoView({ behavior: "smooth", block: "start" });
     }
   }));
+  const fromLink = /(^#|&)lat=/.test(location.hash);
   readHash();
+  setupWorkbench(fromLink);
   // a pasted result link (new #lat=…&ant=…) in an open tab: start again from it
   window.addEventListener("hashchange", () => { if (/(^#|&)(lat|ant|band)=/.test(location.hash)) location.reload(); });
   options = await (await fetch("/api/options")).json();
@@ -1030,7 +1040,7 @@ async function init() {
     if (last) writeHash({ ...last.req, view: S.view });
     try { await navigator.clipboard.writeText(location.href); $("copy-link").textContent = "Link copied"; }
     catch { $("copy-link").textContent = "Copy the address bar"; }
-    setTimeout(() => ($("copy-link").textContent = "Copy link to this result"), 2000);
+    setTimeout(() => ($("copy-link").textContent = "Copy link"), 2000);
   };
 
   // info tooltips open toward whichever side has room
@@ -1132,8 +1142,8 @@ function drawCursor() {
     [x1, y1, x2, y2] = [X, ya._offset, X, ya._offset + ya._length];
     [dx, dy] = [X, ya._offset + ya.l2p(Math.max(g, FLOOR_DB))];
   } else return;
-  svgEl(svg, "line", { x1, y1, x2, y2, stroke: "#18222f", "stroke-width": 1.2, "stroke-dasharray": "2 4", opacity: 0.75 });
-  svgEl(svg, "circle", { cx: dx, cy: dy, r: 5.5, fill: NAVY, stroke: "#fff", "stroke-width": 2 });
+  svgEl(svg, "line", { x1, y1, x2, y2, stroke: "#e6edf2", "stroke-width": 1.2, "stroke-dasharray": "2 4", opacity: 0.75 });
+  svgEl(svg, "circle", { cx: dx, cy: dy, r: 5.5, fill: NAVY, stroke: "#0e151c", "stroke-width": 2 });
   const n1 = (v) => v.toFixed(1).replace("-", "−");
   $("angle-readout").innerHTML = `<b>${a}°: ${n1(g)} dBi</b> (flat ${n1(f)}) · ${sign(g - f)} dB vs flat` +
     (est ? ' <span class="muted">· ≈ estimate</span>' : "");
@@ -1150,8 +1160,8 @@ function terrainCursor(x) {
   let i = 0;
   for (let j = 1; j < X.length; j++) if (Math.abs(X[j] - v) < Math.abs(X[i] - v)) i = j;
   const px = xa._offset + xa.l2p(X[i]), py = ya._offset + ya.l2p(terrCtx.rel[i]);
-  svgEl(svg, "line", { x1: px, y1: ya._offset, x2: px, y2: ya._offset + ya._length, stroke: "#18222f", "stroke-width": 1.2, "stroke-dasharray": "2 4", opacity: 0.75 });
-  svgEl(svg, "circle", { cx: px, cy: py, r: 5, fill: NAVY, stroke: "#fff", "stroke-width": 2 });
+  svgEl(svg, "line", { x1: px, y1: ya._offset, x2: px, y2: ya._offset + ya._length, stroke: "#e6edf2", "stroke-width": 1.2, "stroke-dasharray": "2 4", opacity: 0.75 });
+  svgEl(svg, "circle", { cx: px, cy: py, r: 5, fill: NAVY, stroke: "#0e151c", "stroke-width": 2 });
   const rel = terrCtx.rel[i];
   out.innerHTML = `<b>${X[i].toFixed(2)} ${terrCtx.du}:</b> ${rel >= 0 ? "+" : "−"}${Math.abs(Math.round(rel))} ${u()} vs the tower base` +
     ` <span class="muted">(${Math.round(rel + terrCtx.base).toLocaleString()} ${u()} above sea level)</span>`;
@@ -1166,6 +1176,64 @@ function sweepRead(x, y) {
   const b = sweepCtx.bearings[bi], a = sweepCtx.angles[ai], z = sweepCtx.delta[bi][ai];
   $("sweep-readout").innerHTML = `<b>Heading ${b}°, ${a}°:</b> ${z === null ? "flat-ground null" : sign(z) + " dB vs flat"} <span class="muted">· click to use this heading</span>`;
   return { b, a, z };
+}
+
+// ------------------------------------------------------------------ workbench: tabs and the location drawer
+function showTab(id) {
+  if (!document.querySelector(`.tabpanel[data-panel="${id}"]`)) id = "heading";
+  document.querySelectorAll(".wb-tabs [role=tab]").forEach((t) => {
+    const on = t.dataset.tab === id;
+    t.setAttribute("aria-selected", on); t.tabIndex = on ? 0 : -1;
+  });
+  document.querySelectorAll(".tabpanel").forEach((p) => { p.hidden = p.dataset.panel !== id; });
+  store.set("tab", id);
+  // a chart drawn while its tab was hidden has to measure its box again
+  requestAnimationFrame(() => document.querySelectorAll(`.tabpanel[data-panel="${id}"] .js-plotly-plot`)
+    .forEach((g) => { if (g.offsetWidth) Plotly.Plots.resize(g); }));
+}
+function tabAvailable() {
+  const t = document.querySelector('.wb-tabs [aria-selected="true"]');
+  if (t && t.hidden) showTab("heading");
+}
+function openDrawer(open) {
+  const d = $("station");
+  d.classList.toggle("open", open);
+  d.setAttribute("aria-hidden", String(!open));
+  d.inert = !open;
+  document.body.classList.toggle("drawer-open", open);
+  $("loc-open").setAttribute("aria-expanded", String(open));
+  if (open) setTimeout(() => { if (map) map.invalidateSize(); $("drawer-close").focus({ preventScroll: true }); }, 260);
+  else $("loc-open").focus({ preventScroll: true });
+}
+function locText() {
+  $("loc-text").textContent = S.src === "file" ? (S.profile_name || "Terrain from a .PRO file")
+    : `${(+S.lat).toFixed(4)}, ${(+S.lon).toFixed(4)}`;
+}
+function setupWorkbench(fromLink) {
+  const tabs = [...document.querySelectorAll(".wb-tabs [role=tab]")];
+  tabs.forEach((t) => {
+    t.onclick = () => showTab(t.dataset.tab);
+    t.addEventListener("keydown", (e) => {
+      if (e.key !== "ArrowRight" && e.key !== "ArrowLeft") return;
+      const vis = tabs.filter((x) => !x.hidden), i = vis.indexOf(t);
+      const n = vis[(i + (e.key === "ArrowRight" ? 1 : vis.length - 1)) % vis.length];
+      showTab(n.dataset.tab); n.focus();
+    });
+  });
+  showTab(store.get("tab") || "heading");
+  // charts follow their box (tabs, the score card appearing, the window), not only the window
+  const fit = new ResizeObserver((es) => es.forEach(({ target: g }) => {
+    if (g.offsetWidth && g._fullLayout) Plotly.Plots.resize(g).then(() => { if (g.id === "pattern-chart") drawCursor(); });
+  }));
+  document.querySelectorAll(".chart").forEach((g) => fit.observe(g));
+  $("station").inert = true;
+  $("loc-open").onclick = () => openDrawer(true);
+  ["drawer-close", "drawer-done", "drawer-bg"].forEach((id) => { $(id).onclick = () => openDrawer(false); });
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && $("station").classList.contains("open") && !$("mapbox").classList.contains("big")) openDrawer(false);
+  });
+  // first visit: start where a new user has to start, at the location
+  if (!fromLink && !store.get("seen")) { store.set("seen", "1"); setTimeout(() => openDrawer(true), 400); }
 }
 
 init().catch(e => { showError("Couldn't load the app: " + e.message); setBusy(false); });
@@ -1191,6 +1259,7 @@ function pinFom(p) {
 function drawScore() {
   const d = last, q = d.aoa, card = $("score-card");
   if (!hscanFor || hscanFor !== scanKey()) { $("hscan-chart").hidden = true; $("hscan-msg").textContent = ""; }
+  $("hscan-card").classList.toggle("na", !q);
   if (!q) { card.hidden = true; return; }
   card.hidden = false;
   const sel = $("region");
@@ -1213,7 +1282,7 @@ function drawScore() {
     `${q.fom_flat_dbi.toFixed(1)} dBi over flat ground. Signals on this path arrive most often at ${q.most_common_deg}°.`;
   const A = d.angles, top = 40, idx = A.map((a, i) => (a <= top ? i : -1)).filter((i) => i >= 0);
   const traces = [
-    { type: "bar", x: q.angles, y: q.pct, yaxis: "y2", marker: { color: "rgba(31,122,73,0.28)", line: { width: 0 } },
+    { type: "bar", x: q.angles, y: q.pct, yaxis: "y2", marker: { color: "rgba(95,208,143,0.38)", line: { width: 0 } },
       hovertemplate: "%{x}°: %{y:.1f}% of open time<extra>Arrival angles</extra>" },
     { type: "scatter", mode: "lines", x: idx.map((i) => A[i]), y: idx.map((i) => d.flat[i]), line: { color: AMBER, dash: "dash", width: 2 },
       hovertemplate: "%{x}°: %{y:.1f} dBi<extra>Flat ground</extra>" },
@@ -1225,7 +1294,7 @@ function drawScore() {
     xaxis: axis("Elevation angle", { range: [0, top + 0.5], ticksuffix: "°", dtick: 5, zeroline: false }),
     yaxis: axis("Gain (dBi)", { range: [Math.max(FLOOR_DB, gmax - 30), gmax + 2], zeroline: false }),
     yaxis2: axis("% of open time", { overlaying: "y", side: "right", showgrid: false, rangemode: "tozero", ticksuffix: "%", tickformat: ".0f", nticks: 5 }),
-    shapes: [{ type: "rect", xref: "x", yref: "paper", x0: 34.5, x1: top + 0.5, y0: 0, y1: 1, fillcolor: "rgba(195,131,54,0.07)", line: { width: 0 }, layer: "below" }] };
+    shapes: [{ type: "rect", xref: "x", yref: "paper", x0: 34.5, x1: top + 0.5, y0: 0, y1: 1, fillcolor: "rgba(240,166,58,0.08)", line: { width: 0 }, layer: "below" }] };
   Plotly.react("aoa-chart", traces, layout, { ...PLOT_CONFIG });
   const src = q.source;
   $("aoa-cap").textContent = `Green bars: how often signals between here and ${q.region_name} use each elevation angle on ${d.req.band}, ` +
@@ -1263,7 +1332,7 @@ async function runHeightScan() {
     const layout = { ...baseLayout(), hovermode: "x unified", margin: { t: 8, r: 20, b: 44, l: 52 },
       xaxis: axis(`${q.stack_ratio.length > 1 ? "Top antenna height" : "Antenna height"} (${u()})`, { zeroline: false }),
       yaxis: axis("Figure of Merit (dBi)", { zeroline: false }),
-      shapes: [{ type: "rect", xref: "x", yref: "paper", x0: lo, x1: hi, y0: 0, y1: 1, fillcolor: "rgba(31,122,73,0.09)", line: { width: 0 }, layer: "below" }] };
+      shapes: [{ type: "rect", xref: "x", yref: "paper", x0: lo, x1: hi, y0: 0, y1: 1, fillcolor: "rgba(95,208,143,0.10)", line: { width: 0 }, layer: "below" }] };
     $("hscan-chart").hidden = false;
     await Plotly.react("hscan-chart", traces, layout, PLOT_CONFIG);
     const best = q.rows.find((p) => p.top_ft === q.best_ft);
@@ -1335,7 +1404,7 @@ function drawSweepDisc() {
   });
   const [sx, sy] = pt(d.bearings[sel], Rmax - 4);
   h += `<line x1="${c}" y1="${c}" x2="${sx.toFixed(1)}" y2="${sy.toFixed(1)}" stroke="${ink}" stroke-width="2"/><circle cx="${sx.toFixed(1)}" cy="${sy.toFixed(1)}" r="5" fill="${ink}"/>` +
-    `<circle cx="${c}" cy="${c}" r="6" fill="${ink}" stroke="#fff" stroke-width="2"/>`;
+    `<circle cx="${c}" cy="${c}" r="6" fill="${ink}" stroke="#0e151c" stroke-width="2"/>`;
   svg.setAttribute("viewBox", `0 0 ${W} ${W}`);
   svg.innerHTML = h;
   drawSweepVerdict(sel);
@@ -1365,12 +1434,12 @@ async function drawSweepHeat() {
   const vals = d.delta.flat().filter((v) => v !== null).map(Math.abs).sort((a, b) => a - b);
   const lim = Math.min(10, vals[Math.floor(vals.length * 0.98)] || 1);
   await Plotly.react("sweep-chart", [{ type: "heatmap", x: d.bearings, y: d.angles, z, zmin: -lim, zmax: lim, hoverongaps: false,
-    colorscale: [[0, "#b3352b"], [0.5, "#f7f7f7"], [1, "#12645e"]],
+    colorscale: [[0, "#ff6b5a"], [0.5, "#1a2733"], [1, "#5ec8d8"]],
     colorbar: { title: { text: "dB vs flat", side: "right" }, thickness: 12 },
     hovertemplate: "Heading %{x}°, %{y}°: %{z:+.1f} dB<extra></extra>" }],
-    { ...baseLayout(), plot_bgcolor: "#e4e8e4", margin: { t: 12, r: 20, b: 52, l: 60 },
+    { ...baseLayout(), plot_bgcolor: "#24323f", margin: { t: 12, r: 20, b: 52, l: 60 },
       xaxis: axis("Heading", { ticksuffix: "°", dtick: 45 }), yaxis: axis("Elevation angle", { ticksuffix: "°", range: [0, 35] }),
-      shapes: [{ type: "line", x0: S.brg, x1: S.brg, yref: "paper", y0: 0, y1: 1, line: { color: "#18222f", dash: "dot", width: 1 } }] },
+      shapes: [{ type: "line", x0: S.brg, x1: S.brg, yref: "paper", y0: 0, y1: 1, line: { color: "#e6edf2", dash: "dot", width: 1 } }] },
     PLOT_CONFIG);
   $("sweep-readout").innerHTML = '<span class="muted">Point at a column to read it; click to use that heading.</span>';
 }
