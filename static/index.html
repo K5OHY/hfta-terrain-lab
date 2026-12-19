@@ -3,39 +3,252 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
   <title>HFTA Terrain Lab · HF antenna planning</title>
-  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>📡</text></svg>">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 28 28'%3E%3Crect width='28' height='28' rx='6' fill='%230e151c'/%3E%3Cpath d='M3 22 L10 13 L14 17 L19 9 L25 22 Z' fill='none' stroke='%23f0a63a' stroke-width='2.4' stroke-linejoin='round'/%3E%3C/svg%3E">
   <link rel="stylesheet" href="/static/vendor/leaflet/leaflet.css">
-  <link rel="stylesheet" href="/static/style.css?v=19">
-  <link rel="stylesheet" href="/static/refinement.css?v=7">
+  <link rel="stylesheet" href="/static/style.css?v=20">
+  <link rel="stylesheet" href="/static/workbench.css?v=3">
 </head>
 <body>
 <a class="skip-link" href="#results">Skip to results</a>
-<header class="topbar">
-  <div class="brand"><span class="logo" aria-hidden="true"><svg viewBox="0 0 32 32"><path d="M7 25 16 6l9 19M11 18h10M8 25h16M16 6v20M4 9a15 15 0 0 1 5-5M28 9a15 15 0 0 0-5-5"/></svg></span><span>HFTA <b class="brand-light">Terrain Lab</b><small>Understand your site. Find your best setup.</small></span></div>
+<header class="wb-top">
+  <div class="brand"><svg class="logo" viewBox="0 0 28 28" aria-hidden="true"><path d="M3 22 L10 13 L14 17 L19 9 L25 22 Z"/><path class="mast" d="M14 4 V12"/></svg><span>HFTA <b>Terrain Lab</b></span></div>
+  <button class="loc-chip" id="loc-open" aria-controls="station" aria-expanded="false">
+    <svg viewBox="0 0 24 24" class="ico" aria-hidden="true"><path d="M12 21s-7-6.2-7-11a7 7 0 0 1 14 0c0 4.8-7 11-7 11z"/><circle cx="12" cy="10" r="2.5"/></svg>
+    <span id="loc-text">Set your location</span><b>Change</b>
+  </button>
+  <span class="grow"></span>
+  <a class="toplink" href="#reading-guide">How to read this</a>
   <div class="seg" id="units" role="radiogroup" aria-label="Units">
-    <button data-v="ft" class="on">ft / mi</button><button data-v="m">m / km</button>
+    <button data-v="ft" class="on">ft</button><button data-v="m">m</button>
   </div>
+  <button class="btn accent" id="copy-link">Copy link</button>
 </header>
 
-<div class="intro">
-  <div><p class="eyebrow">HF ANTENNA PLANNING · INDEPENDENT OF BRAND</p><h1>Good signals start with the ground.</h1>
-  <p>See how your location, antenna and height shape the signal leaving your station.</p></div>
-  <a class="btn intro-link" href="#reading-guide">How to read the results <span aria-hidden="true">↗</span></a>
-</div>
-<nav class="mobile-jump" aria-label="Page sections"><a href="#station">1. Your station</a><a href="#results">2. Your results ↓</a></nav>
-<main class="layout">
-  <!-- ============ station panel ============ -->
-  <aside class="panel card" id="station">
-    <div class="panel-heading"><span class="step">01</span><div><h2>Your station</h2><p>Change a setting. See the difference.</p></div></div>
+<section class="wb-setup" aria-label="Antenna setup">
+  <div class="grp grp-band">
+    <span class="lbl">Band</span>
+    <div class="bands" id="band"></div>
+  </div>
+  <div class="grp grp-ant">
+    <label class="lbl" for="ant">Antenna</label>
+    <select id="ant"></select>
+      <p class="hint" id="ant-hint">Horizontally polarized.</p>
+      <div id="pat-field" hidden>
+        <input id="pat-file" type="file" accept=".out,.txt,.csv,.nec,.maa,text/plain" aria-label="Antenna pattern file">
+        <p class="hint">An <b>MMANA-GAL .maa</b> model (we model it in free space at your band's frequency), or your antenna's <b>free-space</b> elevation pattern along the boom: EZNEC far-field table, 4nec2/NEC .out file, or a two-column table of elevation (°) and gain (dBi). The terrain supplies the ground.</p>
+        <div id="pat-check" class="pro-check" hidden></div>
+      </div>
+  </div>
+  <div class="grp grp-tower">
+    <span class="lbl">On the tower</span>
+    <div class="tower-row">
+      <div id="stack-field"><div class="seg wide" id="stack">
+        <button data-v="1" class="on">Single</button><button data-v="2">2</button><button data-v="3">3</button><button data-v="4">4</button>
+      </div></div>
+      <div id="heights"></div>
+    </div>
+  </div>
+  <div class="grp grp-heading" id="heading-grp">
+    <span class="lbl">Aim at</span>
+    <div class="heading">
+      <svg id="compass" viewBox="-60 -60 120 120" tabindex="0" role="slider" aria-label="Beam heading" aria-valuemin="0" aria-valuemax="359">
+            <circle r="57" class="dial"/>
+            <g id="ticks"></g>
+            <text y="-36" class="cardinal">N</text><text x="37" y="1" class="cardinal">E</text>
+            <text y="38" class="cardinal">S</text><text x="-37" y="1" class="cardinal">W</text>
+            <g id="needle"><path d="M0 -48 L6 -2 L0 6 L-6 -2 Z" class="needle"/><path d="M0 6 L6 -2 L0 -48 Z" class="needle-shade"/><circle r="4.5" class="hub"/></g>
+          </svg>
+      <div class="heading-side">
+            <div class="big-num"><span id="brg-num">45</span><span class="deg">°</span> <small id="brg-name">NE</small></div>
+            <input id="brg" type="range" min="0" max="359" step="1" value="45" aria-label="Beam heading slider">
+          </div>
+    </div>
+  </div>
+  <div class="grp grp-dx" id="dx-grp">
+    <span class="lbl">Quick aim</span>
+    <div class="chips" id="dx"></div>
+  </div>
+  <p class="live"><span class="dot"></span><span id="live-msg">Results update automatically.</span></p>
+</section>
 
-    <div class="field">
+<div class="wb-body">
+  <main class="wb-main" id="results">
+    <div class="wb-tabs" role="tablist" aria-label="Result views">
+      <button role="tab" id="tab-heading" data-tab="heading" aria-selected="true">This heading</button>
+      <button role="tab" id="tab-around" data-tab="around" aria-selected="false">All around the tower</button>
+      <button role="tab" id="tab-heights" data-tab="heights" aria-selected="false">Best height</button>
+      <button role="tab" id="tab-details" data-tab="details" aria-selected="false">Details &amp; data</button>
+    </div>
+
+    <section class="tabpanel" data-panel="heading" role="tabpanel" aria-labelledby="tab-heading">
+      <div class="wb-grid2">
+        <div class="card pattern-card">
+      <div class="card-head">
+        <h3>Where your signal goes <button class="info" data-tip="Signal strength at each elevation (takeoff) angle toward the beam heading. Polar view: rings are dB below the strongest point, so the outer ring is 0 dB. Horizontal antennas use the OpenHFTA engine up to 35°; above 35° it's a simpler reflection model off the ground near the tower, joined smoothly to the engine. Verticals use our own ray model at all angles.">i</button></h3>
+        <div class="seg small" id="view" aria-label="Chart view"><button data-v="polar" class="on">Polar</button><button data-v="rect">Rectangular</button></div>
+      </div>
+      <div class="legend"><span class="sw fill"></span>Your terrain <span class="sw flat"></span>Flat ground <span class="null-mark">⊗</span>Deep null <span class="sw lowband"></span>Low angles <span id="pin-legend"></span></div>
+      <p class="ringnote" id="ringnote"></p>
+      <p class="cursor-read" id="angle-readout" aria-live="polite"></p>
+      <div class="chart-wrap"><div id="pattern-chart" class="chart tall"></div><div class="chart-layer" id="pattern-layer" aria-hidden="true"><svg></svg></div></div>
+      <p class="caption" id="pattern-cap"></p>
+      <div class="angle-reader"><label for="angle-pick">Inspect an angle</label><input id="angle-pick" type="range" min="0.25" max="90" step="0.25" value="3" aria-label="Inspect elevation angle"><span class="hint">or point at the chart</span></div>
+    </div>
+
+        <div class="card score-card" id="score-card" hidden>
+          <div class="card-head">
+            <h3>Site score <button class="info" data-tip="HFTA's Figure of Merit: your elevation pattern weighted by how often signals on this band actually use each elevation angle on the path to the chosen region, over a whole solar cycle. It's a single dBi number; the difference from flat ground shows how much your terrain helps or hurts on this path. The arrival-angle statistics are ours, made with VOACAP for any location, following N6BV's method for HFTA. It's a long-term average, not a forecast of any day's conditions.">i</button></h3>
+            <div class="row-inline"><label for="region" class="sr-only">Target region</label><select id="region" aria-label="Target region"></select></div>
+          </div>
+          <div class="score-grid">
+        <div class="stat"><div class="k">Terrain vs flat, weighted by arrival angle</div><div class="val" id="fom-delta">–</div><div class="sub" id="fom-sub"></div></div>
+        <div class="score-chart-wrap"><div id="aoa-chart" class="chart short"></div></div>
+      </div>
+          <p class="caption" id="aoa-cap"></p>
+        </div>
+      </div>
+
+      <div class="card terrain-card">
+        <div class="card-head">
+          <h3>Ground along the beam</h3>
+          <div class="legend"><span class="sw terrain"></span>Ground <span class="sw tower"></span>Tower &amp; antenna</div>
+        </div>
+        <p class="cursor-read" id="terrain-readout" aria-live="polite"></p>
+      <div class="chart-wrap"><div id="terrain-chart" class="chart"></div><div class="chart-layer" id="terrain-layer" aria-hidden="true"><svg></svg></div></div>
+      <p class="caption" id="terrain-cap"></p>
+      <p class="caption prov" id="prov-cap"></p>
+      </div>
+    </section>
+
+    <section class="tabpanel" data-panel="around" role="tabpanel" aria-labelledby="tab-around" hidden>
+      <div class="card" id="sweep-card">
+      <div class="card-head"><h3>All around the tower</h3>
+        <div class="row-inline"><select id="sweep-step"><option value="5" selected>every 5° (72 headings)</option><option value="10">every 10°</option><option value="15">every 15°</option></select>
+        <button class="btn small" id="sweep-go">Run</button></div></div>
+      <p class="caption">Every heading at once, for the current antenna, band and height. Petals show how much your terrain helps (outward) or hurts (inward) compared with flat ground, weighted by the angles signals actually arrive at toward the region each heading points at. Click the disc to use a heading.</p>
+      <div class="sweep-out" id="sweep-out" hidden>
+        <div class="sweep-disc-wrap"><svg id="sweep-disc" tabindex="0" role="img" aria-label="Terrain and DX benefit around the tower; use arrow keys to pick a heading"></svg>
+          <p class="sweep-legend"><span>Terrain below tower <i class="ramp"></i> level</span><span><i class="sw help"></i>helps</span><span><i class="sw hurt"></i>hurts</span></p></div>
+        <div class="sweep-verdict" aria-live="polite">
+          <div class="sweep-big" id="sweep-big"></div>
+          <div class="sweep-hd" id="sweep-hd"></div>
+          <p class="caption" id="sweep-sub"></p>
+          <div class="sweep-lists"><div><h4>Best directions</h4><div id="sweep-best"></div></div><div><h4>Least help</h4><div id="sweep-worst"></div></div></div>
+        </div>
+      </div>
+      <details class="sweep-more" id="sweep-more" hidden><summary>Angle-by-angle detail</summary>
+        <p class="caption">Terrain minus flat at every heading and angle up to 35°. Grey cells are where flat ground itself has a null (including right at the horizon); a difference against a null means nothing, so they're hidden.</p>
+        <p class="cursor-read" id="sweep-readout" aria-live="polite"></p>
+        <div class="chart-wrap"><div id="sweep-chart" class="chart tall"></div><div class="chart-layer" id="sweep-layer" aria-hidden="true"><svg></svg></div></div>
+      </details>
+    </div>
+    </section>
+
+    <section class="tabpanel" data-panel="heights" role="tabpanel" aria-labelledby="tab-heights" hidden>
+      <div class="card height-scan" id="hscan-card">
+        <div class="card-head"><h3>Which height works best on this path?</h3><button class="btn small primary" id="hscan-go">Compare heights</button></div>
+        <p class="caption">The site score toward the region picked in the Site score card, for the same antenna at about 25 heights.</p>
+        <p class="caption" id="hscan-msg"></p>
+        <div id="hscan-chart" class="chart" hidden></div>
+        <p class="caption hscan-na">Best height needs a map location with arrival-angle statistics for this path.</p>
+      </div>
+    </section>
+
+    <section class="tabpanel" data-panel="details" role="tabpanel" aria-labelledby="tab-details" hidden>
+      <div class="card quality-card" id="quality-card">
+      <div class="card-head">
+        <h3>How solid is this result? <button class="info" data-tip="Data quality: where the elevations came from and how they were turned into the profile the engine uses. Sensitivity: the same antenna re-run on readings of the terrain that are just as plausible (heading 1° either side, the tower 15 m forward or back, the engine given half the terrain points). If the numbers barely move, the data supports the result. If they move a lot, treat it as a range, and check the pin and heading carefully.">i</button></h3>
+        <span class="badge" id="sens-badge" hidden></span>
+      </div>
+      <dl class="quality" id="quality"></dl>
+      <div id="sens" class="sens"><p class="caption" id="sens-msg">Checking how much the result depends on small changes…</p>
+        <div class="tbl-scroll"><table class="tbl" id="sens-table" hidden><thead><tr><th>Terrain reading</th><th>Low-angle mean</th><th>Avg. power</th><th>Peak</th><th id="sens-site-h">Site score</th></tr></thead><tbody></tbody></table></div>
+      </div>
+    </div>
+
+      <div class="grid2" id="angle-details">
+      <div class="card">
+        <h3>Main lobes</h3>
+        <div class="lobes">
+          <div><div class="k"><span class="sw line"></span>Your terrain</div><ol id="lobes-terrain"></ol></div>
+          <div><div class="k"><span class="sw flat"></span>Flat ground</div><ol id="lobes-flat"></ol></div>
+        </div>
+        <p class="caption">Each lobe's peak and angle, low to high: lobes within 10 dB of the strongest, separated by a dip of at least 3 dB.</p>
+      </div>
+      <div class="card">
+        <h3>Gain at selected angles</h3><p class="caption">Compare the two curves at the same takeoff angle. Rows marked ≈ use the experimental model.</p>
+        <table class="tbl" id="sel"><thead><tr>
+          <th>Elevation</th>
+          <th><span class="sw line"></span>Your terrain<span class="unit">dBi</span></th>
+          <th><span class="sw flat"></span>Flat<span class="unit">dBi</span></th>
+          <th>Difference<span class="unit">dB <button class="info left" data-tip="Your terrain minus flat ground at that angle. Green: your terrain helps. Red: it hurts.">i</button></span></th>
+        </tr></thead><tbody></tbody></table>
+      </div>
+    </div>
+
+      <details class="card reading-guide" id="reading-guide">
+      <summary><span class="eyebrow">A QUICK FIELD GUIDE</span><h3>What am I looking at?</h3><span aria-hidden="true">+</span></summary>
+      <div class="guide-grid">
+        <div><b>Angle = how high the signal leaves</b><p>0° follows the horizon. 90° points straight up. Long-distance paths often use low angles, but the useful angles depend on the band, path and ionosphere.</p></div>
+        <div><b>Gain = strength in that direction</b><p>dBi compares the antenna with an ideal isotropic radiator. A 3 dB increase is about twice the power in that direction, not twice the range.</p></div>
+        <div><b>Lobes help. Nulls leave gaps.</b><p>A lobe is a strong direction. A null is a weak one where signals cancel. A taller antenna can improve one angle and make another worse.</p></div>
+        <div><b>Compare like with like</b><p>The dashed line uses the same antenna, height and soil over flat ground. A positive difference means the terrain helps at that angle. This is an antenna model, not a band-opening forecast.</p></div>
+      </div>
+      <div class="methodology"><b>What the model can tell you</b><p>Dipoles and Yagis use generic OpenHFTA models. Brand-specific designs need their own measured or modeled patterns to predict them faithfully. Horizontal headline peaks use the original model through 34.5°. Higher angles and verticals use experimental estimates, marked on this page. Nearby buildings, vegetation, antenna coupling, radial losses and feed-line loss are outside this model.</p><p>USGS 3DEP is sampled on a 1 arc-second grid where available; AWS terrain is the fallback. Sampling resolution is not a guarantee of elevation accuracy. Terrain is one cross-section along the selected direction.</p></div>
+    </details>
+
+      <div class="card">
+        <div class="card-head"><h3>Downloads</h3></div>
+        <div class="row-inline wrap">
+          <button class="btn small" id="dl-csv">Pattern (CSV)</button>
+          <button class="btn small" id="dl-pro">Terrain profile (.PRO for HFTA)</button>
+        </div>
+      </div>
+    </section>
+
+    <p class="fine">Estimates only. Terrain is a single slice along the heading; nearby buildings, trees, other antennas, feed lines and local ground conditions aren't modeled, and stacked antennas are fed in phase with no coupling.
+      Independent planning tool. Not affiliated with ARRL or JK Antennas. Engine: <a href="https://github.com/RioDXGroup/openhfta">OpenHFTA</a>, an open-source rebuild of N6BV's HFTA engine, checked to agree with the original within 0.1 dB up to 34.5°. Arrival-angle statistics: our own, from <a href="https://github.com/jawatson/voacapl">VOACAP</a>. Terrain: <a href="https://www.usgs.gov/3d-elevation-program">USGS 3DEP</a> 1 arc-second in the US, <a href="https://registry.opendata.aws/terrain-tiles/">AWS Terrain Tiles</a> elsewhere. Maps: Esri World Imagery, USGS The National Map, OpenStreetMap, OpenTopoMap.</p>
+  </main>
+
+  <aside class="wb-side" aria-label="Summary">
+    <div class="card hero">
+      <div class="hero-top">
+        <div><h2 id="title">Reading your terrain…</h2><p class="result-location" id="result-location"></p></div>
+        <div class="badges" id="badges"></div>
+      </div>
+      <div class="stats">
+        <div class="stat"><div class="k">Modeled peak elevation gain <button class="info" data-tip="The strongest point of the modeled elevation pattern toward the beam heading, over your terrain, within the OpenHFTA range (0.25–34.5°). A higher peak from the experimental model above 35° is shown underneath, marked ≈ and not validated. dBi is gain compared with an isotropic antenna.">i</button></div><div class="val" id="s-peak">–</div><div class="sub" id="s-peak-sub"></div></div>
+        <div class="stat"><div class="k">Low-angle pattern vs flat <button class="info" data-tip="A diagnostic of the modeled pattern, not a prediction of contacts or DX. Mean dB difference: the terrain-minus-flat difference in dB at each 0.25° step across the low-angle window, averaged with every angle counted equally. Average-power ratio: the ratio of average power gain over the same angles, where deep nulls count for little. Neither is weighted by how often signals actually arrive at each angle. Angles above 34.5° use the experimental model (marked ≈). Change the window in More settings.">i</button></div><div class="val pair" id="s-low">–</div><div class="sub" id="s-low-sub"></div></div>
+        <div class="stat"><div class="k">Flat ground peak <button class="info" data-tip="The same antenna at the same height over perfectly flat ground of the chosen type. It's the reference everything is compared with.">i</button></div><div class="val" id="s-flat">–</div><div class="sub" id="s-flat-sub"></div></div>
+        <div class="stat"><div class="k">Ground in front <button class="info" data-tip="Average slope of the ground over the first kilometer toward the heading. Ground that falls away usually lowers the takeoff angle; rising ground raises it.">i</button></div><div class="val" id="s-ground">–</div><div class="sub" id="s-ground-sub"></div></div>
+      </div>
+      <p class="verdict" id="verdict" role="status"></p>
+      <div class="model-note" id="model-note"></div>
+      <ul class="result-warnings" id="result-warnings"></ul>
+      <p class="error" id="error" role="alert" hidden></p>
+    </div>
+
+    <div class="card compare-card">
+      <div class="card-head"><h3>Find your better setup</h3><button class="btn small primary" id="pin">Pin this result</button></div>
+      <p class="caption">Save this curve, then try another height or antenna. Compare the same angles, with the same power, on one chart.</p>
+      <ul class="pins" id="pins"></ul><p id="pins-empty" class="empty-compare">No curves saved yet. Start with your current setup.</p>
+    </div>
+  </aside>
+</div>
+
+<div class="drawer-bg" id="drawer-bg"></div>
+<aside class="drawer" id="station" aria-label="Location and more settings" aria-hidden="true">
+  <div class="drawer-head"><h2>Location &amp; settings</h2><button class="iconbtn" id="drawer-close" aria-label="Close">
+    <svg viewBox="0 0 24 24" class="ico"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+  <div class="field">
       <div class="seg wide" id="src" role="radiogroup" aria-label="Where the terrain comes from">
         <button data-v="map" class="on">Map location</button><button data-v="file">HFTA .PRO file</button>
       </div>
     </div>
 
-    <div id="src-file" hidden>
+  <div id="src-file" hidden>
       <div class="field">
         <label for="pro-file">Terrain profile</label>
         <input id="pro-file" type="file" accept=".pro,.PRO,.txt,.csv,text/plain">
@@ -44,8 +257,8 @@
       </div>
     </div>
 
-    <div id="src-map">
-      <div class="field">
+  <div id="src-map">
+    <div class="field">
         <label for="find-q">Find the tower</label>
         <div class="search">
           <input id="find-q" type="text" placeholder="Grid (FN31pk), ZIP or address" autocomplete="off" enterkeyhint="search">
@@ -55,7 +268,7 @@
         <p class="hint" id="find-msg">Find your area, then place the pin at the antenna base.</p>
       </div>
 
-      <div class="field">
+    <div class="field">
         <div class="mapbox" id="mapbox">
           <div class="map-bar">
             <div class="seg small" id="layers">
@@ -73,57 +286,17 @@
           <div class="suffix"><input id="lon" type="number" step="0.00001" aria-label="Longitude"><span>lon</span></div>
         </div>
       </div>
+  </div>
 
-      <div class="field">
-        <label>Direction to analyze</label>
-        <div class="heading">
-          <svg id="compass" viewBox="-60 -60 120 120" tabindex="0" role="slider" aria-label="Beam heading" aria-valuemin="0" aria-valuemax="359">
-            <circle r="57" class="dial"/>
-            <g id="ticks"></g>
-            <text y="-36" class="cardinal">N</text><text x="37" y="1" class="cardinal">E</text>
-            <text y="38" class="cardinal">S</text><text x="-37" y="1" class="cardinal">W</text>
-            <g id="needle"><path d="M0 -48 L6 -2 L0 6 L-6 -2 Z" class="needle"/><path d="M0 6 L6 -2 L0 -48 Z" class="needle-shade"/><circle r="4.5" class="hub"/></g>
-          </svg>
-          <div class="heading-side">
-            <div class="big-num"><span id="brg-num">45</span><span class="deg">°</span> <small id="brg-name">NE</small></div>
-            <input id="brg" type="range" min="0" max="359" step="1" value="45" aria-label="Beam heading slider">
-          </div>
-        </div>
-        <div class="chips" id="dx"></div>
-      </div>
-    </div>
-
-    <div class="field">
-      <label for="ant">Antenna</label>
-      <select id="ant"></select>
-      <p class="hint" id="ant-hint">Horizontally polarized.</p>
-      <div id="pat-field" hidden>
-        <input id="pat-file" type="file" accept=".out,.txt,.csv,.nec,.maa,text/plain" aria-label="Antenna pattern file">
-        <p class="hint">An <b>MMANA-GAL .maa</b> model (we model it in free space at your band's frequency), or your antenna's <b>free-space</b> elevation pattern along the boom: EZNEC far-field table, 4nec2/NEC .out file, or a two-column table of elevation (°) and gain (dBi). The terrain supplies the ground.</p>
-        <div id="pat-check" class="pro-check" hidden></div>
-      </div>
-    </div>
-
-    <div class="field">
-      <label>Band</label>
-      <div class="bands" id="band"></div>
-      <div class="mhz-row">
+  <div class="field mhz-field">
+    <div class="mhz-row">
         <label for="mhz">Exact frequency</label>
         <div class="suffix"><input id="mhz" type="number" step="0.001" inputmode="decimal" aria-describedby="mhz-hint"><span>MHz</span></div>
       </div>
       <p class="hint" id="mhz-hint"></p>
-    </div>
+  </div>
 
-    <div class="field" id="stack-field">
-      <label>Antennas on the tower</label>
-      <div class="seg wide" id="stack">
-        <button data-v="1" class="on">Single</button><button data-v="2">2</button><button data-v="3">3</button><button data-v="4">4</button>
-      </div>
-    </div>
-
-    <div class="field" id="heights"></div>
-
-    <details class="more">
+  <details class="more">
       <summary>
         <svg viewBox="0 0 24 24" class="ico"><path d="M3 6h11M18 6h3M3 12h4M11 12h10M3 18h13M20 18h1"/><circle cx="16" cy="6" r="2"/><circle cx="9" cy="12" r="2"/><circle cx="18" cy="18" r="2"/></svg>
         <span><b>More settings</b><small>Ground · terrain distance · angles · custom heights</small></span>
@@ -145,156 +318,11 @@
         <p class="hint">Moves the tower away from the heading onto flat ground at the same base height.</p></div>
       <label class="check"><input id="diff" type="checkbox" checked> Include diffraction</label>
     </details>
-
-    <p class="live"><span class="dot"></span><span id="live-msg">Results update automatically.</span></p>
-  </aside>
-
-  <!-- ============ results ============ -->
-  <section class="results" id="results">
-    <div class="card hero">
-      <div class="hero-top">
-        <div><p class="eyebrow">02 / YOUR SITE REPORT</p><h2 id="title">Reading your terrain…</h2><p class="result-location" id="result-location"></p></div>
-        <div class="badges" id="badges"></div>
-      </div>
-      <div class="stats">
-        <div class="stat"><div class="k">Modeled peak elevation gain <button class="info" data-tip="The strongest point of the modeled elevation pattern toward the beam heading, over your terrain, within the OpenHFTA range (0.25–34.5°). A higher peak from the experimental model above 35° is shown underneath, marked ≈ and not validated. dBi is gain compared with an isotropic antenna.">i</button></div><div class="val" id="s-peak">–</div><div class="sub" id="s-peak-sub"></div></div>
-        <div class="stat"><div class="k">Low-angle pattern vs flat <button class="info" data-tip="A diagnostic of the modeled pattern, not a prediction of contacts or DX. Mean dB difference: the terrain-minus-flat difference in dB at each 0.25° step across the low-angle window, averaged with every angle counted equally. Average-power ratio: the ratio of average power gain over the same angles, where deep nulls count for little. Neither is weighted by how often signals actually arrive at each angle. Angles above 34.5° use the experimental model (marked ≈). Change the window in More settings.">i</button></div><div class="val pair" id="s-low">–</div><div class="sub" id="s-low-sub"></div></div>
-        <div class="stat"><div class="k">Flat ground peak <button class="info" data-tip="The same antenna at the same height over perfectly flat ground of the chosen type. It's the reference everything is compared with.">i</button></div><div class="val" id="s-flat">–</div><div class="sub" id="s-flat-sub"></div></div>
-        <div class="stat"><div class="k">Ground in front <button class="info" data-tip="Average slope of the ground over the first kilometer toward the heading. Ground that falls away usually lowers the takeoff angle; rising ground raises it.">i</button></div><div class="val" id="s-ground">–</div><div class="sub" id="s-ground-sub"></div></div>
-      </div>
-      <p class="verdict" id="verdict" role="status"></p>
-      <div class="model-note" id="model-note"></div>
-      <ul class="result-warnings" id="result-warnings"></ul>
-      <p class="error" id="error" role="alert" hidden></p>
-    </div>
-
-    <div class="card score-card" id="score-card" hidden>
-      <div class="card-head">
-        <h3>Site score <button class="info" data-tip="HFTA's Figure of Merit: your elevation pattern weighted by how often signals on this band actually use each elevation angle on the path to the chosen region, over a whole solar cycle. It's a single dBi number; the difference from flat ground shows how much your terrain helps or hurts on this path. The arrival-angle statistics are ours, made with VOACAP for any location, following N6BV's method for HFTA. It's a long-term average, not a forecast of any day's conditions.">i</button></h3>
-        <div class="row-inline"><label for="region" class="sr-only">Target region</label><select id="region" aria-label="Target region"></select></div>
-      </div>
-      <div class="score-grid">
-        <div class="stat"><div class="k">Terrain vs flat, weighted by arrival angle</div><div class="val" id="fom-delta">–</div><div class="sub" id="fom-sub"></div></div>
-        <div class="score-chart-wrap"><div id="aoa-chart" class="chart short"></div></div>
-      </div>
-      <p class="caption" id="aoa-cap"></p>
-      <div class="height-scan">
-        <div class="card-head"><h4>Which height works best on this path?</h4><button class="btn small" id="hscan-go">Compare heights</button></div>
-        <p class="caption" id="hscan-msg"></p>
-        <div id="hscan-chart" class="chart short" hidden></div>
-      </div>
-    </div>
-
-    <div class="card pattern-card">
-      <div class="card-head">
-        <h3>Where your signal goes <button class="info" data-tip="Signal strength at each elevation (takeoff) angle toward the beam heading. Polar view: rings are dB below the strongest point, so the outer ring is 0 dB. Horizontal antennas use the OpenHFTA engine up to 35°; above 35° it's a simpler reflection model off the ground near the tower, joined smoothly to the engine. Verticals use our own ray model at all angles.">i</button></h3>
-        <div class="seg small" id="view" aria-label="Chart view"><button data-v="polar" class="on">Polar</button><button data-v="rect">Rectangular</button></div>
-      </div>
-      <div class="legend"><span class="sw fill"></span>Your terrain <span class="sw flat"></span>Flat ground <span class="null-mark">⊗</span>Deep null <span class="sw lowband"></span>Low angles <span id="pin-legend"></span></div>
-      <p class="ringnote" id="ringnote"></p>
-      <p class="cursor-read" id="angle-readout" aria-live="polite"></p>
-      <div class="chart-wrap"><div id="pattern-chart" class="chart tall"></div><div class="chart-layer" id="pattern-layer" aria-hidden="true"><svg></svg></div></div>
-      <p class="caption" id="pattern-cap"></p>
-      <div class="angle-reader"><label for="angle-pick">Inspect an angle</label><input id="angle-pick" type="range" min="0.25" max="90" step="0.25" value="3" aria-label="Inspect elevation angle"><span class="hint">or point at the chart</span></div>
-    </div>
-
-    <div class="card">
-      <div class="card-head">
-        <h3>Terrain profile</h3>
-        <div class="legend"><span class="sw terrain"></span>Ground <span class="sw tower"></span>Tower &amp; antenna</div>
-      </div>
-      <p class="cursor-read" id="terrain-readout" aria-live="polite"></p>
-      <div class="chart-wrap"><div id="terrain-chart" class="chart"></div><div class="chart-layer" id="terrain-layer" aria-hidden="true"><svg></svg></div></div>
-      <p class="caption" id="terrain-cap"></p>
-      <p class="caption prov" id="prov-cap"></p>
-    </div>
-
-    <div class="card quality-card" id="quality-card">
-      <div class="card-head">
-        <h3>How solid is this result? <button class="info" data-tip="Data quality: where the elevations came from and how they were turned into the profile the engine uses. Sensitivity: the same antenna re-run on readings of the terrain that are just as plausible (heading 1° either side, the tower 15 m forward or back, the engine given half the terrain points). If the numbers barely move, the data supports the result. If they move a lot, treat it as a range, and check the pin and heading carefully.">i</button></h3>
-        <span class="badge" id="sens-badge" hidden></span>
-      </div>
-      <dl class="quality" id="quality"></dl>
-      <div id="sens" class="sens"><p class="caption" id="sens-msg">Checking how much the result depends on small changes…</p>
-        <div class="tbl-scroll"><table class="tbl" id="sens-table" hidden><thead><tr><th>Terrain reading</th><th>Low-angle mean</th><th>Avg. power</th><th>Peak</th><th id="sens-site-h">Site score</th></tr></thead><tbody></tbody></table></div>
-      </div>
-    </div>
-
-    <div class="grid2" id="angle-details">
-      <div class="card">
-        <h3>Main lobes</h3>
-        <div class="lobes">
-          <div><div class="k"><span class="sw line"></span>Your terrain</div><ol id="lobes-terrain"></ol></div>
-          <div><div class="k"><span class="sw flat"></span>Flat ground</div><ol id="lobes-flat"></ol></div>
-        </div>
-        <p class="caption">Each lobe's peak and angle, low to high: lobes within 10 dB of the strongest, separated by a dip of at least 3 dB.</p>
-      </div>
-      <div class="card">
-        <h3>Gain at selected angles</h3><p class="caption">Compare the two curves at the same takeoff angle. Rows marked ≈ use the experimental model.</p>
-        <table class="tbl" id="sel"><thead><tr>
-          <th>Elevation</th>
-          <th><span class="sw line"></span>Your terrain<span class="unit">dBi</span></th>
-          <th><span class="sw flat"></span>Flat<span class="unit">dBi</span></th>
-          <th>Difference<span class="unit">dB <button class="info left" data-tip="Your terrain minus flat ground at that angle. Green: your terrain helps. Red: it hurts.">i</button></span></th>
-        </tr></thead><tbody></tbody></table>
-      </div>
-    </div>
-
-    <div class="card compare-card">
-      <div class="card-head"><h3>Find your better setup</h3><button class="btn small primary" id="pin">Pin this result</button></div>
-      <p class="caption">Save this curve, then try another height or antenna. Compare the same angles, with the same power, on one chart.</p>
-      <ul class="pins" id="pins"></ul><p id="pins-empty" class="empty-compare">No curves saved yet. Start with your current setup.</p>
-    </div>
-
-    <div class="card" id="sweep-card">
-      <div class="card-head"><h3>All around the tower</h3>
-        <div class="row-inline"><select id="sweep-step"><option value="5" selected>every 5° (72 headings)</option><option value="10">every 10°</option><option value="15">every 15°</option></select>
-        <button class="btn small" id="sweep-go">Run</button></div></div>
-      <p class="caption">Every heading at once, for the current antenna, band and height. Petals show how much your terrain helps (outward) or hurts (inward) compared with flat ground, weighted by the angles signals actually arrive at toward the region each heading points at. Click the disc to use a heading.</p>
-      <div class="sweep-out" id="sweep-out" hidden>
-        <div class="sweep-disc-wrap"><svg id="sweep-disc" tabindex="0" role="img" aria-label="Terrain and DX benefit around the tower; use arrow keys to pick a heading"></svg>
-          <p class="sweep-legend"><span>Terrain below tower <i class="ramp"></i> level</span><span><i class="sw help"></i>helps</span><span><i class="sw hurt"></i>hurts</span></p></div>
-        <div class="sweep-verdict" aria-live="polite">
-          <div class="sweep-big" id="sweep-big"></div>
-          <div class="sweep-hd" id="sweep-hd"></div>
-          <p class="caption" id="sweep-sub"></p>
-          <div class="sweep-lists"><div><h4>Best directions</h4><div id="sweep-best"></div></div><div><h4>Least help</h4><div id="sweep-worst"></div></div></div>
-        </div>
-      </div>
-      <details class="sweep-more" id="sweep-more" hidden><summary>Angle-by-angle detail</summary>
-        <p class="caption">Terrain minus flat at every heading and angle up to 35°. Grey cells are where flat ground itself has a null (including right at the horizon); a difference against a null means nothing, so they're hidden.</p>
-        <p class="cursor-read" id="sweep-readout" aria-live="polite"></p>
-        <div class="chart-wrap"><div id="sweep-chart" class="chart tall"></div><div class="chart-layer" id="sweep-layer" aria-hidden="true"><svg></svg></div></div>
-      </details>
-    </div>
-
-    <details class="card reading-guide" id="reading-guide">
-      <summary><span class="eyebrow">A QUICK FIELD GUIDE</span><h3>What am I looking at?</h3><span aria-hidden="true">+</span></summary>
-      <div class="guide-grid">
-        <div><b>Angle = how high the signal leaves</b><p>0° follows the horizon. 90° points straight up. Long-distance paths often use low angles, but the useful angles depend on the band, path and ionosphere.</p></div>
-        <div><b>Gain = strength in that direction</b><p>dBi compares the antenna with an ideal isotropic radiator. A 3 dB increase is about twice the power in that direction, not twice the range.</p></div>
-        <div><b>Lobes help. Nulls leave gaps.</b><p>A lobe is a strong direction. A null is a weak one where signals cancel. A taller antenna can improve one angle and make another worse.</p></div>
-        <div><b>Compare like with like</b><p>The dashed line uses the same antenna, height and soil over flat ground. A positive difference means the terrain helps at that angle. This is an antenna model, not a band-opening forecast.</p></div>
-      </div>
-      <div class="methodology"><b>What the model can tell you</b><p>Dipoles and Yagis use generic OpenHFTA models. Brand-specific designs need their own measured or modeled patterns to predict them faithfully. Horizontal headline peaks use the original model through 34.5°. Higher angles and verticals use experimental estimates, marked on this page. Nearby buildings, vegetation, antenna coupling, radial losses and feed-line loss are outside this model.</p><p>USGS 3DEP is sampled on a 1 arc-second grid where available; AWS terrain is the fallback. Sampling resolution is not a guarantee of elevation accuracy. Terrain is one cross-section along the selected direction.</p></div>
-    </details>
-
-    <div class="card">
-      <div class="card-head"><h3>Downloads &amp; sharing</h3></div>
-      <div class="row-inline wrap">
-        <button class="btn small" id="dl-csv">Pattern (CSV)</button>
-        <button class="btn small" id="dl-pro">Terrain profile (.PRO for HFTA)</button>
-        <button class="btn small" id="copy-link">Copy link to this result</button>
-      </div>
-    </div>
-
-    <p class="fine">Estimates only. Terrain is a single slice along the heading; nearby buildings, trees, other antennas, feed lines and local ground conditions aren't modeled, and stacked antennas are fed in phase with no coupling.
-      Independent planning tool. Not affiliated with ARRL or JK Antennas. Engine: <a href="https://github.com/RioDXGroup/openhfta">OpenHFTA</a>, an open-source rebuild of N6BV's HFTA engine, checked to agree with the original within 0.1 dB up to 34.5°. Arrival-angle statistics: our own, from <a href="https://github.com/jawatson/voacapl">VOACAP</a>. Terrain: <a href="https://www.usgs.gov/3d-elevation-program">USGS 3DEP</a> 1 arc-second in the US, <a href="https://registry.opendata.aws/terrain-tiles/">AWS Terrain Tiles</a> elsewhere. Maps: Esri World Imagery, USGS The National Map, OpenStreetMap, OpenTopoMap.</p>
-  </section>
-</main>
+  <button class="btn primary wide" id="drawer-done">Show results</button>
+</aside>
 
 <script src="/static/vendor/leaflet/leaflet.js"></script>
 <script src="/static/vendor/plotly.min.js"></script>
-<script src="/static/app.js?v=22"></script>
+<script src="/static/app.js?v=23"></script>
 </body>
 </html>
