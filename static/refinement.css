@@ -64,8 +64,6 @@ h3 { font-size:17px; font-weight:600; }
 .caption { font-size:12px; line-height:1.65; }
 .ringnote { font-size:11px; margin-top:16px; }
 .pattern-card { padding-top:24px; }
-.chart.tall { height:410px; }
-.chart { height:310px; }
 .angle-reader { display:flex; flex-wrap:wrap; gap:10px 14px; align-items:center; background:#f4f7ef; padding:13px 15px; border:1px solid var(--line); border-radius:10px; margin-top:15px; font-size:11px; }
 .angle-reader label { font-weight:600; white-space:nowrap; }
 .angle-reader input { width:110px; flex:1; min-width:90px; margin:0; }
@@ -90,6 +88,48 @@ h3 { font-size:17px; font-weight:600; }
 .methodology { border-top:1px solid var(--line); padding-top:20px; font-size:12px; }
 .fine { font-size:11px; line-height:1.7; }
 .mobile-jump { display:none; }
+/* Smaller screens (laptops, 1080p monitors with Windows scaling): tighter spacing,
+   and charts sized from the window height so each one fits on screen whole. */
+.chart.tall { height:clamp(280px, calc(100vh - 270px), 410px); }
+.chart { height:clamp(230px, calc(100vh - 380px), 310px); }
+.chart.short { height:clamp(180px, calc(100vh - 520px), 230px); }
+@media (max-width:1700px), (max-height:1000px) {
+  .topbar { padding:14px 28px 6px; }
+  .logo { width:40px; height:40px; border-radius:12px; }
+  .logo svg { width:28px; height:28px; }
+  .brand { font-size:21px; }
+  .intro { padding:12px 28px 18px; }
+  .intro .eyebrow { margin-bottom:6px; }
+  .intro h1 { font-size:clamp(22px,2.1vw,32px); letter-spacing:-1px; }
+  .intro p:not(.eyebrow) { font-size:13px; margin-top:6px; }
+  .intro-link { padding:9px 14px; }
+  .layout { padding:0 28px 40px; grid-template-columns:330px minmax(0,1fr); gap:18px; }
+  .results { gap:16px; }
+  .card { padding:18px 20px; }
+  .panel { padding:18px; top:12px; max-height:calc(100vh - 24px); }
+  .panel-heading { padding-bottom:12px; margin-bottom:14px; }
+  .field { margin-bottom:16px; }
+  #map { height:180px; }
+  .heading { grid-template-columns:92px 1fr; gap:12px; }
+  #compass { width:92px; height:92px; }
+  .big-num { font-size:34px; }
+  .bands button { height:32px; }
+  .hero { padding:20px 22px; }
+  .hero-top { margin-bottom:14px; }
+  .stats { gap:10px; }
+  .stat { padding:12px 11px; }
+  .stat .val { font-size:clamp(24px,2.1vw,32px); margin:8px 0 5px; }
+  .stat:last-child .val { font-size:clamp(20px,1.9vw,26px); }
+  .score-grid .stat .val { font-size:32px; }
+  .verdict { margin-top:12px; padding:10px 13px; }
+  .model-note { margin-top:10px; }
+  .angle-reader { margin-top:10px; padding:9px 12px; }
+}
+/* Short windows: the tagline line goes, to give the results more room. */
+@media (max-height:800px) and (min-width:761px) {
+  .intro .eyebrow, .intro p:not(.eyebrow) { display:none; }
+  .intro { padding:6px 28px 14px; }
+}
 @media(min-width:1250px) { .hero-top { flex-wrap:nowrap; } .badges { max-width:260px; justify-content:flex-end; } }
 @media(max-width:1240px) { .grid2 { grid-template-columns:1fr; } .stats { grid-template-columns:1fr 1fr; } }
 @media(max-width:980px) { .layout { grid-template-columns:310px minmax(0,1fr); padding:0 20px 40px; gap:16px; } .panel { padding:18px; } .card { padding:20px; } .intro,.topbar { padding-left:20px; padding-right:20px; } .intro-link { display:none; } .hero h2 { font-size:21px; } .heading { grid-template-columns:96px 1fr; } #compass { width:96px; height:96px; } }
