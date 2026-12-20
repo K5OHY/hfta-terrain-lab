@@ -1,0 +1,32 @@
+# Third-party notices
+
+HFTA Terrain Lab's own code is under the MIT License ([LICENSE](LICENSE)). These parts come from others and keep their own licenses.
+
+## Included in this repository
+
+| Component | Where | License |
+| --- | --- | --- |
+| Leaflet 1.9.4 (Vladimir Agafonkin, CloudMade) | `static/vendor/leaflet/` | BSD 2-Clause; notice kept in `leaflet.js` |
+| Plotly.js 4.2.0 (Plotly, Inc.) | `static/vendor/plotly.min.js` | MIT; notice kept in the file |
+| Inter typeface (The Inter Project Authors) | `static/vendor/fonts/inter-*.woff2` | SIL Open Font License 1.1, [Inter-OFL.txt](static/vendor/fonts/Inter-OFL.txt) |
+| IBM Plex Mono typeface (IBM Corp.) | `static/vendor/fonts/ibm-plex-mono-*.woff2` | SIL Open Font License 1.1, [IBM-Plex-Mono-OFL.txt](static/vendor/fonts/IBM-Plex-Mono-OFL.txt) |
+
+## Used but not included
+
+| Component | How it's used | License |
+| --- | --- | --- |
+| [OpenHFTA](https://github.com/RioDXGroup/openhfta) (RioDXGroup) | Cloned and built at a pinned commit by the Dockerfile; `tools/userpat/` patches a second copy for imported patterns | BSD Zero Clause (0BSD) |
+| [nec2c](https://packages.debian.org/nec2c) | Installed from Debian and run as a separate program to compute antenna patterns | GPL-2.0 (not linked into this app) |
+| Python packages in `requirements*.txt` (FastAPI, NumPy, etc.) | Installed by pip | Their own open-source licenses |
+
+## Data and services
+
+- **Elevation:** USGS 3D Elevation Program (public domain); AWS Terrain Tiles (Mapzen/Tilezen, see their attribution terms).
+- **Map tiles:** Esri World Imagery, USGS The National Map, OpenStreetMap contributors (ODbL), OpenTopoMap (CC-BY-SA). Shown with attribution on the map.
+- **Geocoding:** OpenStreetMap Nominatim.
+- **Arrival-angle statistics** (`terrain_lab/data/aoa_grid.npz`): computed by this project with VOACAP (`tools/build_aoa_grid.py`). They are not N6BV's `.PRN` files; those were used only for the comparison in [AOA_STATS.md](AOA_STATS.md).
+- **Hex beam patterns:** computed in nec2c from MMANA-GAL models (JN1GLB's 6-band broadband hex and a 40 m hex). Only the computed patterns are stored, not the model files.
+
+## Not included
+
+No ARRL material is in this repository: not the original HFTA program, its `YTWCore.dll`, its sample `.PRO` profiles, its `.PRN` statistics files or its manual. The comparison harness in `tools/hfta_compare/` needs your own licensed copy of HFTA to run.

@@ -1,0 +1,11 @@
+numpy
+requests
+pillow
+fastapi
+uvicorn
+# only for the older Streamlit version (app.py):
+streamlit>=1.40
+pandas
+plotly
+folium
+streamlit-folium

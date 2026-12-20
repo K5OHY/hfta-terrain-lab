@@ -1,0 +1,9 @@
+.git
+.venv
+__pycache__
+*.pyc
+*.log
+*.log.1
+backup_*
+openhfta
+terrain-lab-preview.jpg

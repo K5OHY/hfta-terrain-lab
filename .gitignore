@@ -1,0 +1,14 @@
+# local environment and caches
+.venv/
+__pycache__/
+*.pyc
+# logs
+*.log
+*.log.1
+# backups made during development (kept on disk, not versioned)
+backup_*/
+# upstream OpenHFTA checkout (its own git repo; commit and DLL hash are in BASELINE.md)
+openhfta/
+# private planning notes, kept off GitHub
+audit-2026-11-01/
+master-plan/
