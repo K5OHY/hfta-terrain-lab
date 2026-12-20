@@ -69,10 +69,16 @@ Tests: `python -m unittest test_planning test_fixtures test_terrain_pipeline`
 
 ## Credits
 
-- **HFTA:** Dean Straw, N6BV, distributed with the ARRL Antenna Book. This is an independent project, not affiliated with ARRL.
-- **OpenHFTA core:** RioDXGroup.
+- **HFTA:** HFTA (High Frequency Terrain Assessment) was written by Dean Straw, N6BV, and is distributed with the ARRL Antenna Book. This app follows HFTA's method and is checked against it, but it contains no HFTA code or ARRL files. It's an independent project, not affiliated with or endorsed by ARRL or N6BV.
+- **OpenHFTA core:** RioDXGroup, [github.com/RioDXGroup/openhfta](https://github.com/RioDXGroup/openhfta), BSD Zero Clause License.
 - **Elevation:** USGS 3D Elevation Program; AWS Terrain Tiles (Mapzen/Tilezen).
 - **Maps:** Esri World Imagery, USGS The National Map, OpenStreetMap, OpenTopoMap. Geocoding by OpenStreetMap Nominatim.
-- **Libraries:** Plotly.js, Leaflet, FastAPI.
+- **Arrival-angle statistics:** our own, computed with VOACAP using the method N6BV described for HFTA ([AOA_STATS.md](AOA_STATS.md)).
+- **Hex beam model:** JN1GLB's 6-band broadband hex design (MMANA-GAL).
+- **Libraries:** Plotly.js, Leaflet, FastAPI, NumPy, nec2c; Inter and IBM Plex Mono fonts. Details in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+
+## License
+
+MIT, see [LICENSE](LICENSE). Third-party parts keep their own licenses ([THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)).
 
 Estimates only: use it for planning and comparison, not as a guarantee of on-air performance.
