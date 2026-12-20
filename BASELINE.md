@@ -1,4 +1,4 @@
-# Baseline (before master-plan M1)
+# Baseline
 
 Recorded 1 November 2026 on Tim's laptop, from the state committed as `c1ba436` ("Baseline before M1"). Use this to tell whether a later change altered results.
 

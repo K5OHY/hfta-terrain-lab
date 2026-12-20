@@ -5,7 +5,5 @@ __pycache__
 *.log
 *.log.1
 backup_*
-audit-2026-11-01
-master-plan
 openhfta
 terrain-lab-preview.jpg

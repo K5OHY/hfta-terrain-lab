@@ -9,7 +9,6 @@ __pycache__/
 backup_*/
 # upstream OpenHFTA checkout (its own git repo; commit and DLL hash are in BASELINE.md)
 openhfta/
-# third-party page snapshots kept only as local audit evidence
-audit-2026-11-01/*.html
-# scratch output from building the master plan
-master-plan/tmp/
+# private planning notes, kept off GitHub
+audit-2026-11-01/
+master-plan/
