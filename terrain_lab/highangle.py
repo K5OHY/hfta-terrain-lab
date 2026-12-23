@@ -12,6 +12,8 @@ roll-off for Yagis; a stack is a set of point sources. The model is offset to
 meet the engine at 34.5° with no step.
 """
 
+from functools import lru_cache
+
 import numpy as np
 
 from . import rays
@@ -72,6 +74,14 @@ def _model_db(dist_m, ground_m, heights_ft, phases, freq, bw, epsr, sigma):
     return 20 * np.log10(np.maximum(np.abs(total), 1e-6))
 
 
+@lru_cache(maxsize=128)
+def _flat_model_db(dist_m, heights_ft, phases, freq, bw, epsr, sigma):
+    """_model_db over flat ground: the same at every heading of a sweep, so worked out once."""
+    out = _model_db(dist_m, np.zeros(len(dist_m)), heights_ft, phases, freq, bw, epsr, sigma)
+    out.flags.writeable = False
+    return out
+
+
 def join(engine_angles, engine_db, model_db):
     """Engine values up to 35°, the model (shifted to match) above."""
     # The engine's last two bins (34.75° and 35°) are edge artifacts (they step
@@ -89,7 +99,7 @@ def join(engine_angles, engine_db, model_db):
     return np.concatenate([e, hi])
 
 
-def extend(dist_m, ground_m, flat_ground_m, engine_angles, gain, flat,
+def extend(dist_m, ground_m, engine_angles, gain, flat,
            heights_ft, phases, freq, ant, epsr, sigma, elem=None):
     """Full 0.25-90° terrain and flat-ground curves for a horizontal antenna.
 
@@ -97,5 +107,5 @@ def extend(dist_m, ground_m, flat_ground_m, engine_angles, gain, flat,
     """
     bw = elem if elem is not None else YAGI_BW.get(ant)
     mg = _model_db(dist_m, ground_m, heights_ft, phases, freq, bw, epsr, sigma)
-    mf = _model_db(dist_m, flat_ground_m, heights_ft, phases, freq, bw, epsr, sigma)
+    mf = _flat_model_db(tuple(dist_m), tuple(heights_ft), tuple(phases), freq, bw, epsr, sigma)
     return join(engine_angles, gain, mg), join(engine_angles, flat, mf)

@@ -243,8 +243,17 @@ def _dep_blocks_for(lats, lons):
     return fx, fy, need
 
 
+def _have_block(b):
+    """True if the block is on hand; it stays in memory, so asking again doesn't re-read the file."""
+    try:
+        _cached_block(*b)
+        return True
+    except KeyError:
+        return False
+
+
 def _prefetch(blocks, deadline=None):
-    blocks = [b for b in blocks if _load_block(*b) is None]
+    blocks = [b for b in blocks if not _have_block(b)]
     if blocks:
         with ThreadPoolExecutor(max_workers=4) as pool:
             list(pool.map(lambda b: _dep_block(*b, deadline=deadline), blocks))
@@ -259,8 +268,10 @@ def elevations_3dep(lats, lons, deadline=None):
 
     def px(x, y):
         out = np.empty(len(x), dtype=float)
-        for i, (xx, yy) in enumerate(zip(x, y)):
-            out[i] = _dep_block(int(xx // DEP_N), int(yy // DEP_N), deadline)[yy % DEP_N, xx % DEP_N]
+        bx, by = x // DEP_N, y // DEP_N
+        for tx, ty in set(zip(bx.tolist(), by.tolist())):
+            m = (bx == tx) & (by == ty)
+            out[m] = _dep_block(tx, ty, deadline)[y[m] % DEP_N, x[m] % DEP_N]
         return out
 
     top = px(x0, y0) * (1 - ax) + px(x0 + 1, y0) * ax

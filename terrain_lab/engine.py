@@ -37,9 +37,11 @@ SOIL_TYPES = {
     "Salt water": (80.0, 5.0),
 }
 
-_LIB_NAMES = ("libopenytwcore.so", "libOpenYTWCore.dylib", "OpenYTWCore.dll")
+# The _fast builds (tools/fastcore) give the same bits as the stock core in about a third of
+# the time; they are used where they have been built, otherwise the stock ones are.
+_LIB_NAMES = ("libopenytwcore_fast.so", "libopenytwcore.so", "libOpenYTWCore.dylib", "OpenYTWCore.dll")
 # Patched copy for imported antenna patterns (tools/userpat); built-in antennas never use it.
-_PAT_LIB_NAMES = ("libopenytwcore_pat.so", "libOpenYTWCore_pat.dylib", "OpenYTWCore_pat.dll")
+_PAT_LIB_NAMES = ("libopenytwcore_pat_fast.so", "libopenytwcore_pat.so", "libOpenYTWCore_pat.dylib", "OpenYTWCore_pat.dll")
 DIPOLE_FIELD = 1.281          # the core's field-amplitude factor for antenna type 1 (2.15 dBi)
 USER_TABLE_STEP = 0.1         # degrees of |elevation| per table entry, 0..90
 USER_TABLE_N = 901
