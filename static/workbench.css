@@ -327,3 +327,41 @@ details.more .chev { color: var(--muted); }
 .grp-tower #heights:has(.hrow + .hrow) .height-row label { font-size: 9.5px !important; letter-spacing: .06em; }
 .grp-tower #heights:has(.hrow + .hrow) .suffix.big { width: 96px; }
 .grp-tower #heights:has(.hrow + .hrow) .suffix.big input { font-size: 14px; padding-right: 26px; }
+/* plan my station */
+.plan-pick { display: flex; flex-wrap: wrap; gap: 12px 26px; align-items: flex-start; margin: 10px 0 4px; }
+.plan-pick .lbl { display: block; font-size: 10.5px; color: var(--muted); font-weight: 700; letter-spacing: .09em; text-transform: uppercase; margin: 0 0 6px; }
+.plan-pick .chips { margin: 0; }
+.plan-pick .chips button { min-height: 32px; }
+.plan-pick select { width: 120px; padding-top: 6px; padding-bottom: 6px; }
+.plan-answer { font-size: 15px; line-height: 1.55; margin: 12px 0; padding: 12px 14px; background: var(--good-bg); border-radius: 8px; }
+.plan-answer b { font-family: var(--mono); font-size: 19px; }
+.plan-table { font-family: var(--mono); font-size: 12.5px; white-space: nowrap; }
+.plan-table th, .plan-table td { text-align: center; padding: 3px 4px; }
+.plan-table thead th { font-family: Inter, system-ui, sans-serif; font-size: 11.5px; }
+.plan-table .band { font-size: 12.5px; color: var(--text); }
+.plan-table .edge { border-left: 1px solid var(--line-strong); }
+.plan-table td button { font: inherit; color: inherit; background: none; border: 0; width: 100%; min-height: 26px; padding: 3px 5px; border-radius: 5px; cursor: pointer; }
+.plan-table td button:hover { outline: 1px solid var(--accent); }
+.plan-table td.p0 button { background: rgba(95, 208, 143, .2); }
+.plan-table td.p2 button { background: rgba(255, 123, 107, .2); }
+.plan-table tr.pick td { border-top: 1px solid var(--accent); border-bottom: 1px solid var(--accent); }
+.plan-table tr.pick td:first-child button { background: var(--accent); color: var(--accent-ink); font-weight: 700; }
+.plan-table tfoot td { font-size: 12px; color: var(--muted); padding-top: 9px; white-space: normal; }
+.plan-table tfoot td.pos { color: var(--good); }
+.plan-table tfoot td.neg { color: var(--bad); }
+.plan-legend { display: flex; flex-wrap: wrap; gap: 4px 16px; margin-top: 10px; }
+.plan-legend .sw { display: inline-block; width: 12px; height: 12px; border-radius: 3px; margin-right: 6px; vertical-align: -2px; }
+.plan-legend .p0 { background: rgba(95, 208, 143, .35); }
+.plan-legend .p1 { background: var(--card-2); border: 1px solid var(--line-strong); }
+.plan-legend .p2 { background: rgba(255, 123, 107, .35); }
+/* site score: a score per curve, and an enlarged view */
+.fom-box h4 { font-size: 11.5px; font-weight: 600; color: var(--muted); margin: 0 0 4px; }
+.fom-list { list-style: none; margin: 0; padding: 0; font-size: 12.5px; }
+.fom-list li { display: grid; grid-template-columns: 26px minmax(0, 1fr) auto 62px; gap: 8px; align-items: center; padding: 3px 0; }
+.fom-list .pin-sw { margin: 0; width: 24px; }
+.fom-list b { font-family: var(--mono); }
+.fom-list small { font-weight: 400; color: var(--muted); }
+.fom-list .muted { font-family: var(--mono); font-size: 12px; text-align: right; }
+.score-card.wide { grid-column: 1 / -1; order: -1; }
+.score-card.wide .chart.short { height: clamp(320px, calc(100vh - 420px), 620px); }
+.wb-grid2:has(> .score-card.wide) > .pattern-card { grid-column: 1 / -1; }

@@ -6,7 +6,7 @@ around `analyze()`, `sweep()` and `options()` here.
 
 import math
 import os
-from dataclasses import dataclass, fields
+from dataclasses import dataclass, fields, replace
 from functools import lru_cache
 
 import numpy as np
@@ -528,6 +528,103 @@ def height_scan(r: Request, should_stop=None):
             "stack_ratio": [round(z / top, 3) for z in heights], "model_version": MODEL_VERSION}
 
 
+PLAN_CLOSE_DB = 1.0      # average scores this close to the best are treated as equal (N6BV puts HFTA's accuracy near 3 dB)
+PLAN_MAX_RUNS = 400      # heights x bands x regions in one plan
+
+
+def _core_gain(d_m, h_m, heights_ft, phases, freq, ant_id, soil, diff):
+    """Engine output only (0.25-35°), without the flat-ground run or the continuation."""
+    d_ft, h_ft = tuple(np.asarray(d_m) * FT_PER_M), tuple(np.asarray(h_m) * FT_PER_M)
+    if ant_id.startswith(CUSTOM + ":"):
+        table = _PATTERNS[ant_id.split(":", 1)[1]][0]
+        return engine.pattern(np.array(d_ft), np.array(h_ft), list(heights_ft), list(phases),
+                              freq, "Dipole", soil, diff, 0.0, user_amp=table)
+    return _pattern(d_ft, h_ft, tuple(heights_ft), tuple(phases), freq, ANTENNAS[ant_id][1], soil, diff, 0.0)
+
+
+def plan_station(r: Request, bands, regions, max_ft=100.0, should_stop=None):
+    """One tower height scored on every chosen band toward every chosen region.
+
+    The site score depends on band and direction, so the best height for one path is
+    rarely the best for all. For each height this gives how far every path falls below
+    its own best height, then the average over the paths, each counted equally.
+    `pick_ft` is the lowest height whose average is within PLAN_CLOSE_DB of the best.
+
+    Each path is run with the antenna aimed at the region. A stack keeps its proportions.
+    """
+    if r.lat is None or r.lon is None or r.profile_text:
+        raise InputError("The station plan needs a map location.")
+    if r.ant in vertical.VERTICALS:
+        raise InputError("The station plan is for horizontal antennas.")
+    bands = [b for b in BANDS if b in set(bands)]
+    known = {x["id"]: x for x in aoa.regions_from(r.lat, r.lon)}
+    regions = [k for k in known if k in set(regions)]
+    if not bands or not regions:
+        raise InputError("Pick at least one band and one target region.")
+    if not (isinstance(max_ft, (int, float)) and math.isfinite(max_ft) and 30 <= max_ft <= 200):
+        raise InputError("The tallest height must be 30 to 200 ft.")
+    if r.ant == CUSTOM and len(bands) > 1:
+        from . import maa
+        if not maa.looks_like_maa(r.pattern_text or ""):
+            raise InputError("An imported pattern covers one band. Pick just that band, or import an MMANA .maa model.")
+    base_heights, phases = antenna_setup(r)
+    soil, top = soil_name(r), max(base_heights)
+    step = 10 if max_ft <= 120 else 20
+    scan = [float(h) for h in range(20, int(max_ft) + 1, step)]
+    if len(scan) * len(bands) * len(regions) > PLAN_MAX_RUNS:
+        raise InputError("That's too many combinations for one plan. Pick fewer bands or regions, or a lower tallest height.")
+
+    setups, paths, skipped = {}, [], []
+    for b in bands:
+        rb = replace(r, band=b, mhz=r.mhz if b == r.band else None)
+        setups[b] = (frequency(rb), _ant_key(rb))
+    profiles_by_region = {}
+    for b in bands:            # band by band, the order the page groups the columns in
+        for reg in regions:
+            pct = aoa.distribution(r.lat, r.lon, reg, b)
+            if pct is None:
+                skipped.append({"region": reg, "region_name": known[reg]["name"], "band": b})
+                continue
+            if reg not in profiles_by_region:
+                d, h, _, _ = get_profile(replace(r, brg=float(known[reg]["deg"])))
+                profiles_by_region[reg] = (np.asarray(d, float), np.asarray(h, float))
+            paths.append((b, reg, pct))
+    if not paths:
+        raise InputError("There are no arrival-angle statistics for these paths. Pick other bands or regions.")
+
+    def score(path, h, flat=False):
+        if should_stop and should_stop():
+            raise Cancelled("plan stopped")
+        b, reg, pct = path
+        d, z = profiles_by_region[reg]
+        hs = [x * h / top for x in base_heights]
+        dm, hm, _ = engine_profile(d, z, hs, r.move_ft)
+        if flat:
+            dm, hm, _ = engine_profile(d, np.full(len(z), z[0]), hs, 0.0)
+        freq, key = setups[b]
+        g = _core_gain(dm, hm, hs, phases, freq, key, soil, r.diffraction)
+        return aoa.figure_of_merit(g, engine.ANGLES, pct)[0]
+
+    fom = np.array([[score(p, h) for p in paths] for h in scan])
+    loss = fom.max(axis=0) - fom
+    avg = loss.mean(axis=1)
+    best = int(np.argmin(avg))
+    pick = next(i for i in range(len(scan)) if avg[i] <= avg[best] + PLAN_CLOSE_DB)
+    flat = np.array([score(p, scan[pick], flat=True) for p in paths])
+    # N6BV: the ray steps can make one exact height read wrong, so check a foot either side.
+    near = [max(abs(score(p, scan[pick] + dh) - fom[pick][j]) for dh in (-1.0, 1.0)) for j, p in enumerate(paths)]
+    return {
+        "bands": bands, "max_ft": max_ft, "close_db": PLAN_CLOSE_DB,
+        "paths": [{"band": b, "region": reg, "region_name": known[reg]["name"], "deg": known[reg]["deg"],
+                   "best_ft": scan[int(np.argmax(fom[:, j]))], "terrain_vs_flat_db": round(float(fom[pick][j] - flat[j]), 1),
+                   "one_foot_db": round(float(near[j]), 1)}
+                  for j, (b, reg, _) in enumerate(paths)],
+        "rows": [{"top_ft": h, "avg_loss_db": round(float(avg[i]), 2), "worst_loss_db": round(float(loss[i].max()), 2),
+                  "loss_db": _r(loss[i], 1), "fom_dbi": _r(fom[i], 1)} for i, h in enumerate(scan)],
+        "best_ft": scan[best], "pick_ft": scan[pick], "skipped": skipped,
+        "stack_ratio": [round(x / top, 3) for x in base_heights], "model_version": MODEL_VERSION}
+
+
 SWEEP_MAX_DEG = 35.0        # the heatmap stays in the validated engine range
 SWEEP_RELIEF_BINS = 20       # terrain heights per heading for the top-down relief disc
 SWEEP_NULL_DB = 15.0        # hide cells where flat ground is this far below its own peak
@@ -690,6 +787,7 @@ def check_profile(text: str):
 
 
 SENS_OFFSET_M = 15.0   # half the 30 m sampling step
+SENS_ODD_DB = 0.5      # a height reading this far from both its 1 ft neighbors is flagged
 SENS_LIMITS = (0.5, 1.5)   # dB: below the first the result is robust, above the second it is sensitive
 
 
@@ -698,7 +796,8 @@ def sensitivity(r: Request):
 
     Re-runs the same antenna on variations of the profile that are all as plausible
     as the original: the heading 1° either side (map only), the tower 15 m
-    forward or back along the heading, and the engine given half as many points. Reports
+    forward or back along the heading, the antenna 1 ft lower or higher, and the engine given
+    half as many points. Reports
     how much the low-angle comparison, the peak and the site score move.
     """
     heights, phases = antenna_setup(r)
@@ -719,13 +818,14 @@ def sensitivity(r: Request):
         pct = aoa.distribution(r.lat, r.lon, reg, r.band) if reg else None
     core = ANGLES <= CORE_MAX_DEG
 
-    def run(d, h, budget=None):
+    def run(d, h, budget=None, up_ft=0.0):
+        hs = [z + up_ft for z in heights]
         if budget:
-            d, h, _ = profiles.reduce_profile(d, h, budget, [z / FT_PER_M for z in heights])
+            d, h, _ = profiles.reduce_profile(d, h, budget, [z / FT_PER_M for z in hs])
             d, h = _moved(d, h, max(0.0, r.move_ft) / FT_PER_M)
         else:
-            d, h, _ = engine_profile(d, h, heights, r.move_ft)
-        g, f, _ = _full(tuple(d), tuple(h), tuple(heights), tuple(phases), freq, _ant_key(r), soil, r.diffraction, 0.0)
+            d, h, _ = engine_profile(d, h, hs, r.move_ft)
+        g, f, _ = _full(tuple(d), tuple(h), tuple(hs), tuple(phases), freq, _ant_key(r), soil, r.diffraction, 0.0)
         i = int(np.argmax(np.where(core, g, -1e9)))
         row = {"mean_db": round(analysis.mean_delta(g, f, ANGLES, *r.low), 2),
                "power_db": round(analysis.power_ratio_db(g, f, ANGLES, *r.low), 2),
@@ -749,6 +849,17 @@ def sensitivity(r: Request):
     fwd[0] = back[0] = h0[0]
     rows.append({"label": f"Tower {SENS_OFFSET_M:.0f} m forward", **run(d0, fwd)})
     rows.append({"label": f"Tower {SENS_OFFSET_M:.0f} m back", **run(d0, back)})
+    # N6BV's manual: the engine's ray steps can make one exact height read wrong, so compare
+    # it with a foot either side. If those two agree and this one doesn't, it is the odd one out.
+    odd_db = None
+    if min(heights) > 2:
+        lower, upper = run(d0, h0, up_ft=-1.0), run(d0, h0, up_ft=1.0)
+        rows.append({"label": "Antenna 1 ft lower", **lower})
+        rows.append({"label": "Antenna 1 ft higher", **upper})
+        k = "site_db" if pct is not None else "power_db"
+        off = [rows[0][k] - lower[k], rows[0][k] - upper[k]]
+        if off[0] * off[1] > 0 and min(map(abs, off)) > SENS_ODD_DB and abs(lower[k] - upper[k]) < min(map(abs, off)):
+            odd_db = round(sum(off) / 2, 1)
     rows.append({"label": "Engine given half the points", **run(d0, h0, budget=engine.MAX_POINTS // 2)})
 
     base = rows[0]
@@ -763,4 +874,4 @@ def sensitivity(r: Request):
     worst = round(worst, 1)
     level = "robust" if worst <= SENS_LIMITS[0] else "sensitive" if worst > SENS_LIMITS[1] else "moderate"
     return {"rows": rows, "moves": moves, "level": level, "limits_db": SENS_LIMITS,
-            "window_deg": list(r.low), "model_version": MODEL_VERSION}
+            "window_deg": list(r.low), "odd_height_db": odd_db, "model_version": MODEL_VERSION}

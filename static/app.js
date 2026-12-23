@@ -559,6 +559,8 @@ function render() {
   drawQuality();
   $("sweep-card").hidden = R.src !== "map";
   $("tab-around").hidden = R.src !== "map";
+  $("tab-plan").hidden = R.src !== "map";
+  drawPlanPicks();
   tabAvailable();
 
   const lobeList = (arr) => arr.map(([g, a, m]) => `<li><b>${g.toFixed(1)} dBi</b> at ${a}°${m && m !== "OpenHFTA" ? ` <span class=estimate-mark title="${m}">≈</span>` : ""}</li>`).join("");
@@ -727,7 +729,7 @@ function renderPins() {
       `<b>${sign(delta)} dB</b> mean dB difference vs. current over ${R.low[0]}–${R.low[1]}°` +
       (pinFom(p) === null ? "" : `; site score <b>${sign(pinFom(p))} dB</b> vs. current toward ${escapeHtml(last.aoa.region_name)}`) + `</span>
       <button title="Remove" aria-label="Remove">✕</button>`;
-    li.querySelector("button").onclick = () => { pins.splice(i, 1); drawPattern(); renderPins(); };
+    li.querySelector("button").onclick = () => { pins.splice(i, 1); drawPattern(); drawScore(); renderPins(); };
     $("pins").appendChild(li);
   });
 }
@@ -852,6 +854,7 @@ async function runSensitivity() {
       : s.level === "moderate"
       ? `Small changes in how the terrain is read move the results by up to ${worst.toFixed(1)} dB. Treat the numbers as a range.`
       : `Small changes in how the terrain is read move the results by up to ${worst.toFixed(1)} dB. The terrain near the tower matters a lot here: check the pin position and heading, and treat the numbers as a range rather than exact values.`) +
+      (s.odd_height_db !== null ? ` This exact height reads ${Math.abs(s.odd_height_db).toFixed(1)} dB ${s.odd_height_db > 0 ? "better" : "worse"} than 1 ft either side, which is a quirk of the ray steps, not a real effect. Trust the neighboring heights.` : "") +
       (mv.peak_deg > 3 ? ` The peak jumps between lobes of similar size (up to ${mv.peak_deg}° apart).` : "");
   } catch (e) {
     if (e.name !== "AbortError" && sensFor === key) { msg.textContent = `Sensitivity check failed: ${e.message}`; sensFor = null; }
@@ -1016,12 +1019,21 @@ async function init() {
     const where = R.src === "map" ? `${R.brg}° ${compassName(R.brg)}` : R.profile_name;
     pins.push({ label: `${last.label} ${hs} ${u()}, ${R.band.toUpperCase()}, ${where}`, gain: last.gain.slice(), req: structuredClone(R),
       core: last.summary.core_peak, full: last.summary.full_peak, fom: last.aoa && last.aoa.fom_terrain_dbi, fomRegion: last.aoa && last.aoa.region, fomBand: R.band });
-    drawPattern(); renderPins();
+    drawPattern(); drawScore(); renderPins();
   };
   $("sweep-go").onclick = runSweep;
   bindSweepDisc();
   $("region").onchange = (e) => { S.region = e.target.value || null; schedule(0); };
   $("hscan-go").onclick = runHeightScan;
+  $("plan-go").onclick = runPlan;
+  const wide = (on) => {
+    $("score-card").classList.toggle("wide", on);
+    $("score-wide").textContent = on ? "Shrink" : "Enlarge";
+    $("score-wide").setAttribute("aria-pressed", String(on));
+    store.set("scorewide", on ? "1" : "0");
+  };
+  wide(store.get("scorewide") === "1");
+  $("score-wide").onclick = () => wide(!$("score-card").classList.contains("wide"));
   const csvHead = () => {
     const s = last.summary, pk = (p) => (p ? `${p.dbi} dBi at ${p.deg} deg (${p.method})` : "n/a");
     const w = (m) => `${m.range_deg[0]}-${m.range_deg[1]} deg: mean dB difference ${m.mean_db_diff} dB, average-power ratio ${m.power_ratio_db} dB (${m.method})`;
@@ -1270,7 +1282,7 @@ function drawScore() {
   if (!q.pct) {
     $("fom-delta").textContent = "–"; $("fom-delta").className = "val";
     $("fom-sub").textContent = q.note || "";
-    $("aoa-cap").textContent = "";
+    $("aoa-cap").textContent = ""; $("fom-list").innerHTML = "";
     Plotly.purge("aoa-chart");
     return;
   }
@@ -1280,7 +1292,7 @@ function drawScore() {
   const off = q.off_beam_deg > 20 ? ` <span class="muted">(the beam is ${q.off_beam_deg}° off this region's direction)</span>` : "";
   $("fom-sub").innerHTML = `toward <b>${escapeHtml(q.region_name)}</b> on ${d.req.band}${off}.<br>Figure of Merit ${q.fom_terrain_dbi.toFixed(1)} dBi over your terrain, ` +
     `${q.fom_flat_dbi.toFixed(1)} dBi over flat ground. Signals on this path arrive most often at ${q.most_common_deg}°.`;
-  const A = d.angles, top = 40, idx = A.map((a, i) => (a <= top ? i : -1)).filter((i) => i >= 0);
+  const A = d.angles, top = 34, idx = A.map((a, i) => (a <= top ? i : -1)).filter((i) => i >= 0);
   const traces = [
     { type: "bar", x: q.angles, y: q.pct, yaxis: "y2", marker: { color: "rgba(95,208,143,0.38)", line: { width: 0 } },
       hovertemplate: "%{x}°: %{y:.1f}% of open time<extra>Arrival angles</extra>" },
@@ -1289,12 +1301,23 @@ function drawScore() {
     { type: "scatter", mode: "lines", x: idx.map((i) => A[i]), y: idx.map((i) => d.gain[i]), line: { color: NAVY, width: 2.6 },
       hovertemplate: "%{x}°: %{y:.1f} dBi<extra>Your terrain</extra>" },
   ];
-  const gmax = Math.max(...idx.map((i) => Math.max(d.gain[i], d.flat[i])));
+  const rows = [["Your terrain", NAVY, "solid", q.fom_terrain_dbi], ["Flat ground", AMBER, "dashed", q.fom_flat_dbi]];
+  pins.forEach((p, i) => {
+    const color = PIN_COLORS[i % PIN_COLORS.length], same = p.fomBand === d.req.band;
+    if (!same) return;   // the arrival angles shown are for one band
+    traces.push({ type: "scatter", mode: "lines", x: idx.map((j) => A[j]), y: idx.map((j) => p.gain[j]), line: { color, dash: "dot", width: 2 },
+      hovertemplate: `%{x}°: %{y:.1f} dBi<extra>${escapeHtml(p.label)}</extra>` });
+    rows.push([p.label, color, "dotted", fomOf(p.gain, A, q.pct)]);
+  });
+  const topFom = Math.max(...rows.map((r) => r[3] ?? -99));
+  $("fom-list").innerHTML = rows.map(([name, color, dash, f]) =>
+    `<li><span class="pin-sw" style="border-color:${color};border-top-style:${dash}"></span><span>${escapeHtml(name)}</span><b>${f === null ? "–" : f.toFixed(1)}<small> dBi</small></b>` +
+    `<span class="muted">${f === null ? "" : topFom - f < 0.05 ? "best" : sign(f - topFom) + " dB"}</span></li>`).join("");
+  const gmax = Math.max(...idx.flatMap((i) => [d.gain[i], d.flat[i], ...pins.filter((p) => p.fomBand === d.req.band).map((p) => p.gain[i])]));
   const layout = { ...baseLayout(), hovermode: "x unified", margin: { t: 8, r: 52, b: 44, l: 52 },
     xaxis: axis("Elevation angle", { range: [0, top + 0.5], ticksuffix: "°", dtick: 5, zeroline: false }),
     yaxis: axis("Gain (dBi)", { range: [Math.max(FLOOR_DB, gmax - 30), gmax + 2], zeroline: false }),
-    yaxis2: axis("% of open time", { overlaying: "y", side: "right", showgrid: false, rangemode: "tozero", ticksuffix: "%", tickformat: ".0f", nticks: 5 }),
-    shapes: [{ type: "rect", xref: "x", yref: "paper", x0: 34.5, x1: top + 0.5, y0: 0, y1: 1, fillcolor: "rgba(240,166,58,0.08)", line: { width: 0 }, layer: "below" }] };
+    yaxis2: axis("% of open time", { overlaying: "y", side: "right", showgrid: false, rangemode: "tozero", ticksuffix: "%", tickformat: ".0f", nticks: 5 }) };
   Plotly.react("aoa-chart", traces, layout, { ...PLOT_CONFIG });
   const src = q.source;
   $("aoa-cap").textContent = `Green bars: how often signals between here and ${q.region_name} use each elevation angle on ${d.req.band}, ` +
@@ -1469,4 +1492,131 @@ function useSweepHeading(b) {
   sweepCtx = keep;
   $("sweep-out").hidden = false; $("sweep-more").hidden = false;
   drawSweepDisc();
+}
+
+// ------------------------------------------------------------------ plan my station
+// One height for the whole tower: every chosen band toward every chosen region.
+const plan = { bands: null, regions: null, max: 100 };
+let planFor = null, planAbort = null, planData = null;
+const planKey = () => last ? JSON.stringify([{ ...payload(last.req), brg: 0, band: "", region: null, low: 0, high: 0,
+  h_ft: 0, custom: last.req.n > 1 || last.req.custom.trim() ? payload(last.req).custom : "" }, plan]) : "";
+
+function planChips(id, items, chosen, onChange) {
+  $(id).innerHTML = "";
+  items.forEach(({ v, label }) => {
+    const b = document.createElement("button");
+    b.type = "button"; b.textContent = label;
+    const show = () => { b.classList.toggle("on", chosen.includes(v)); b.setAttribute("aria-pressed", String(chosen.includes(v))); };
+    b.onclick = () => {
+      const i = chosen.indexOf(v);
+      if (i >= 0) chosen.splice(i, 1); else chosen.push(v);
+      show(); onChange();
+    };
+    show(); $(id).appendChild(b);
+  });
+}
+
+function drawPlanPicks() {
+  if (!last || last.req.src !== "map" || !last.aoa) return;
+  const saved = (k) => { try { const v = JSON.parse(store.get(k)); return Array.isArray(v) ? v : null; } catch { return null; } };
+  plan.bands ??= saved("plan.bands")?.filter((b) => options.bands.includes(b)) || ["20m", "15m", "10m"];
+  plan.regions ??= saved("plan.regions")?.filter((k) => last.aoa.regions.some((r) => r.id === k)) || ["EU", "JA", "SA", "AF"];
+  const changed = () => { store.set("plan.bands", JSON.stringify(plan.bands)); store.set("plan.regions", JSON.stringify(plan.regions)); planStale(); };
+  planChips("plan-bands", options.bands.map((b) => ({ v: b, label: b.toUpperCase() })), plan.bands, changed);
+  planChips("plan-regions", last.aoa.regions.map((r) => ({ v: r.id, label: `${r.name} ${r.deg}°` })), plan.regions, changed);
+  $("plan-max").innerHTML = [50, 70, 100, 120, 160, 200].map((h) => `<option value="${h}">${Math.round(toDisp(h))} ${u()}</option>`).join("");
+  $("plan-max").value = String(plan.max);
+  $("plan-max").onchange = (e) => { plan.max = +e.target.value; planStale(); };
+  planStale();
+}
+
+// Results stay on screen only while they match the settings they were made for.
+function planStale() {
+  if (planAbort && planFor !== planKey()) planAbort.abort();
+  const fresh = planData && planFor === planKey();
+  $("plan-out").hidden = !fresh;
+  if (fresh) drawPlan(); else $("plan-msg").textContent = planData ? "Settings changed. Compare again to update." : "";
+}
+
+async function runPlan() {
+  if (!last || !plan.bands) { $("plan-msg").textContent = "Still loading your location. Try again in a moment."; return; }
+  if (last.req.src !== "map") return;
+  if (!plan.bands.length || !plan.regions.length) { $("plan-msg").textContent = "Pick at least one band and one region."; return; }
+  if (planAbort) planAbort.abort();
+  const ctl = planAbort = new AbortController();
+  const btn = $("plan-go"), key = planFor = planKey();
+  planData = null; btn.disabled = true; $("plan-out").hidden = true;
+  $("plan-msg").textContent = `Scoring ${plan.bands.length * plan.regions.length} paths at each height. This can take up to a minute…`;
+  let msg = "";
+  try {
+    const r = await fetch("/api/plan", { method: "POST", headers: { "Content-Type": "application/json" }, signal: ctl.signal,
+      body: JSON.stringify({ ...payload(last.req), bands: plan.bands, regions: plan.regions, max_ft: plan.max }) });
+    const q = await r.json();
+    if (!r.ok) throw new Error(apiError(q.detail));
+    if (key !== planKey()) return;
+    planData = q;
+    drawPlan();
+  } catch (e) {
+    msg = e.name === "AbortError" ? (planAbort === ctl ? "Settings changed. Compare again to update." : null) : e.message;
+  } finally {
+    if (planAbort === ctl) { btn.disabled = false; planAbort = null; if (msg !== null) $("plan-msg").textContent = msg; }
+  }
+}
+
+function drawPlan() {
+  const q = planData, len = (ft) => `${fmtLen(ft)} ${u()}`, stack = q.stack_ratio.length > 1;
+  const pick = q.rows.find((r) => r.top_ft === q.pick_ft), best = q.rows.find((r) => r.top_ft === q.best_ft);
+  const worst = pick.loss_db.indexOf(Math.max(...pick.loss_db));
+  const pathName = (p) => `${escapeHtml(p.region_name)} on ${p.band.toUpperCase()}`;
+  $("plan-out").hidden = false;
+  $("plan-msg").textContent = "";
+  $("plan-answer").innerHTML = `<b>${len(q.pick_ft)}</b>${stack ? " for the top antenna" : ""} is enough. ` +
+    (q.pick_ft === q.best_ft
+      ? "It has the best average over your paths."
+      : `Going up to ${len(q.best_ft)} gains only ${(pick.avg_loss_db - best.avg_loss_db).toFixed(1)} dB on average, too little to notice.`) +
+    (pick.loss_db[worst] >= 1 ? ` It gives up the most toward ${pathName(q.paths[worst])}: ${pick.loss_db[worst].toFixed(1)} dB below ${len(q.paths[worst].best_ft)}.` : "");
+  const cls = (v) => (v <= 1 ? "p0" : v <= 3 ? "p1" : "p2");
+  const byBand = q.bands.map((b) => [b, q.paths.filter((p) => p.band === b).length]).filter((x) => x[1]);
+  const short = { EU: "Europe", JA: "Japan", SA: "S. Am.", AS: "S. Asia", AF: "Africa", OC: "Pacific", US: "USA" };
+  const first = new Set(); let n = 0; byBand.forEach(([, c]) => { first.add(n); n += c; });
+  const edge = (j) => (first.has(j) ? " edge" : "");
+  $("plan-table").innerHTML = `<thead><tr><th rowspan="2">${stack ? "Top height" : "Height"}</th><th rowspan="2">Average</th>` +
+    byBand.map(([b, c]) => `<th colspan="${c}" class="edge band">${b.toUpperCase()}</th>`).join("") + "</tr><tr>" +
+    q.paths.map((p, j) => `<th class="${edge(j)}" title="${escapeHtml(p.region_name)}, ${p.deg}°">${short[p.region]}</th>`).join("") + "</tr></thead><tbody>" +
+    q.rows.map((r) => `<tr class="${r === pick ? "pick" : ""}"><td><button class="linkbtn" data-h="${r.top_ft}" title="Use this height">${len(r.top_ft)}</button></td>` +
+      `<td><b>${sign(-r.avg_loss_db)}</b></td>` + r.loss_db.map((v, j) =>
+        `<td class="${cls(v)}${edge(j)}"><button data-h="${r.top_ft}" data-j="${j}" title="${escapeHtml(pathName(q.paths[j]))} at ${len(r.top_ft)}: site score ${r.fom_dbi[j].toFixed(1)} dBi. Click to see the pattern.">${v < 0.05 ? "best" : sign(-v)}</button></td>`).join("") + "</tr>").join("") +
+    `</tbody><tfoot><tr><td colspan="2">Your terrain vs flat, at ${len(q.pick_ft)}</td>` +
+    q.paths.map((p, j) => `<td class="${p.terrain_vs_flat_db >= 1 ? "pos" : p.terrain_vs_flat_db <= -1 ? "neg" : ""}${edge(j)}">${sign(p.terrain_vs_flat_db)}</td>`).join("") + "</tr></tfoot>";
+  const odd = q.paths.filter((p) => p.one_foot_db >= 1);
+  $("plan-notes").textContent = "dB below the best height for each path. Click a cell to open that path." +
+    (last.req.ant === "dipole" || last.req.ant === "inv_v" ? " A dipole that can't turn is only broadside to two opposite directions; each path here assumes it faces the region." : "") +
+    (stack ? " The stack keeps its proportions." : "") +
+    (odd.length ? ` At ${len(q.pick_ft)}, moving 1 ft changes ${odd.map((p) => `${p.region_name} on ${p.band.toUpperCase()}`).join(", ")} by 1 dB or more, so treat those as rough.` : "") +
+    (q.skipped.length ? ` Left out, no arrival-angle statistics: ${q.skipped.map((p) => `${p.region_name} on ${p.band.toUpperCase()}`).join(", ")}.` : "");
+  $("plan-table").onclick = (e) => {
+    const b = e.target.closest("button[data-h]");
+    if (b) usePlan(+b.dataset.h, b.dataset.j === undefined ? null : q.paths[+b.dataset.j]);
+  };
+}
+
+// Take a height (and a path) from the plan into the main view.
+function usePlan(topFt, path) {
+  const top = Math.max(...last.heights_ft);
+  S.hs = last.heights_ft.map((h) => (h * topFt) / top).sort((a, b) => a - b);
+  if (S.custom.trim()) {
+    const k = topFt / top;
+    S.custom = S.custom.replace(/,/g, " ").split(/\s+/).filter(Boolean)
+      .map((t) => Number((parseFloat(t) * k).toFixed(3)) + (t.endsWith("*") ? "*" : "")).join(" ");
+    $("custom").value = S.custom;
+  }
+  if (path) {
+    if (S.band !== path.band) { S.band = path.band; S.mhz = null; mhzBox(); }
+    segment("band", S.band, (v) => { S.band = v; S.mhz = null; mhzBox(); stackNote(); schedule(); });
+    S.region = path.region;
+    setHeading(path.deg, false);
+  }
+  buildHeights();
+  showTab("heading");
+  schedule(0);
 }
