@@ -483,7 +483,7 @@ function updateMapLine() {
 
 // ------------------------------------------------------------------ rendering
 const fmtAng = (a, edge) => (edge ? `${+a}° (straight up)` : `${+a}°`);
-const sign = (x) => (x > 0 ? "+" : x < 0 ? "−" : "±") + Math.abs(x).toFixed(1);
+const sign = (x) => (Math.abs(x) < 0.05 ? "±" : x > 0 ? "+" : "−") + Math.abs(x).toFixed(1);
 
 // "60 ft" for one antenna; "Antennas at 35 ft and 70 ft" for a stack.
 function heightsText(hs) {
@@ -1164,6 +1164,23 @@ function setCursor(a, pinned) {
   drawCursor();
 }
 
+// The advantage over flat ground, in a label beside the point being read.
+function cursorBadge(svg, x, y, big, small, tone) {
+  const box = $("pattern-layer"), W = box.clientWidth, H = box.clientHeight, h = 50;
+  const color = { good: GOOD, bad: "#ff7b6b", even: "#e6edf2" }[tone];
+  const rect = svgEl(svg, "rect", { rx: 8, height: h, fill: "#0a1016", stroke: color, "stroke-width": 1.5 });
+  const t1 = svgEl(svg, "text", { fill: color, class: "cur-big" }), t2 = svgEl(svg, "text", { fill: "#e6edf2", class: "cur-small" });
+  t1.textContent = big; t2.textContent = small;
+  const w = Math.max(t1.getComputedTextLength(), t2.getComputedTextLength()) + 22, gap = 14;
+  const left = x + gap + w <= W ? x + gap : x - gap - w;                 // whichever side has room
+  const bx = Math.max(2, Math.min(W - w - 2, left));
+  let by = Math.max(2, Math.min(H - h - 2, y - h / 2));
+  if (bx < x + 8 && bx + w > x - 8) by = y - h - gap >= 2 ? y - h - gap : Math.min(H - h - 2, y + gap);   // narrow screens: above or below
+  rect.setAttribute("x", bx); rect.setAttribute("y", by); rect.setAttribute("width", w);
+  t1.setAttribute("x", bx + 11); t1.setAttribute("y", by + 23);
+  t2.setAttribute("x", bx + 11); t2.setAttribute("y", by + 40);
+}
+
 function drawCursor() {
   const svg = svgOf("pattern-layer");
   if (!last || cursorAngle === null || !patternCtx) return;
@@ -1171,21 +1188,28 @@ function drawCursor() {
   const i = Math.max(0, Math.min(last.angles.length - 1, Math.round(cursorAngle * 4) - 1));
   const a = last.angles[i], g = last.gain[i], f = last.flat[i];
   const est = last.kind === "vertical" || a >= last.model_from;
-  let x1, y1, x2, y2, dx, dy;
+  let x1, y1, x2, y2, dx, dy, fx, fy;
   if (S.view === "polar" && fl && fl.polar && fl.polar._subplot) {
     const p = fl.polar._subplot, t = (a * Math.PI) / 180, rr = logR(g - patternCtx.ref) * p.radius;
     [x1, y1, x2, y2] = [p.cx, p.cy, p.cx + p.radius * Math.cos(t), p.cy - p.radius * Math.sin(t)];
+    const fr = logR(f - patternCtx.ref) * p.radius;
     [dx, dy] = [p.cx + rr * Math.cos(t), p.cy - rr * Math.sin(t)];
+    [fx, fy] = [p.cx + fr * Math.cos(t), p.cy - fr * Math.sin(t)];
   } else if (fl && fl.xaxis && fl.yaxis) {
     const xa = fl.xaxis, ya = fl.yaxis, X = xa._offset + xa.l2p(a);
     [x1, y1, x2, y2] = [X, ya._offset, X, ya._offset + ya._length];
     [dx, dy] = [X, ya._offset + ya.l2p(Math.max(g, FLOOR_DB))];
+    [fx, fy] = [X, ya._offset + ya.l2p(Math.max(f, FLOOR_DB))];
   } else return;
   svgEl(svg, "line", { x1, y1, x2, y2, stroke: "#e6edf2", "stroke-width": 1.2, "stroke-dasharray": "2 4", opacity: 0.75 });
+  svgEl(svg, "circle", { cx: fx, cy: fy, r: 4.5, fill: AMBER, stroke: "#0e151c", "stroke-width": 2 });
   svgEl(svg, "circle", { cx: dx, cy: dy, r: 5.5, fill: NAVY, stroke: "#0e151c", "stroke-width": 2 });
-  const n1 = (v) => v.toFixed(1).replace("-", "−");
-  $("angle-readout").innerHTML = `<b>At ${a}°: ${n1(g)} dBi</b>, ${Math.abs(g - f) < 0.05 ? "same as" : `${Math.abs(g - f).toFixed(1)} dB ${g > f ? "stronger" : "weaker"} than`} flat ground` +
-    (est ? ' <span class="muted">· ≈ estimate</span>' : "");
+  const n1 = (v) => v.toFixed(1).replace("-", "−"), diff = g - f;
+  const tone = diff >= LITTLE_DB ? "good" : diff <= -LITTLE_DB ? "bad" : "even";
+  const words = tone === "good" ? "stronger than flat" : tone === "bad" ? "weaker than flat" : "about the same as flat";
+  cursorBadge(svg, dx, dy, `${sign(diff)} dB`, `${words} at ${a}°${est ? " (estimate)" : ""}`, tone);
+  $("angle-readout").innerHTML = `At ${a}°: yours <b>${n1(g)}</b>, flat <b>${n1(f)}</b> dBi, <b class="${tone}">${sign(diff)} dB</b>` +
+    (est ? ' <span class="muted" title="Estimate">≈</span>' : "");
 }
 
 function terrainCursor(x) {
@@ -1340,18 +1364,18 @@ function drawScore() {
   const A = d.angles, top = 34, idx = A.map((a, i) => (a <= top ? i : -1)).filter((i) => i >= 0);
   const traces = [
     { type: "bar", x: q.angles, y: q.pct, yaxis: "y2", marker: { color: "rgba(95,208,143,0.38)", line: { width: 0 } },
-      hovertemplate: "%{x}°: %{y:.1f}% of open time<extra>Arrival angles</extra>" },
+      hovertemplate: "%{y:.1f}% of open time<extra>Arrival angles</extra>" },
     { type: "scatter", mode: "lines", x: idx.map((i) => A[i]), y: idx.map((i) => d.flat[i]), line: { color: AMBER, dash: "dash", width: 2 },
-      hovertemplate: "%{x}°: %{y:.1f} dBi<extra>Flat ground</extra>" },
+      hovertemplate: "%{y:.1f} dBi<extra>Flat ground</extra>" },
     { type: "scatter", mode: "lines", x: idx.map((i) => A[i]), y: idx.map((i) => d.gain[i]), line: { color: NAVY, width: 2.6 },
-      hovertemplate: "%{x}°: %{y:.1f} dBi<extra>Your terrain</extra>" },
+      customdata: idx.map((i) => sign(d.gain[i] - d.flat[i])), hovertemplate: "%{y:.1f} dBi, <b>%{customdata} dB vs flat</b><extra>Your terrain</extra>" },
   ];
   const rows = [["Your terrain", NAVY, "solid", q.fom_terrain_dbi], ["Flat ground", AMBER, "dashed", q.fom_flat_dbi]];
   pins.forEach((p, i) => {
     const color = PIN_COLORS[i % PIN_COLORS.length], same = p.fomBand === d.req.band;
     if (!same) return;   // the arrival angles shown are for one band
     traces.push({ type: "scatter", mode: "lines", x: idx.map((j) => A[j]), y: idx.map((j) => p.gain[j]), line: { color, dash: "dot", width: 2 },
-      hovertemplate: `%{x}°: %{y:.1f} dBi<extra>${escapeHtml(p.label)}</extra>` });
+      hovertemplate: `%{y:.1f} dBi<extra>${escapeHtml(p.label)}</extra>` });
     rows.push([p.label, color, "dotted", fomOf(p.gain, A, q.pct)]);
   });
   const topFom = Math.max(...rows.map((r) => r[3] ?? -99));
@@ -1393,7 +1417,7 @@ async function runHeightScan() {
       { type: "scatter", mode: "lines", x, y: q.rows.map((p) => p.fom_flat_dbi), line: { color: AMBER, dash: "dash", width: 2 },
         hovertemplate: `%{x:.0f} ${u()}: %{y:.1f} dBi<extra>Flat ground</extra>` },
       { type: "scatter", mode: "lines+markers", x, y: q.rows.map((p) => p.fom_terrain_dbi), line: { color: NAVY, width: 2.6 }, marker: { size: 5, color: NAVY },
-        hovertemplate: `%{x:.0f} ${u()}: %{y:.1f} dBi<extra>Your terrain</extra>` },
+        customdata: q.rows.map((p) => sign(p.fom_terrain_dbi - p.fom_flat_dbi)), hovertemplate: `%{x:.0f} ${u()}: %{y:.1f} dBi, <b>%{customdata} dB vs flat</b><extra>Your terrain</extra>` },
       ...(cur ? [{ type: "scatter", mode: "markers", x: [toDisp(cur.top_ft)], y: [cur.fom_terrain_dbi], marker: { size: 12, color: TOWER, symbol: "diamond" },
         hovertemplate: `Now: %{x:.0f} ${u()}, %{y:.1f} dBi<extra></extra>` }] : []),
     ];
