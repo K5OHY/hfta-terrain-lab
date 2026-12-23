@@ -38,46 +38,55 @@ method N6BV described for HFTA's files, for any location:
 
 We compared our statistics with HFTA's own files for six paths (Boston to
 Europe and the Far East; Dallas to Europe, the Far East and South America;
-London to the USA) on all eight bands those files cover. The settings above
-(3° minimum angle, MUFday weighting) were chosen because they matched best.
-
-Across all 48 path/band pairs, the average elevation angle of our
-distribution is within **2.2°** of N6BV's on average, with no overall bias
-(−0.3°); the largest difference is 6.8°.
+London to the USA). For the 24 path/band pairs below, the average elevation
+angle of our distribution is within **1.8°** of N6BV's on average, with little
+overall bias (+0.3°); the largest difference is 4.0°.
 
 | Path | Band | Average angle, ours | N6BV | Share at 1–10°, ours | N6BV |
 |---|---|---|---|---|---|
-| Boston → Far East | 40m | 8.0° | 5.8° | 85% | 83% |
-| Boston → Far East | 20m | 10.1° | 5.6° | 63% | 94% |
-| Boston → Far East | 15m | 6.8° | 5.0° | 100% | 93% |
-| Boston → Far East | 10m | 5.1° | 4.6° | 100% | 100% |
-| Boston → Europe | 40m | 7.9° | 12.7° | 84% | 44% |
-| Boston → Europe | 20m | 9.5° | 11.1° | 71% | 49% |
-| Boston → Europe | 15m | 7.1° | 9.2° | 90% | 64% |
-| Boston → Europe | 10m | 6.5° | 8.0° | 100% | 71% |
-| Dallas → Europe | 40m | 9.1° | 9.9° | 79% | 61% |
-| Dallas → Europe | 20m | 12.0° | 7.1° | 57% | 81% |
-| Dallas → Europe | 15m | 6.9° | 7.2° | 86% | 80% |
-| Dallas → Europe | 10m | 6.0° | 6.0° | 100% | 88% |
-| Dallas → Far East | 40m | 8.2° | 7.9° | 82% | 66% |
-| Dallas → Far East | 20m | 10.6° | 6.4° | 58% | 86% |
-| Dallas → Far East | 15m | 6.4° | 6.6° | 95% | 83% |
-| Dallas → Far East | 10m | 6.7° | 5.2° | 100% | 92% |
-| Dallas → South America | 40m | 7.1° | 9.8° | 89% | 60% |
-| Dallas → South America | 20m | 10.2° | 8.9° | 64% | 64% |
-| Dallas → South America | 15m | 7.8° | 7.6° | 83% | 79% |
-| Dallas → South America | 10m | 8.5° | 6.9° | 74% | 85% |
-| London → USA | 40m | 8.7° | 12.9° | 77% | 42% |
-| London → USA | 20m | 10.0° | 11.0° | 72% | 52% |
-| London → USA | 15m | 6.5° | 9.6° | 94% | 64% |
-| London → USA | 10m | 5.7° | 9.8° | 100% | 65% |
+| Boston → Far East | 40m | 8.9° | 5.8° | 65% | 83% |
+| Boston → Far East | 20m | 9.1° | 5.6° | 56% | 94% |
+| Boston → Far East | 15m | 5.3° | 5.0° | 92% | 93% |
+| Boston → Far East | 10m | 5.5° | 4.6° | 100% | 100% |
+| Boston → Europe | 40m | 8.9° | 12.7° | 76% | 44% |
+| Boston → Europe | 20m | 9.3° | 11.1° | 69% | 49% |
+| Boston → Europe | 15m | 7.9° | 9.2° | 79% | 64% |
+| Boston → Europe | 10m | 8.0° | 8.0° | 77% | 71% |
+| Dallas → Europe | 40m | 10.3° | 9.9° | 69% | 61% |
+| Dallas → Europe | 20m | 11.1° | 7.1° | 56% | 81% |
+| Dallas → Europe | 15m | 8.4° | 7.2° | 74% | 80% |
+| Dallas → Europe | 10m | 8.8° | 6.0° | 69% | 88% |
+| Dallas → Far East | 40m | 8.7° | 7.9° | 67% | 66% |
+| Dallas → Far East | 20m | 10.1° | 6.4° | 55% | 86% |
+| Dallas → Far East | 15m | 7.2° | 6.6° | 80% | 83% |
+| Dallas → Far East | 10m | 5.7° | 5.2° | 82% | 92% |
+| Dallas → South America | 40m | 8.8° | 9.8° | 79% | 60% |
+| Dallas → South America | 20m | 9.8° | 8.9° | 66% | 64% |
+| Dallas → South America | 15m | 8.6° | 7.6° | 77% | 79% |
+| Dallas → South America | 10m | 8.1° | 6.9° | 75% | 85% |
+| London → USA | 40m | 9.5° | 12.9° | 71% | 42% |
+| London → USA | 20m | 9.3° | 11.0° | 69% | 52% |
+| London → USA | 15m | 7.1° | 9.6° | 84% | 64% |
+| London → USA | 10m | 7.1° | 9.8° | 83% | 65% |
 
-Where they differ: our 20 m distributions put more time at 10–20° than N6BV's
-on long paths, and on the shorter North Atlantic paths we put more time below
-10°. N6BV's files were made with an older propagation program (IONCAP) and
-different receive points, and some band columns rest on few open hours (for
-example Boston to Japan on 10 m), so exact agreement isn't expected. Both are
-long-term averages, not forecasts of any particular day.
+Where they differ: on 20 m to Europe and the Far East from Dallas and Boston
+our averages run 3–4° higher or 2° lower than N6BV's, depending on the path,
+and on the North Atlantic we put more time below 10°. N6BV's files were made
+with an older propagation program (IONCAP) and different receive points, so
+exact agreement isn't expected. Both are long-term averages, not forecasts of
+any particular day.
+
+### Correction, December 2026
+
+The first version of this grid had two mistakes in how we wrote and read
+VOACAP's files. Each band was given its neighbor's results (20 m used 30 m's),
+because the MUF column was read as the first band. The sunspot number was one
+column out of place, so VOACAP used a hundredth of it and every year looked like
+a solar minimum. The two partly cancelled: the average difference from N6BV was
+2.1° before and is 1.8° now. `test_aoa_tools.py` covers both.
+
+The 3° minimum angle and the MUFday weighting were chosen with the first
+version. They are VOACAP's usual settings, and were kept.
 
 ## Limits
 

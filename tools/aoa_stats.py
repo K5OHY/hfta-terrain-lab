@@ -86,14 +86,13 @@ def _fmt_lon(v):
     return f"{abs(v):6.2f}{'E' if v >= 0 else 'W'}"
 
 
-def _deck(tx, rx, month, ssn, freqs, c: Criteria):
+def _deck(tx, rx, times, freqs, c: Criteria):
+    """Input for one path at every (month, sunspot number) in `times`."""
     fr = "".join(f"{f:5.2f}" for f in freqs) + "".join(" 0.00" for _ in range(11 - len(freqs)))
     return "\n".join([
         "LINEMAX      55       number of lines-per-page",
         "COEFFS    CCIR",
         "TIME          1   24    1    1",
-        f"MONTH      2026{month:5.2f}",
-        f"SUNSPOT    {ssn:4.0f}.",
         "LABEL     TX                  RX",
         f"CIRCUIT   {_fmt_lat(tx[0])}   {_fmt_lon(tx[1])}    {_fmt_lat(rx[0])}   {_fmt_lon(rx[1])}  S     0",
         f"SYSTEM       1. {-c.noise_dbw:3.0f}. {c.min_angle:4.2f}  90. {c.req_snr:4.1f} 3.00 0.10",
@@ -102,33 +101,41 @@ def _deck(tx, rx, month, ssn, freqs, c: Criteria):
         "ANTENNA       2    2    2   30     0.000[default/isotrope     ]  0.0    0.0000",
         f"FREQUENCY {fr}",
         "METHOD       30    0",
-        "EXECUTE",
+        # The number must sit in columns 11-15 with its decimal point, or VOACAP reads a
+        # hundredth of it; raw_samples() checks the value it echoes back.
+        *(line for month, ssn in times for line in (
+            f"MONTH      2026{month:5.2f}", f"SUNSPOT   {ssn:4.0f}.", "EXECUTE")),
         "QUIT",
         "",
     ])
 
 
-_ROW = re.compile(r"^\s*(.*?)\s+(FREQ|TANGLE|MUFday|SNR)\s*$")
+_ROW = re.compile(r"\s(FREQ|TANGLE|MUFday|SNR)\s*$")
+_SSN = re.compile(r"SSN =\s*([\d.]+?)\.?\s")
 
 
 def _parse(text, nfreq):
-    """Yield per-hour dicts with arrays tangle, mufday, snr (length nfreq)."""
+    """Yield per-hour dicts with arrays tangle, mufday, snr (length nfreq).
+
+    The table is fixed width: the hour in columns 1-6, then 5 columns each for the MUF and
+    our frequencies. Splitting on spaces would break where wide numbers touch, and the MUF
+    column must be skipped or every band gets its neighbour's values.
+    """
     hours, cur = [], None
     for line in text.splitlines():
-        m = _ROW.match(line)
+        m = _ROW.search(line)
         if not m:
             continue
-        vals, key = m.group(1).split(), m.group(2)
+        key = m.group(1)
         if key == "FREQ":
             cur = {}
             hours.append(cur)
-            vals = vals[2:]  # hour, MUF
         if cur is None:
             continue
         arr = []
-        for v in vals[:nfreq]:
+        for i in range(nfreq):
             try:
-                arr.append(float(v))
+                arr.append(float(line[11 + 5 * i:16 + 5 * i]))
             except ValueError:
                 arr.append(np.nan)
         cur[key] = np.array(arr)
@@ -179,12 +186,16 @@ def raw_samples(tx, region, itshfbc=os.path.expanduser("~/itshfbc"), c: Criteria
     rows = []
     pts = [p for p in (rx_points or REGIONS[region][1]) if _km(tx, p) >= min_km]
     for rx in pts:
-        for month in months:
-            for ssn, w in SSN_LEVELS:
-                text = _voacap(_deck(tx, rx, month, ssn, freqs, c), itshfbc)
-                for h in _parse(text, len(freqs)):
-                    for i, b in enumerate(bands):
-                        rows.append((i, h["TANGLE"][i], h["MUFday"][i], h["SNR"][i], w))
+        times = [(month, ssn) for month in months for ssn, _ in SSN_LEVELS]
+        text = _voacap(_deck(tx, rx, times, freqs, c), itshfbc)
+        used = [round(float(v)) for v in _SSN.findall(text)]
+        hours = _parse(text, len(freqs))
+        if set(used) != {ssn for _, ssn in times} or len(hours) != 24 * len(times):
+            raise RuntimeError(f"VOACAP ran {len(hours)} hours at sunspot numbers {sorted(set(used))}")
+        for n, h in enumerate(hours):
+            w = SSN_LEVELS[(n // 24) % len(SSN_LEVELS)][1]
+            for i, b in enumerate(bands):
+                rows.append((i, h["TANGLE"][i], h["MUFday"][i], h["SNR"][i], w))
     return bands, np.array(rows, dtype=float)
 
 

@@ -65,7 +65,7 @@ docker run -p 10000:10000 hfta-terrain-lab
 
 Then open http://localhost:10000.
 
-Tests: `python -m unittest test_planning test_fixtures test_terrain_pipeline`
+Tests: `python -m unittest test_planning test_fixtures test_terrain_pipeline test_aoa test_aoa_tools`
 
 ## Credits
 
