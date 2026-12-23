@@ -9,7 +9,7 @@ import requests
 from .version import MODEL_VERSION
 
 # Identify the app to the free geocoders, as their usage policies ask.
-HEADERS = {"User-Agent": f"HFTA-Terrain-Lab/{MODEL_VERSION} (+https://hfta-lab.web.app)"}
+HEADERS = {"User-Agent": f"HF-Terrain-Lab/{MODEL_VERSION} (+https://hfta-lab.web.app)"}
 
 GRID_RE = re.compile(r"^[A-R]{2}[0-9]{2}([A-X]{2}([0-9]{2})?)?$", re.I)
 

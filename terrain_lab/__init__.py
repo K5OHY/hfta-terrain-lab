@@ -1,4 +1,4 @@
-"""HFTA Terrain Lab: terrain profiles and HF antenna elevation patterns.
+"""HF Terrain Lab: terrain profiles and HF antenna elevation patterns.
 
 Framework-independent. Web front ends (server.py now, a FarField Lab page later)
 call `analyze()`, `sweep()` and `options()` and render the results.

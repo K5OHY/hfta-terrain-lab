@@ -1,4 +1,4 @@
-# HFTA Terrain Lab for Linux hosting (Google Cloud Run, Render, or any Docker host).
+# HF Terrain Lab for Linux hosting (Google Cloud Run, Render, or any Docker host).
 #
 # Stage 1 builds the OpenHFTA core from the same upstream commit as the Windows
 # library (BASELINE.md), with the upstream Makefile's flags unchanged.

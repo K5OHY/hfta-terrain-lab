@@ -27,7 +27,7 @@ ANGLES, BANDS, ANTENNAS, SOILS = model.ANGLES, model.BANDS, model.ANTENNAS, mode
 _profile, _full = model._profile, model._full
 STATIC = Path(__file__).resolve().parent / "static"
 
-app = FastAPI(title="HFTA Web", version=terrain_lab.MODEL_VERSION)
+app = FastAPI(title="HF Terrain Lab", version=terrain_lab.MODEL_VERSION)
 
 
 class Settings(BaseModel):

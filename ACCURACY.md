@@ -1,4 +1,4 @@
-# HFTA Terrain Lab: what is verified
+# HF Terrain Lab: what is verified
 
 The app uses the bundled OpenHFTA core for generic horizontal dipoles and Yagis. It is independent of antenna brand. A generic element count does not describe a specific manufacturer's antenna. Within 0.25–34.5° the engine matches the original HFTA engine (`YTWCore.dll`) to within 0.1 dB on 1,508 cases; see [VALIDATION.md](VALIDATION.md). No equivalence with other terrain tools, NEC or field measurements is claimed.
 

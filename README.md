@@ -1,4 +1,4 @@
-# HFTA Terrain Lab
+# HF Terrain Lab
 
 A browser-based HF terrain analysis tool for horizontally polarized antennas. Click your tower on a map, pick an antenna, band and height, and see how the ground along the beam heading changes the elevation pattern compared with flat ground. Up to 34.5° elevation it gives the same numbers as N6BV's HFTA (High Frequency Terrain Assessment): checked side by side against the original HFTA engine on 1,508 cases, the largest difference was 0.09 dB ([VALIDATION.md](VALIDATION.md)). You don't need to build a terrain profile by hand. It fetches the elevation data for you.
 
