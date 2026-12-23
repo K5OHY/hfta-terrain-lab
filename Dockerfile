@@ -1,4 +1,4 @@
-# HFTA Terrain Lab for Linux hosting (Render, or any Docker host).
+# HFTA Terrain Lab for Linux hosting (Google Cloud Run, Render, or any Docker host).
 #
 # Stage 1 builds the OpenHFTA core from the same upstream commit as the Windows
 # library (BASELINE.md), with the upstream Makefile's flags unchanged.
@@ -43,6 +43,10 @@ COPY test_fixtures.py test_profile_tools.py test_patterns.py ./
 # Fail the build if the Linux core doesn't match the recorded Windows outputs.
 RUN python -m unittest test_fixtures.EngineFixtures test_fixtures.AnalyzeFixtures.test_flat \
     test_fixtures.AnalyzeFixtures.test_two_ridges test_profile_tools test_patterns
+
+# Compile the modules the server loads. The app user can't save compiled copies itself,
+# so without this every wake-up from sleep would compile them again.
+RUN python -c "import server"
 
 USER app
 ENV HOST=0.0.0.0 PORT=10000 PYTHONUNBUFFERED=1

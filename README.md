@@ -40,7 +40,9 @@ See [ACCURACY.md](ACCURACY.md) for what has and hasn't been verified, and [BASEL
 
 ## Hosted version
 
-The app is deployed on [Render](https://render.com) from this repository (free plan, using `render.yaml` and the `Dockerfile`). After 15 minutes without visitors it goes to sleep. The next visit then takes about 30–60 seconds to load, and after that it runs normally.
+The app runs on [Google Cloud Run](https://cloud.google.com/run) at **https://hfta-lab.web.app**. Firebase Hosting serves the page's files there and passes calculations on to the Cloud Run service (`firebase.json`). Every push to `main` goes live there through the **Deploy to Google** GitHub action (`.github/workflows/deploy-google.yml`). After about 15 minutes without visitors it goes to sleep, and the next visit takes several seconds longer to load.
+
+The earlier copy on [Render](https://render.com) (free plan, `render.yaml`) still updates from `main` too.
 
 The Docker build compiles OpenHFTA for Linux from the pinned upstream commit. The build fails unless that engine reproduces the recorded test fixtures exactly. The **Linux build** GitHub check runs the same build on every push.
 
