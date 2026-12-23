@@ -32,9 +32,6 @@ class PlanningChecks(unittest.TestCase):
         self.assertLessEqual(result["summary"]["peak"][1], 34.5)
         self.assertEqual(result["selected"][-1]["method"], "experimental")
 
-    def test_page_is_never_reused_without_asking(self):
-        self.assertEqual(server.index().headers["cache-control"], "no-cache")
-
     def test_flat_terrain_equals_reference(self):
         for ant in ["dipole", "3el", "v_qw", "v_gp"]:
             r = server.analyze(self.flat_request(ant=ant))

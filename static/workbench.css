@@ -365,5 +365,3 @@ details.more .chev { color: var(--muted); }
 .score-card.wide { grid-column: 1 / -1; order: -1; }
 .score-card.wide .chart.short { height: clamp(320px, calc(100vh - 420px), 620px); }
 .wb-grid2:has(> .score-card.wide) > .pattern-card { grid-column: 1 / -1; }
-/* narrower windows: the status line gets its own row instead of covering the quick-aim buttons */
-@media (max-width: 1320px) { .grp-dx ~ .live { position: static; } }
