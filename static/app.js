@@ -338,7 +338,7 @@ function stackNote() {
   else if (S.custom.trim()) note.textContent = "Custom heights from More settings are in use.";
   else if (S.n > 1 && hs.some((h, i) => i && h - hs[i - 1] < lamFt / 2 - 0.5))
     note.textContent = `Spacing is under a half wavelength on ${S.band.toUpperCase()} (${fmtLen(lamFt / 2)} ${u()}). Coupling between antennas isn't modeled, so treat this as rough.`;
-  else if (S.n > 1) note.textContent = "Fed in phase with equal power.";
+  else if (S.n > 1) note.textContent = "Fed together, with equal power.";
   const old = $("heights").querySelector(":scope > .hint");
   if (old) old.remove();
   if (note.textContent) $("heights").appendChild(note);
@@ -356,6 +356,7 @@ function setAntenna(id) {
 }
 
 function kindUI() {
+  $("ant-hint").textContent = ANT_HELP[S.ant] || "";
   const vert = isVert(S.ant);
   $("pat-field").hidden = S.ant !== "custom";
   if (S.ant === "custom" && !S.pattern_text) showError("Choose an antenna pattern file to begin.");
@@ -491,6 +492,11 @@ function heightsText(hs) {
   return "Antennas at " + (t.length === 2 ? t.join(" and ") : t.slice(0, -1).join(", ") + " and " + t.at(-1));
 }
 
+// The server's generic-antenna warning is part of the recorded test results, so it's reworded here.
+const plainWarning = (t) => (/^(Generic|Modeled) antenna/.test(t)
+  ? "This is a typical antenna of its kind, not a particular brand. Yours may differ a little."
+  : t.startsWith("Stack model omits") ? "Stacked antennas affect each other a little, and feed lines lose some power. Neither is counted here." : t);
+
 function render() {
   const d = last, s = d.summary, R = d.req;
   const hs = d.heights_ft.slice().sort((a, b) => a - b);
@@ -500,8 +506,8 @@ function render() {
     : heightsText(hs);
   $("title").textContent = `${d.label} · ${R.band.toUpperCase()}`;
   $("result-location").textContent = `${htxt} · ${where}` + (R.src === "map" ? ` · ${R.lat.toFixed(4)}, ${R.lon.toFixed(4)}` : "");
-  $("model-note").textContent = d.model.note;
-  $("result-warnings").replaceChildren(...d.warnings.map(t => { const li = document.createElement("li"); li.textContent = t; return li; }));
+  $("model-note").textContent = [d.model.note, ...d.warnings].join(" ");
+  $("result-warnings").replaceChildren(...d.warnings.map(plainWarning).map(t => { const li = document.createElement("li"); li.textContent = t; return li; }));
   const srcCls = d.source.startsWith("USGS") ? "badge src dep" : "badge src";
   $("badges").innerHTML = `<span class="badge">${R.band.toUpperCase()} · ${d.freq} MHz</span>` +
     `<span class="${srcCls}" title="Terrain data source">${d.source}</span>` +
@@ -509,9 +515,7 @@ function render() {
     (d.kind === "vertical" ? `<span class="badge vert" title="OpenHFTA is horizontal only; verticals use our own ray model">Experimental vertical</span>` : "");
   $("ant-hint").textContent = d.kind === "vertical"
     ? "Vertically polarized, our own ray model. Gain ignores radial and near-field ground loss, so a real vertical reads lower, often by 1–3 dB or more with few radials." + (d.note ? " " + d.note : "")
-    : R.ant === "custom" ? "Your antenna's free-space pattern, with the terrain and ground added by the engine."
-    : antInfo(R.ant).group === "modeled" ? "Our NEC model of this design in free space (gain shown in the list); the terrain and ground are added by the engine."
-    : "Generic horizontal model, independent of brand. Exact designs can differ.";
+    : ANT_HELP[R.ant] || "";
 
   const approx = (est) => (est ? "≈" : "");
   // Two scopes, never merged: the OpenHFTA range (0.25–34.5°) and the full 0.25–90° range.
@@ -553,6 +557,7 @@ function render() {
   v.textContent = low === null ? "" : vt.text + (mL.power_ratio_db === null ? "" :
     ` Average-power ratio over the same angles: ${sign(mL.power_ratio_db)} dB. Neither figure is weighted by arrival angle.`);
 
+  drawAnswer();
   drawPattern();
   drawScore();
   drawTerrain();
@@ -571,6 +576,35 @@ function render() {
      <td class="${r.diff >= 1 ? "pos" : r.diff <= -1 ? "neg" : ""}">${sign(r.diff)}</td></tr>`).join("");
   renderPins();
   inspectAngle();
+}
+
+// The result in plain words. The site score leads when there is one, because it counts the
+// angles signals really use; otherwise the low-angle comparison does.
+const LITTLE_DB = 1;   // smaller differences aren't worth acting on
+function drawAnswer() {
+  const d = last, s = d.summary, R = d.req, q = d.aoa && d.aoa.pct && d.aoa.fom_delta_db !== null ? d.aoa : null;
+  const db = q ? q.fom_delta_db : s.low_delta;
+  const place = q ? q.region_name : R.src === "map" ? compassName(R.brg) : "";
+  const to = place ? ` toward ${place}` : " in this direction";
+  const tone = db === null ? "" : db >= LITTLE_DB ? "good" : db <= -LITTLE_DB ? "bad" : "even";
+  $("answer").className = "answer " + tone;
+  $("answer-head").textContent = tone === "good" ? `Your land helps${to}.` : tone === "bad" ? `Your land hurts${to}.`
+    : tone === "even" ? `Your land makes little difference${to}.` : "There isn't enough data to compare here.";
+  const watts = Math.round(100 * Math.pow(10, db / 10));
+  $("answer-sub").innerHTML = db === null ? "" : `<b>${sign(db)} dB</b> compared with flat ground, on average. ` +
+    (q ? (tone === "even" ? "That's too small to notice on the air." : `That's like running ${watts} watts instead of 100, with the same antenna.`)
+      : `This looks at low angles (${R.low[0]}–${R.low[1]}°), which usually travel farthest.`);
+  const facts = [], pk = s.core_peak || s.full_peak;
+  facts.push(`Your signal is strongest at <b>${pk.deg}°</b> above the horizon${pk.at_edge && pk.deg < 90 ? " or higher" : ""}.`);
+  if (q) facts.push(`Signals between here and ${escapeHtml(q.region_name)} on ${R.band.toUpperCase()} most often use about <b>${q.most_common_deg}°</b>.`);
+  if (q && q.off_beam_deg > 20) facts.push(`You're aimed ${q.off_beam_deg}° away from ${escapeHtml(q.region_name)}, so this is the land in the direction you're aimed, not the land toward it.`);
+  const sl = s.slope_deg, dist = fmtKm(s.slope_over_km);
+  facts.push(sl < -0.3 ? `The ground falls away in front of you (${Math.abs(sl).toFixed(1)}° over the first ${dist}).${s.horizon_deg > 0 ? "" : " That usually sends the signal out lower and farther."}`
+    : sl > 0.3 ? `The ground rises in front of you (${sl.toFixed(1)}° over the first ${dist}). That usually pushes the signal up.`
+    : `The ground is close to level for the first ${dist}.`);
+  if (s.horizon_deg > 0) facts.push(`Hills hide everything lower than ${s.horizon_deg}° above the horizon.`);
+  $("facts").innerHTML = facts.map((t) => `<li>${t}</li>`).join("");
+  $("try-height").hidden = !q;
 }
 
 const PLOT_CONFIG = { displayModeBar: false, responsive: true, scrollZoom: false, doubleClick: false,
@@ -613,11 +647,11 @@ function drawTerrain() {
   ];
   const layout = {
     ...baseLayout(),
-    xaxis: axis(`Distance from tower (${du})`, { zeroline: false }),
-    yaxis: axis(`Height vs. tower base (${u()})`, { range }),
+    xaxis: axis(`Distance from your antenna (${du})`, { zeroline: false }),
+    yaxis: axis(`Height vs. you (${u()})`, { range }),
     yaxis2: axis(`Above sea level (${u()})`, { overlaying: "y", side: "right", range: [range[0] + base, range[1] + base], showgrid: false, tickformat: ",.0f" }),
     annotations: [{ x: tx, y: drawTop, xanchor: "left", xshift: 10, showarrow: false,
-      text: `<b>${Math.round(top)} ${u()}</b> (${Math.round(top + base).toLocaleString()} ${u()} MSL)` +
+      text: `<b>${Math.round(top)} ${u()}</b> (${Math.round(top + base).toLocaleString()} ${u()} above sea level)` +
         (notToScale ? `<br><span style="font-size:11px">tower drawn taller than scale</span>` : ""),
       font: { color: TOWER, size: 12.5 } }],
   };
@@ -674,12 +708,12 @@ function drawPattern() {
         customdata: d.nulls.map((n) => n[0]), marker: { symbol: "circle-x-open", size: 12, color: NAVY, line: { width: 1.5 } },
         hovertemplate: "Deep null at %{theta}°: %{customdata:.1f} dBi<extra></extra>" },
     ];
-    layout = { ...baseLayout(), margin: { t: 30, r: 16, b: 34, l: 24 },
+    layout = { ...baseLayout(), margin: { t: 30, r: 72, b: 34, l: 46 },
       polar: { sector: [0, 90], bgcolor: "rgba(0,0,0,0)", hole: 0, domain: { x: [0, 1], y: [0, 1] },
         radialaxis: { range: [0, 1], tickvals: RINGS.map(logR), ticktext: RINGS.map((db) => (db ? `${db}` : "0 dB")),
           angle: 0, tickangle: 0, gridcolor: "#24323f", linecolor: "#33475a", tickfont: { size: 11, color: "#9fb0bf" }, showline: true },
         angularaxis: { direction: "counterclockwise", rotation: 0, tickvals: [0, 10, 20, 30, 35, 40, 50, 60, 70, 80, 90],
-          ticktext: ["0°", "10°", "20°", "30°", "", "40°", "50°", "60°", "70°", "80°", "90°"],
+          ticktext: ["0° horizon", "10°", "20°", "30°", "", "40°", "50°", "60°", "70°", "", "90° straight up"],
           gridcolor: "#24323f", linecolor: "#33475a", tickfont: { size: 11.5 } } },
  };
     $("ringnote").innerHTML = `Outer ring = <b>${ref.toFixed(1)} dBi</b> · dotted curves: experimental estimates`;
@@ -696,8 +730,8 @@ function drawPattern() {
     traces.push({ type: "scatter", mode: "markers", x: d.nulls.map((n) => n[1]), y: d.nulls.map((n) => Math.max(n[0], FLOOR_DB)),
       marker: { symbol: "circle-x-open", size: 13, color: NAVY, line: { width: 1.5 } }, hovertemplate: "Deep null at %{x}°<extra></extra>" });
     layout = { ...baseLayout(), margin: { t: 12, r: 20, b: 52, l: 60 },
-      xaxis: axis("Elevation (takeoff) angle", { range: [0, 90.5], ticksuffix: "°", dtick: 10, zeroline: false }),
-      yaxis: axis("Gain (dBi)", { range: [FLOOR_DB, ref + 2], zeroline: false }),
+      xaxis: axis("Angle above the horizon", { range: [0, 90.5], ticksuffix: "°", dtick: 10, zeroline: false }),
+      yaxis: axis("Signal strength (dBi)", { range: [FLOOR_DB, ref + 2], zeroline: false }),
       shapes: [{ type: "rect", xref: "x", yref: "paper", x0: R.low[0], x1: R.low[1], y0: 0, y1: 1, fillcolor: "rgba(95,208,143,0.09)", line: { width: 0 }, layer: "below" }] };
     $("ringnote").textContent = "";
     if (d.kind === "horizontal") {
@@ -705,9 +739,12 @@ function drawPattern() {
       layout.annotations = [{ x: 35, y: 1, yref: "paper", xanchor: "left", yanchor: "top", xshift: 6, showarrow: false,
         text: "experimental continuation", font: { size: 11.5, color: "#9fb0bf" } }];
     }
-    $("pattern-cap").textContent = "Gain toward the beam heading at each elevation angle. Solid navy: your terrain. Dashed amber: the same antenna and height over flat ground. " +
+    $("pattern-cap").textContent = "Gain toward the beam heading at each elevation angle. Solid blue: your terrain. Dashed orange: the same antenna and height over flat ground. " +
       (d.kind === "vertical" ? "Vertical: our own ray model." : "Shaded region above 34.5°: experimental continuation; a peak found there is marked ≈.");
   }
+  $("pattern-plain").textContent = S.view === "polar"
+    ? "You're at the bottom-left corner, looking at your signal from the side. The farther the blue shape reaches along an angle, the stronger your signal there. Where blue reaches past the dashed line, your land helps."
+    : "Left is the horizon, right is straight up. Higher on the graph is stronger. Where the blue line is above the dashed one, your land helps.";
   patternCtx = { ref };
   if (!cursorPinned || cursorAngle === null) cursorAngle = d.summary.peak[1];
   $("angle-pick").value = cursorAngle;
@@ -726,7 +763,7 @@ function renderPins() {
     li.innerHTML = `<span class="pin-sw" style="border-color:${PIN_COLORS[i % PIN_COLORS.length]}"></span>
       <span class="lbl">${escapeHtml(p.label)}: ${p.core ? `peak ${p.core.dbi.toFixed(1)} dBi at ${p.core.deg}° (OpenHFTA range)` : `≈${p.full.dbi.toFixed(1)} dBi at ${p.full.deg}° (experimental)`}` +
       `${p.core && p.full && p.full.deg !== p.core.deg ? `, full range ≈${p.full.dbi.toFixed(1)} at ${p.full.deg}°` : ""}; ` +
-      `<b>${sign(delta)} dB</b> mean dB difference vs. current over ${R.low[0]}–${R.low[1]}°` +
+      `<b>${sign(delta)} dB</b> vs. current at low angles (${R.low[0]}–${R.low[1]}°)` +
       (pinFom(p) === null ? "" : `; site score <b>${sign(pinFom(p))} dB</b> vs. current toward ${escapeHtml(last.aoa.region_name)}`) + `</span>
       <button title="Remove" aria-label="Remove">✕</button>`;
     li.querySelector("button").onclick = () => { pins.splice(i, 1); drawPattern(); drawScore(); renderPins(); };
@@ -806,14 +843,14 @@ function drawQuality() {
   const d = last, R = d.req, t = (d.provenance || {}).terrain || {}, red = d.reduction || {};
   const m = (x) => (S.units === "m" ? `${x.toFixed(1)} m` : `${(x * FT_PER_M).toFixed(1)} ft`);
   const rows = [
-    ["Elevation source", (t.product || d.source) + (t.output_resolution ? ` (${t.output_resolution})` : "")],
-    ["Fallback used", t.fallback_reason ? `Yes: ${t.fallback_reason.split(" (")[0]}` : "No"],
-    ["Profile", `${fmtKm(Math.round((t.length_m || d.profile_source?.d_m?.at(-1) || d.profile.d_m.at(-1)) / 100) / 10)} long, ${red.points_in || t.points} points, spacing ${m(t.sampling_step_m || d.spacing_m || 0)}`],
-    ["Points the engine used", `${red.points_out} of ${red.max_points} allowed`],
-    ["Largest change from reduction", red.reduced ? `${m(red.max_error_m)} (rms ${m(red.rms_error_m)})` : "None, every point used"],
+    ["Where the land data came from", (t.product || d.source) + (t.output_resolution ? ` (${t.output_resolution})` : "")],
+    ["Backup data used", t.fallback_reason ? `Yes: ${t.fallback_reason.split(" (")[0]}` : "No"],
+    ["Land checked", `${fmtKm(Math.round((t.length_m || d.profile_source?.d_m?.at(-1) || d.profile.d_m.at(-1)) / 100) / 10)} long, ${red.points_in || t.points} points, spacing ${m(t.sampling_step_m || d.spacing_m || 0)}`],
+    ["Land points used", `${red.points_out} of ${red.max_points} allowed`],
+    ["Detail lost by using fewer points", red.reduced ? `${m(red.max_error_m)} (rms ${m(red.rms_error_m)})` : "None, every point used"],
   ];
   if (red.horizon_source_deg !== undefined)
-    rows.push(["Horizon, full vs. engine profile", `${red.horizon_source_deg}° vs. ${red.horizon_engine_deg}°`]);
+    rows.push(["Horizon angle, full vs. used", `${red.horizon_source_deg}° vs. ${red.horizon_engine_deg}°`]);
   $("quality").innerHTML = rows.map(([k, v]) => `<dt>${k}</dt><dd>${escapeHtml(String(v))}</dd>`).join("");
   runSensitivity();
 }
@@ -866,7 +903,7 @@ function escapeHtml(s) { return String(s).replace(/[&<>"]/g, (c) => ({ "&": "&am
 async function runSweep() {
   if (S.src !== "map") return;
   const btn = $("sweep-go");
-  btn.disabled = true; btn.textContent = "Running…";
+  btn.disabled = true; btn.textContent = "Checking…";
   try {
     const req = snapshot(), generation = seq;
     const step = $("sweep-step").value;
@@ -883,7 +920,7 @@ async function runSweep() {
     if ($("sweep-more").open) await drawSweepHeat();
     $("sweep-readout").innerHTML = '<span class="muted">Point at a column to read it; click to use that heading.</span>';
   } catch (e) { if (e.name !== "AbortError") showError(e.message); }
-  finally { btn.disabled = false; btn.textContent = "Run"; }
+  finally { btn.disabled = false; btn.textContent = "Check every direction"; }
 }
 
 function download(name, text, type = "text/plain") {
@@ -911,10 +948,11 @@ async function init() {
   // a pasted result link (new #lat=…&ant=…) in an open tab: start again from it
   window.addEventListener("hashchange", () => { if (/(^#|&)(lat|ant|band)=/.test(location.hash)) location.reload(); });
   options = await (await fetch("/api/options")).json();
-  const groups = [["hfta", "HFTA's antennas"], ["modeled", "More antennas (our NEC models)"],
+  const groups = [["wire", "Simple wire antennas"], ["hfta", "Yagi beams"], ["modeled", "Other beams"],
     ["import", "Your own"], ["vertical", "Vertical (experimental)"]];
+  const groupOf = (a) => (WIRE_ANTENNAS.includes(a.id) ? "wire" : a.group || "hfta");
   $("ant").innerHTML = groups.map(([g, label]) => {
-    const items = options.antennas.filter((a) => (a.group || "hfta") === g);
+    const items = options.antennas.filter((a) => groupOf(a) === g);
     return items.length ? `<optgroup label="${label}">` + items.map((a) =>
       `<option value="${a.id}">${escapeHtml(a.label)}${a.gain_dbi != null ? ` · ${a.gain_dbi.toFixed(1)} dBi` : ""}</option>`).join("") + "</optgroup>" : "";
   }).join("");
@@ -1055,17 +1093,6 @@ async function init() {
     setTimeout(() => ($("copy-link").textContent = "Copy link"), 2000);
   };
 
-  // info tooltips open toward whichever side has room
-  document.querySelectorAll(".info").forEach((b) => {
-    const place = () => {
-      const r = b.getBoundingClientRect(), room = 140;
-      b.dataset.side = r.left < room ? "r" : innerWidth - r.right < room ? "l" : "c";
-    };
-    b.addEventListener("pointerenter", place);
-    b.addEventListener("focus", place);
-    b.addEventListener("click", (e) => e.preventDefault());
-  });
-
   if (isVert(S.ant)) { S.n = 1; S.hs = [S.hs[0] ?? VERT_DEFAULT_FT[S.ant]]; }
   kindUI();
   buildHeights();
@@ -1157,7 +1184,7 @@ function drawCursor() {
   svgEl(svg, "line", { x1, y1, x2, y2, stroke: "#e6edf2", "stroke-width": 1.2, "stroke-dasharray": "2 4", opacity: 0.75 });
   svgEl(svg, "circle", { cx: dx, cy: dy, r: 5.5, fill: NAVY, stroke: "#0e151c", "stroke-width": 2 });
   const n1 = (v) => v.toFixed(1).replace("-", "−");
-  $("angle-readout").innerHTML = `<b>${a}°: ${n1(g)} dBi</b> (flat ${n1(f)}) · ${sign(g - f)} dB vs flat` +
+  $("angle-readout").innerHTML = `<b>At ${a}°: ${n1(g)} dBi</b>, ${Math.abs(g - f) < 0.05 ? "same as" : `${Math.abs(g - f).toFixed(1)} dB ${g > f ? "stronger" : "weaker"} than`} flat ground` +
     (est ? ' <span class="muted">· ≈ estimate</span>' : "");
 }
 
@@ -1175,7 +1202,7 @@ function terrainCursor(x) {
   svgEl(svg, "line", { x1: px, y1: ya._offset, x2: px, y2: ya._offset + ya._length, stroke: "#e6edf2", "stroke-width": 1.2, "stroke-dasharray": "2 4", opacity: 0.75 });
   svgEl(svg, "circle", { cx: px, cy: py, r: 5, fill: NAVY, stroke: "#0e151c", "stroke-width": 2 });
   const rel = terrCtx.rel[i];
-  out.innerHTML = `<b>${X[i].toFixed(2)} ${terrCtx.du}:</b> ${rel >= 0 ? "+" : "−"}${Math.abs(Math.round(rel))} ${u()} vs the tower base` +
+  out.innerHTML = `<b>${X[i].toFixed(2)} ${terrCtx.du}:</b> ${Math.abs(Math.round(rel))} ${u()} ${rel >= 0 ? "above" : "below"} the ground at your antenna` +
     ` <span class="muted">(${Math.round(rel + terrCtx.base).toLocaleString()} ${u()} above sea level)</span>`;
 }
 
@@ -1244,8 +1271,14 @@ function setupWorkbench(fromLink) {
   document.addEventListener("keydown", (e) => {
     if (e.key === "Escape" && $("station").classList.contains("open") && !$("mapbox").classList.contains("big")) openDrawer(false);
   });
-  // first visit: start where a new user has to start, at the location
-  if (!fromLink && !store.get("seen")) { store.set("seen", "1"); setTimeout(() => openDrawer(true), 400); }
+  initHelp();
+  // first visit: say what this is, then go to the location. A shared link goes straight to its result.
+  const first = !fromLink && !store.get("intro");
+  if (first) store.set("intro", "1");
+  initIntro(first, () => openDrawer(true));
+  $("numbers").open = store.get("numbers") === "1";
+  $("numbers").addEventListener("toggle", () => store.set("numbers", $("numbers").open ? "1" : "0"));
+  $("try-height").onclick = () => { showTab("heights"); runHeightScan(); };
 }
 
 init().catch(e => { showError("Couldn't load the app: " + e.message); setBusy(false); });
@@ -1282,16 +1315,16 @@ function drawScore() {
   if (!q.pct) {
     $("fom-delta").textContent = "–"; $("fom-delta").className = "val";
     $("fom-sub").textContent = q.note || "";
-    $("aoa-cap").textContent = ""; $("fom-list").innerHTML = "";
+    $("aoa-cap").textContent = ""; $("aoa-plain").textContent = ""; $("fom-list").innerHTML = "";
     Plotly.purge("aoa-chart");
     return;
   }
   const dlt = q.fom_delta_db;
   $("fom-delta").innerHTML = `${sign(dlt)}<small>dB</small>`;
-  $("fom-delta").className = "val" + (dlt >= 0.5 ? " good" : dlt <= -0.5 ? " bad" : "");
+  $("fom-delta").className = "val" + (dlt >= LITTLE_DB ? " good" : dlt <= -LITTLE_DB ? " bad" : "");
   const off = q.off_beam_deg > 20 ? ` <span class="muted">(the beam is ${q.off_beam_deg}° off this region's direction)</span>` : "";
-  $("fom-sub").innerHTML = `toward <b>${escapeHtml(q.region_name)}</b> on ${d.req.band}${off}.<br>Figure of Merit ${q.fom_terrain_dbi.toFixed(1)} dBi over your terrain, ` +
-    `${q.fom_flat_dbi.toFixed(1)} dBi over flat ground. Signals on this path arrive most often at ${q.most_common_deg}°.`;
+  $("fom-sub").innerHTML = `toward <b>${escapeHtml(q.region_name)}</b> on ${d.req.band}${off}.<br>Average strength ${q.fom_terrain_dbi.toFixed(1)} dBi over your land, ` +
+    `${q.fom_flat_dbi.toFixed(1)} dBi over flat ground.`;
   const A = d.angles, top = 34, idx = A.map((a, i) => (a <= top ? i : -1)).filter((i) => i >= 0);
   const traces = [
     { type: "bar", x: q.angles, y: q.pct, yaxis: "y2", marker: { color: "rgba(95,208,143,0.38)", line: { width: 0 } },
@@ -1315,12 +1348,13 @@ function drawScore() {
     `<span class="muted">${f === null ? "" : topFom - f < 0.05 ? "best" : sign(f - topFom) + " dB"}</span></li>`).join("");
   const gmax = Math.max(...idx.flatMap((i) => [d.gain[i], d.flat[i], ...pins.filter((p) => p.fomBand === d.req.band).map((p) => p.gain[i])]));
   const layout = { ...baseLayout(), hovermode: "x unified", margin: { t: 8, r: 52, b: 44, l: 52 },
-    xaxis: axis("Elevation angle", { range: [0, top + 0.5], ticksuffix: "°", dtick: 5, zeroline: false }),
-    yaxis: axis("Gain (dBi)", { range: [Math.max(FLOOR_DB, gmax - 30), gmax + 2], zeroline: false }),
-    yaxis2: axis("% of open time", { overlaying: "y", side: "right", showgrid: false, rangemode: "tozero", ticksuffix: "%", tickformat: ".0f", nticks: 5 }) };
+    xaxis: axis("Angle above the horizon", { range: [0, top + 0.5], ticksuffix: "°", dtick: 5, zeroline: false }),
+    yaxis: axis("Signal strength (dBi)", { range: [Math.max(FLOOR_DB, gmax - 30), gmax + 2], zeroline: false }),
+    yaxis2: axis("How often it's used", { overlaying: "y", side: "right", showgrid: false, rangemode: "tozero", ticksuffix: "%", tickformat: ".0f", nticks: 5 }) };
   Plotly.react("aoa-chart", traces, layout, { ...PLOT_CONFIG });
+  $("aoa-plain").textContent = `The green bars show which angles signals between here and ${q.region_name} really use. A tall bar means that angle is used often. You want the blue line to be high where the bars are tall.`;
   const src = q.source;
-  $("aoa-cap").textContent = `Green bars: how often signals between here and ${q.region_name} use each elevation angle on ${d.req.band}, ` +
+  $("aoa-cap").textContent = `The average strength is HFTA's Figure of Merit. Green bars: how often signals between here and ${q.region_name} use each elevation angle on ${d.req.band}, ` +
     `over a solar cycle (VOACAP, sunspot numbers ${src.ssn_levels.map((x) => x[0]).join("–").replace(/–.*–/, "–")}, every hour of ${src.months.length} months). ` +
     `${q.share_in_range_pct}% of them fall at 1–34°, the range the score uses, as in HFTA. ` +
     "A long-term average, not a forecast; the statistics come from a " + `${src.grid_deg}° worldwide grid and are ours, not HFTA's.`;
@@ -1351,17 +1385,20 @@ async function runHeightScan() {
       ...(cur ? [{ type: "scatter", mode: "markers", x: [toDisp(cur.top_ft)], y: [cur.fom_terrain_dbi], marker: { size: 12, color: TOWER, symbol: "diamond" },
         hovertemplate: `Now: %{x:.0f} ${u()}, %{y:.1f} dBi<extra></extra>` }] : []),
     ];
-    const lo = toDisp(q.within_half_db_ft[0]), hi = toDisp(q.within_half_db_ft[1]);
     const layout = { ...baseLayout(), hovermode: "x unified", margin: { t: 8, r: 20, b: 44, l: 52 },
       xaxis: axis(`${q.stack_ratio.length > 1 ? "Top antenna height" : "Antenna height"} (${u()})`, { zeroline: false }),
-      yaxis: axis("Figure of Merit (dBi)", { zeroline: false }),
-      shapes: [{ type: "rect", xref: "x", yref: "paper", x0: lo, x1: hi, y0: 0, y1: 1, fillcolor: "rgba(95,208,143,0.10)", line: { width: 0 }, layer: "below" }] };
+      yaxis: axis("Average strength (dBi)", { zeroline: false }) };
     $("hscan-chart").hidden = false;
     await Plotly.react("hscan-chart", traces, layout, PLOT_CONFIG);
     const best = q.rows.find((p) => p.top_ft === q.best_ft);
-    $("hscan-msg").innerHTML = `Toward ${escapeHtml(q.region_name)} on ${q.band}, heights of <b>${fmtLen(q.within_half_db_ft[0])}–${fmtLen(q.within_half_db_ft[1])} ${u()}</b> score within 0.5 dB of the best ` +
-      `(${best.fom_terrain_dbi.toFixed(1)} dBi at ${fmtLen(q.best_ft)} ${u()})` + (cur ? `; now ${cur.fom_terrain_dbi.toFixed(1)} dBi at ${fmtLen(cur.top_ft)} ${u()}.` : ".") +
-      (q.stack_ratio.length > 1 ? " The stack keeps its proportions." : "") + " Green band: within 0.5 dB.";
+    // the lowest height that gives up less than a noticeable amount, as in Plan my station
+    const enough = q.rows.find((p) => best.fom_terrain_dbi - p.fom_terrain_dbi <= LITTLE_DB), more = best.fom_terrain_dbi - enough.fom_terrain_dbi;
+    const below = cur ? best.fom_terrain_dbi - cur.fom_terrain_dbi : 0;
+    $("hscan-msg").innerHTML = `Toward ${escapeHtml(q.region_name)} on ${q.band.toUpperCase()}, <b>${fmtLen(enough.top_ft)} ${u()}</b> is enough. ` +
+      (enough === best ? "It's the best height we tried." : `The best height we tried, ${fmtLen(q.best_ft)} ${u()}, is only ${more.toFixed(1)} dB better, too little to notice.`) +
+      (cur ? ` You're at ${fmtLen(cur.top_ft)} ${u()} now, ` + (below < 0.05 ? "the best height." : `${below.toFixed(1)} dB below the best.`) : "") +
+      (q.stack_ratio.length > 1 ? " Heights are for the top antenna; the others keep their proportions." : "") +
+      " Blue line: your land. Dashed line: flat ground." + (cur ? " Red diamond: where you are now." : "");
   } catch (e) {
     if (e.name !== "AbortError") $("hscan-msg").textContent = e.message;
   } finally { btn.disabled = false; }
