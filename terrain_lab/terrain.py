@@ -1,11 +1,12 @@
 """Terrain profiles, with a record of where every height came from.
 
-In the US: USGS 3DEP elevation from the National Map dynamic ImageServer,
-exported on a 1 arc-second grid in 0.2° blocks and cached on disk.
-Elsewhere, or if 3DEP fails or runs out of time: AWS Terrain Tiles (Terrarium
+In the US: USGS 3DEP elevation on a 1 arc-second grid, in 0.2° blocks cached on
+disk. Blocks come from the files USGS publishes on Amazon S3 (usgs_files.py), or
+from the National Map's live elevation service where there is no file.
+Elsewhere, or if both fail or run out of time: AWS Terrain Tiles (Terrarium
 PNG encoding), free and worldwide: https://registry.opendata.aws/terrain-tiles/
 
-Network work is bounded: a profile gets one overall deadline (default 20 s)
+Network work is bounded: a profile gets one overall deadline (default 12 s)
 for USGS, after which it falls back to AWS and says why. Cache files are written
 atomically and checked when read.
 """
@@ -30,6 +31,7 @@ ZOOM = 14  # ~9.5 m per pixel at the equator, finer toward the poles
 CACHE_DIR = Path.home() / ".cache" / "hfta-web" / "tiles"
 EARTH_R = 6371008.8
 
+from . import usgs_files  # noqa: E402
 from .places import HEADERS  # noqa: E402  (same User-Agent for every outside service)
 
 DEP_URL = ("https://elevation.nationalmap.gov/arcgis/rest/services/"
@@ -41,7 +43,7 @@ DEP_INTERP = "RSP_BilinearInterpolation"
 CACHE_VERSION = 1
 SOURCE_3DEP = "USGS 3DEP 1″"
 SOURCE_AWS = "AWS Terrain Tiles"
-DEADLINE_S = 20.0          # total time a profile may spend waiting on USGS before falling back
+DEADLINE_S = 12.0          # total time a profile may spend waiting on USGS before falling back
 BREAKER_S = 120.0          # after a USGS timeout, skip it for this long (keeps sweeps bounded)
 _dep_locks = {}
 _dep_lock = threading.Lock()
@@ -193,7 +195,33 @@ def _dep_block(tx, ty, deadline=None):
         return a
 
 
+def _store_block(tx, ty, a, about):
+    path, meta = _block_paths(tx, ty)
+    buf = io.BytesIO()
+    np.save(buf, a)
+    _atomic_write(path, buf.getvalue())
+    _atomic_write(meta, json.dumps({
+        "cache_version": CACHE_VERSION, "retrieved_utc": _utc(time.time()), "bbox_wgs84": list(_block_bbox(tx, ty)),
+        "grid": f"{DEP_N}x{DEP_N} at 1 arc-second", **about}).encode("utf-8"))
+    return a
+
+
 def _fetch_block(tx, ty, deadline):
+    def timeout():
+        left = _remaining(deadline)
+        if left <= 0.5:
+            raise DeadlineExceeded("no answer within the time limit")
+        return min(6.0, left)
+
+    try:
+        a = usgs_files.read(tx * DEP_N, ty * DEP_N, DEP_N, timeout)
+        return _store_block(tx, ty, a, {"service": usgs_files.URL, "via": "file", "interpolation": "none"})
+    except Exception:
+        pass                      # no file here, or S3 trouble: ask the live service
+    return _fetch_block_live(tx, ty, deadline)
+
+
+def _fetch_block_live(tx, ty, deadline):
     w, s, e, n = _block_bbox(tx, ty)
     params = dict(bbox=f"{w:.6f},{s:.6f},{e:.6f},{n:.6f}", bboxSR=4326, imageSR=4326,
                   size=f"{DEP_N},{DEP_N}", format="tiff", pixelType="F32", interpolation=DEP_INTERP, f="json")
@@ -216,15 +244,7 @@ def _fetch_block(tx, ty, deadline):
             if a.shape != (DEP_N, DEP_N):
                 raise RuntimeError(f"unexpected block size {a.shape}")
             a = np.where((a < -500) | (a > 9000), np.nan, a).astype(np.float32)
-            path, meta = _block_paths(tx, ty)
-            buf = io.BytesIO()
-            np.save(buf, a)
-            _atomic_write(path, buf.getvalue())
-            _atomic_write(meta, json.dumps({
-                "cache_version": CACHE_VERSION, "retrieved_utc": _utc(time.time()), "service": DEP_URL,
-                "bbox_wgs84": [w, s, e, n], "grid": f"{DEP_N}x{DEP_N} at 1 arc-second", "interpolation": DEP_INTERP,
-            }).encode("utf-8"))
-            return a
+            return _store_block(tx, ty, a, {"service": DEP_URL, "via": "service", "interpolation": DEP_INTERP})
         except Exception as e:   # network hiccup or a busy server: try again while time remains
             err = e
             attempt += 1
@@ -279,7 +299,7 @@ def elevations_3dep(lats, lons, deadline=None):
     return top * (1 - ay) + bot * ay, sorted(need)
 
 
-def prefetch_area(lat, lon, radius_m, deadline_s=45.0):
+def prefetch_area(lat, lon, radius_m, deadline_s=20.0):
     """Fetch every 3DEP block within radius_m of a point (for an all-around sweep), within a deadline."""
     global _dep_down_until, _dep_down_reason
     if not in_us(lat, lon) or time.monotonic() < _dep_down_until:
@@ -337,13 +357,17 @@ def profile_with_provenance(lat, lon, bearing_deg, length_m=4410, step_m=30, sou
                     ns, ew = _meters_per_arcsec(lat)
                     infos = [block_info(*b) for b in blocks]
                     times = sorted(i["retrieved_utc"] for i in infos if i.get("retrieved_utc"))
+                    live = sum(i.get("via") != "file" for i in infos)
                     prov.update({
                         "source": SOURCE_3DEP,
-                        "product": "USGS 3D Elevation Program, dynamic elevation service (3DEPElevation ImageServer)",
-                        "service": DEP_URL,
-                        "native_resolution": "varies by location (the service mosaics 1 m to 1 arc-second source DEMs)",
+                        "product": "USGS 3D Elevation Program, " + (
+                            "1 arc-second seamless files" if not live else
+                            "dynamic elevation service (3DEPElevation ImageServer)" if live == len(infos) else
+                            "1 arc-second seamless files and dynamic elevation service"),
+                        "service": DEP_URL if live == len(infos) else usgs_files.URL,
+                        "native_resolution": "varies by location (3DEP combines 1 m to 1 arc-second source DEMs)",
                         "output_resolution": f"1 arc-second grid ({ns:.1f} m N–S × {ew:.1f} m E–W here)",
-                        "interpolation": "bilinear when exported to the 1″ grid, then bilinear between grid cells",
+                        "interpolation": ("" if not live else "bilinear when exported to the 1″ grid, then ") + "bilinear between grid cells",
                         "vertical_datum": "NAVD88 in the conterminous US (local datums elsewhere); meters",
                         "horizontal_datum": "WGS84 (EPSG:4326)",
                         "retrieved": (times[0] if times and times[0] == times[-1] else
