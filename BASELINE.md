@@ -25,6 +25,10 @@ Recorded 1 November 2026 on Tim's laptop, from the state committed as `c1ba436` 
 
 `openhfta/` is its own git checkout and is not part of this repository. The x87 floating-point flags are deliberate (they preserve legacy numerics); a different compiler, flags or CPU architecture is a numerical change until the fixtures below say otherwise.
 
+## Faster build used by the hosted site
+
+`tools/fastcore` builds copies of the core that keep the tangent and cosine of an unchanged ray angle instead of working them out again at every terrain segment. Same compiler flags, same formulas, about a third of the time. `tools/fastcore/check.py` compares each copy with its stock core bit for bit; on 23 December 2026 all 2,349 cases (328,860 values, 87 profiles) were identical for both the built-in and the imported-pattern core. The Docker build repeats a shorter version of the check and fails on any difference. Where the faster copies haven't been built, such as the Windows laptop, the app uses the stock core.
+
 ## Fixtures
 
 Regenerate with `.venv/Scripts/python.exe tools/make_fixtures.py`.

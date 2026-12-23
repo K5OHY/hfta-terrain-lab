@@ -18,6 +18,12 @@ RUN git clone https://github.com/RioDXGroup/openhfta /openhfta \
 # library above stays exactly as upstream builds it and serves every built-in antenna.
 COPY tools/userpat/ /userpat/
 RUN sh /userpat/build.sh /openhfta /openhfta
+# Faster copies of both cores (tools/fastcore), about three times quicker with the same
+# output. The build stops here if a single bit differs from the stock cores.
+COPY tools/ /tools/
+RUN sh /tools/fastcore/build.sh /openhfta /openhfta \
+    && python3 /tools/fastcore/check.py /openhfta/libopenytwcore.so /openhfta/libopenytwcore_fast.so /openhfta/test/pro 8 \
+    && python3 /tools/fastcore/check.py /openhfta/libopenytwcore_pat.so /openhfta/libopenytwcore_pat_fast.so /openhfta/test/pro 8
 
 FROM ${PY}
 # gfortran runtime for the core (same Debian release as the build stage); nec2c models MMANA .maa imports
@@ -27,7 +33,7 @@ RUN useradd --create-home app
 WORKDIR /app
 COPY requirements-deploy.txt .
 RUN pip install --no-cache-dir -r requirements-deploy.txt
-COPY --from=core /openhfta/libopenytwcore.so /openhfta/libopenytwcore_pat.so /app/openhfta/
+COPY --from=core /openhfta/*.so /app/openhfta/
 COPY server.py ./
 COPY terrain_lab/ terrain_lab/
 COPY static/ static/

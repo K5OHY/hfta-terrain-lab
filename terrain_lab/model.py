@@ -179,7 +179,7 @@ def _full(d_m, h_m, heights_ft, phases, freq, ant_id, soil, diff, move_ft):
         ant, elem = ANTENNAS[ant_id][1], None
         ge = _pattern(d_ft, h_ft, heights_ft, phases, freq, ant, soil, diff, move_ft)
         fe = _pattern(d_ft, tuple(np.full(len(d_ft), h_ft[0])), heights_ft, phases, freq, ant, soil, diff, 0.0)
-    g, f = highangle.extend(dm, hm, np.full(len(hm), hm[0]), engine.ANGLES, ge, fe,
+    g, f = highangle.extend(dm, hm, engine.ANGLES, ge, fe,
                             list(heights_ft), list(phases), freq, ant, epsr, sigma, elem=elem)
     return g, f, {"kind": "horizontal", "used_ft": None, "note": ""}
 
