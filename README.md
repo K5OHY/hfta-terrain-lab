@@ -40,7 +40,7 @@ See [ACCURACY.md](ACCURACY.md) for what has and hasn't been verified, and [BASEL
 
 ## Hosted version
 
-The app runs on [Google Cloud Run](https://cloud.google.com/run) at https://hfta-terrain-lab-912545390947.us-central1.run.app. Every push to `main` goes live there through the **Deploy to Google** GitHub action (`.github/workflows/deploy-google.yml`). After about 15 minutes without visitors it goes to sleep, and the next visit takes several seconds longer to load.
+The app runs on [Google Cloud Run](https://cloud.google.com/run) at **https://hfta-lab.web.app**. Firebase Hosting serves the page's files there and passes calculations on to the Cloud Run service (`firebase.json`). Every push to `main` goes live there through the **Deploy to Google** GitHub action (`.github/workflows/deploy-google.yml`). After about 15 minutes without visitors it goes to sleep, and the next visit takes several seconds longer to load.
 
 The earlier copy on [Render](https://render.com) (free plan, `render.yaml`) still updates from `main` too.
 

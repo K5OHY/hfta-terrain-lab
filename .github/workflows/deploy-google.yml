@@ -40,3 +40,18 @@ jobs:
         run: |
           URL=$(gcloud run services describe "$SERVICE" --project="$PROJECT" --region="$REGION" --format='value(status.url)')
           curl -sf --retry 3 -m 60 "$URL/api/options" | head -c 200
+      # The short address, https://hfta-lab.web.app: Firebase Hosting serves the page's
+      # files and passes /api/ on to the Cloud Run service (firebase.json).
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Publish the page files to hfta-lab.web.app
+        run: |
+          rm -rf public && mkdir public
+          cp -r static public/static
+          mv public/static/index.html public/index.html
+          npx --yes firebase-tools@16.0.1 deploy --only hosting --project "$PROJECT" --non-interactive
+      - name: Check the short address
+        run: |
+          curl -sf --retry 3 -m 60 https://hfta-lab.web.app/ | grep -q "<title>"
+          curl -sf --retry 3 -m 60 https://hfta-lab.web.app/api/options | head -c 200
