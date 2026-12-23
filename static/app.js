@@ -641,7 +641,7 @@ function drawTerrain() {
     `. Engine ${e.core || "OpenHFTA"} (${(e.sha256 || "").slice(0, 12)}…); model ${d.model_version || ""}.`;
 }
 
-// ARRL-style log scale for the polar plot: 0 dB at the outer ring.
+// Log scale for the polar plot: 0 dB at the outer ring.
 const logR = (db) => Math.pow(0.89, -Math.max(Math.min(db, 0), -40) / 2);
 
 function drawPattern() {
@@ -684,7 +684,7 @@ function drawPattern() {
  };
     $("ringnote").innerHTML = `Outer ring = <b>${ref.toFixed(1)} dBi</b> · dotted curves: experimental estimates`;
     $("pattern-cap").textContent = "Elevation angle runs counterclockwise from the horizon (0°) to straight up (90°). " +
-      "Rings are dB below the strongest point on a log scale, as in ARRL plots. " +
+      "Rings are dB below the strongest point. " +
       (d.kind === "vertical" ? "Vertical: our own ray model at all angles." : "Solid curves: OpenHFTA through 34.5°. Dotted curves above that: experimental estimates.");
   } else {
     const clip = (g) => g.map((v) => Math.max(v, FLOOR_DB));
