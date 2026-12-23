@@ -12,7 +12,7 @@ The final two OpenHFTA bins are replaced by the existing experimental continuati
 
 ## Terrain
 
-USGS 3DEP is requested on a one-arc-second output grid; this does not ensure the same underlying DEM edition or processing as another program. AWS Terrain Tiles are used as fallback. A one-arc-second grid is approximately 31 m north–south; east–west spacing depends on latitude. The terrain is a two-dimensional cross-section, not a complete three-dimensional environment.
+USGS 3DEP is read from the published one-arc-second seamless files, or requested from the live service on the same grid where there is no file; this does not ensure the same underlying DEM edition or processing as another program. AWS Terrain Tiles are used as fallback. A one-arc-second grid is approximately 31 m north–south; east–west spacing depends on latitude. The terrain is a two-dimensional cross-section, not a complete three-dimensional environment.
 
 Uploaded profiles are checked for finite numbers, a zero starting distance and increasing distances. Files longer than 148 points are resampled across their full distance instead of being silently truncated. Small features can be lost through resampling.
 

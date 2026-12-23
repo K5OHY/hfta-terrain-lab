@@ -32,8 +32,8 @@ See [ACCURACY.md](ACCURACY.md) for what has and hasn't been verified, and [BASEL
 
 ## Terrain data
 
-- **United States:** USGS 3DEP elevation on a 1 arc-second (~30 m) grid.
-- **Elsewhere:** AWS Terrain Tiles, a free worldwide blend of sources such as SRTM, EU-DEM and national datasets. The US also falls back to these if 3DEP doesn't respond.
+- **United States:** USGS 3DEP elevation on a 1 arc-second (~30 m) grid, read from the files USGS publishes on Amazon S3, or from its live elevation service where there is no file.
+- **Elsewhere:** AWS Terrain Tiles, a free worldwide blend of sources such as SRTM, EU-DEM and national datasets. The US also falls back to these if neither responds.
 - **Profile sampling:** each profile runs 4.4 km from the tower at 30 m spacing (148 points, the most the core takes). You can change the distance under More settings.
 
 ## Hosted version
