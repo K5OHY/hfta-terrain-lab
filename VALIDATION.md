@@ -4,7 +4,7 @@ Date: 2026-12-09
 
 ## What was compared
 
-The elevation-pattern engine used by HFTA Terrain Lab (OpenHFTA's OpenYTWCore,
+The elevation-pattern engine used by HF Terrain Lab (OpenHFTA's OpenYTWCore,
 built for Linux exactly as the hosted app runs it) was run side by side with
 the engine inside the original HFTA for Windows (`YTWCore.dll`, from the ARRL
 Antenna Book software). Both received identical inputs, and every output value

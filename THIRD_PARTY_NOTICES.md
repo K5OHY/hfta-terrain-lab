@@ -1,6 +1,6 @@
 # Third-party notices
 
-HFTA Terrain Lab's own code is under the MIT License ([LICENSE](LICENSE)). These parts come from others and keep their own licenses.
+HF Terrain Lab's own code is under the MIT License ([LICENSE](LICENSE)). These parts come from others and keep their own licenses.
 
 ## Included in this repository
 

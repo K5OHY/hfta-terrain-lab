@@ -1075,7 +1075,7 @@ async function init() {
   const csvHead = () => {
     const s = last.summary, pk = (p) => (p ? `${p.dbi} dBi at ${p.deg} deg (${p.method})` : "n/a");
     const w = (m) => `${m.range_deg[0]}-${m.range_deg[1]} deg: mean dB difference ${m.mean_db_diff} dB, average-power ratio ${m.power_ratio_db} dB (${m.method})`;
-    return [`# HFTA Terrain Lab ${last.model_version || ""}`, `# core peak (OpenHFTA 0.25-34.5 deg): ${pk(s.core_peak)}`,
+    return [`# HF Terrain Lab ${last.model_version || ""}`, `# core peak (OpenHFTA 0.25-34.5 deg): ${pk(s.core_peak)}`,
       `# full-range peak (0.25-90 deg): ${pk(s.full_peak)}`, `# flat-ground core peak: ${pk(s.core_flat_peak)}`,
       `# flat-ground full-range peak: ${pk(s.full_flat_peak)}`, `# low window ${w(s.metrics.low)}`, `# high window ${w(s.metrics.high)}`,
       "# no arrival-angle weighting is applied", ""].join("\n");
