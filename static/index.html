@@ -8,7 +8,7 @@
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 28 28'%3E%3Crect width='28' height='28' rx='6' fill='%230e151c'/%3E%3Cpath d='M3 22 L10 13 L14 17 L19 9 L25 22 Z' fill='none' stroke='%23f0a63a' stroke-width='2.4' stroke-linejoin='round'/%3E%3C/svg%3E">
   <link rel="stylesheet" href="/static/vendor/leaflet/leaflet.css">
   <link rel="stylesheet" href="/static/style.css?v=20">
-  <link rel="stylesheet" href="/static/workbench.css?v=3">
+  <link rel="stylesheet" href="/static/workbench.css?v=4">
 </head>
 <body>
 <a class="skip-link" href="#results">Skip to results</a>
@@ -77,6 +77,7 @@
   <main class="wb-main" id="results">
     <div class="wb-tabs" role="tablist" aria-label="Result views">
       <button role="tab" id="tab-heading" data-tab="heading" aria-selected="true">This heading</button>
+      <button role="tab" id="tab-plan" data-tab="plan" aria-selected="false">Plan my station</button>
       <button role="tab" id="tab-around" data-tab="around" aria-selected="false">All around the tower</button>
       <button role="tab" id="tab-heights" data-tab="heights" aria-selected="false">Best height</button>
       <button role="tab" id="tab-details" data-tab="details" aria-selected="false">Details &amp; data</button>
@@ -100,11 +101,12 @@
         <div class="card score-card" id="score-card" hidden>
           <div class="card-head">
             <h3>Site score <button class="info" data-tip="HFTA's Figure of Merit: your elevation pattern weighted by how often signals on this band actually use each elevation angle on the path to the chosen region, over a whole solar cycle. It's a single dBi number; the difference from flat ground shows how much your terrain helps or hurts on this path. The arrival-angle statistics are ours, made with VOACAP for any location, following N6BV's method for HFTA. It's a long-term average, not a forecast of any day's conditions.">i</button></h3>
-            <div class="row-inline"><label for="region" class="sr-only">Target region</label><select id="region" aria-label="Target region"></select></div>
+            <div class="row-inline"><label for="region" class="sr-only">Target region</label><select id="region" aria-label="Target region"></select><button class="btn small" id="score-wide" aria-pressed="false">Enlarge</button></div>
           </div>
           <div class="score-grid">
         <div class="stat"><div class="k">Terrain vs flat, weighted by arrival angle</div><div class="val" id="fom-delta">–</div><div class="sub" id="fom-sub"></div></div>
         <div class="score-chart-wrap"><div id="aoa-chart" class="chart short"></div></div>
+        <div class="fom-box"><h4>Figure of Merit on this path</h4><ul class="fom-list" id="fom-list"></ul></div>
       </div>
           <p class="caption" id="aoa-cap"></p>
         </div>
@@ -119,6 +121,26 @@
       <div class="chart-wrap"><div id="terrain-chart" class="chart"></div><div class="chart-layer" id="terrain-layer" aria-hidden="true"><svg></svg></div></div>
       <p class="caption" id="terrain-cap"></p>
       <p class="caption prov" id="prov-cap"></p>
+      </div>
+    </section>
+
+    <section class="tabpanel" data-panel="plan" role="tabpanel" aria-labelledby="tab-plan" hidden>
+      <div class="card" id="plan-card">
+        <div class="card-head"><h3>How high should this antenna be? <button class="info" data-tip="Each path gets a site score at every height, over your real terrain in that direction, with the antenna aimed at the region. A cell shows how far that height falls below the best height for that one path. The average counts every path equally. Differences under about 1 dB are too small to matter: HFTA's author puts the method's accuracy near 3 dB.">i</button></h3>
+          <button class="btn small primary" id="plan-go">Compare heights</button></div>
+        <p class="caption">One tower has to serve every band and direction you care about. Pick them, and this scores the antenna chosen above at each height.</p>
+        <div class="plan-pick">
+          <div><span class="lbl">Bands</span><div class="chips" id="plan-bands" role="group" aria-label="Bands to plan for"></div></div>
+          <div><span class="lbl">Where you want to be heard</span><div class="chips" id="plan-regions" role="group" aria-label="Target regions"></div></div>
+          <div><label class="lbl" for="plan-max">Tallest you'd build</label><select id="plan-max"></select></div>
+        </div>
+        <p class="caption" id="plan-msg" role="status"></p>
+        <div id="plan-out" hidden>
+          <p class="plan-answer" id="plan-answer"></p>
+          <div class="tbl-scroll"><table class="tbl plan-table" id="plan-table"></table></div>
+          <p class="legend plan-legend"><span><i class="sw p0"></i>within 1 dB of that path's best height</span><span><i class="sw p1"></i>1 to 3 dB below</span><span><i class="sw p2"></i>more than 3 dB below</span></p>
+          <p class="caption" id="plan-notes"></p>
+        </div>
       </div>
     </section>
 
@@ -159,7 +181,7 @@
     <section class="tabpanel" data-panel="details" role="tabpanel" aria-labelledby="tab-details" hidden>
       <div class="card quality-card" id="quality-card">
       <div class="card-head">
-        <h3>How solid is this result? <button class="info" data-tip="Data quality: where the elevations came from and how they were turned into the profile the engine uses. Sensitivity: the same antenna re-run on readings of the terrain that are just as plausible (heading 1° either side, the tower 15 m forward or back, the engine given half the terrain points). If the numbers barely move, the data supports the result. If they move a lot, treat it as a range, and check the pin and heading carefully.">i</button></h3>
+        <h3>How solid is this result? <button class="info" data-tip="Data quality: where the elevations came from and how they were turned into the profile the engine uses. Sensitivity: the same antenna re-run on readings of the terrain that are just as plausible (heading 1° either side, the tower 15 m forward or back, the antenna 1 ft lower or higher, the engine given half the terrain points). If the numbers barely move, the data supports the result. If they move a lot, treat it as a range, and check the pin and heading carefully.">i</button></h3>
         <span class="badge" id="sens-badge" hidden></span>
       </div>
       <dl class="quality" id="quality"></dl>
@@ -323,6 +345,6 @@
 
 <script src="/static/vendor/leaflet/leaflet.js"></script>
 <script src="/static/vendor/plotly.min.js"></script>
-<script src="/static/app.js?v=23"></script>
+<script src="/static/app.js?v=24"></script>
 </body>
 </html>

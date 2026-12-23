@@ -127,6 +127,34 @@ async def heights(request: HTTPRequest, s: Settings):
         watcher.cancel()
 
 
+class PlanSettings(Settings):
+    bands: list[str] = Field(..., min_length=1, max_length=10)
+    regions: list[str] = Field(..., min_length=1, max_length=7)
+    max_ft: float = Field(100, ge=30, le=200)
+
+
+@app.post("/api/plan")
+async def plan(request: HTTPRequest, s: PlanSettings):
+    """One tower height scored on every chosen band and region; stops if the browser goes away."""
+    stop = threading.Event()
+
+    async def watch():
+        while not stop.is_set():
+            if await request.is_disconnected():
+                stop.set()
+                return
+            await asyncio.sleep(0.25)
+
+    watcher = asyncio.create_task(watch())
+    try:
+        return await run_in_threadpool(_call, model.plan_station, s.to_request(), s.bands, s.regions, s.max_ft, stop.is_set)
+    except Cancelled:
+        raise HTTPException(499, "Plan stopped: the request was closed.")
+    finally:
+        stop.set()
+        watcher.cancel()
+
+
 @app.post("/api/sensitivity")
 async def sensitivity(s: Settings):
     """Re-runs the analysis on slightly different readings of the terrain."""

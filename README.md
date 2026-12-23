@@ -11,12 +11,14 @@ By Tim, K5OHY.
 - **Results:** a polar or rectangular elevation pattern, terrain vs flat ground, the main lobes, deep nulls, and a gain table at selected angles.
 - **Site score:** HFTA's Figure of Merit, which weights the pattern by how often signals arrive at each angle on the path to Europe, Japan, South America, South Asia, southern Africa, the Pacific or the USA, for any location in the world. Shown with the arrival-angle chart and as terrain vs flat ground ([AOA_STATS.md](AOA_STATS.md)).
 - **Best height for the path:** the site score at about 25 heights, over your terrain and flat ground, with the heights that come within 0.5 dB of the best.
+- **Plan my station:** one tower height scored on every band and toward every region you pick, over the real terrain in each direction. It names the lowest height whose average is within 1 dB of the best, and shows what each path gives up. Click a cell to open that path.
+- **Compare setups:** saved setups are drawn on the pattern and on the arrival-angle chart, each with its Figure of Merit.
 - **Terrain profile chart:** the ground slice along the heading.
 - **All around the tower:** a sweep every 5° (72 headings) that shows where your terrain helps or hurts at each elevation angle.
 - **More antennas:** besides HFTA's dipole and 2- to 8-element Yagis, the list has an inverted V, Moxon, 2- and 3-element quads, a log-periodic, and 7- and 10-element long-boom Yagis. Each is our own NEC model in free space, shown with its gain ([ANTENNAS.md](ANTENNAS.md), which also compares HFTA's built-in shapes with NEC models).
 - **Your own antenna:** pick "Your antenna (import a pattern)" and load its free-space elevation pattern from EZNEC (far-field table), 4nec2 or any NEC program (the `.out` file), or a two-column table. The terrain engine then uses that pattern instead of HFTA's built-in Yagi shape. Patterns modeled over ground are refused, since the engine adds the ground itself. This runs on a patched copy of the OpenHFTA core (`tools/userpat/`): the validated core is untouched and still serves every built-in antenna, and when the patched core is fed HFTA's own built-in shape it reproduces HFTA's result within 0.001 dB (`test_patterns.py`). On a local install, run `tools/userpat/build.sh openhfta openhfta` to enable it.
 - **HFTA `.PRO` upload:** analyze a profile file instead of a map location. The page shows the units, size, spacing and height range it read, flags likely problems (no units line, very short, uneven spacing, more points than the engine takes), and gives you a cleaned copy in meters to load into HFTA.
-- **How solid is this result?** A data quality summary (elevation source, fallback, spacing, points used, largest change from reducing the profile) and a sensitivity check that re-runs the result with the heading 1° either side, the tower 15 m forward or back, and the engine given half the points. It tells you whether the terrain data supports the result or whether to read it as a range.
+- **How solid is this result?** A data quality summary (elevation source, fallback, spacing, points used, largest change from reducing the profile) and a sensitivity check that re-runs the result with the heading 1° either side, the tower 15 m forward or back, the antenna 1 ft lower or higher (N6BV's own check for a height that reads wrong), and the engine given half the points. It tells you whether the terrain data supports the result or whether to read it as a range.
 - **Exports:** the pattern as CSV and the terrain profile as an HFTA `.PRO` file, so you can load the same profile into the original HFTA. You can also share a link to any result.
 
 ## Engine and limits
@@ -65,7 +67,7 @@ docker run -p 10000:10000 hfta-terrain-lab
 
 Then open http://localhost:10000.
 
-Tests: `python -m unittest test_planning test_fixtures test_terrain_pipeline test_aoa test_aoa_tools`
+Tests: `python -m unittest test_planning test_fixtures test_terrain_pipeline test_aoa test_aoa_tools test_station_plan`
 
 ## Credits
 
