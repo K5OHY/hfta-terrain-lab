@@ -1248,6 +1248,17 @@ function locText() {
   $("loc-text").textContent = S.src === "file" ? (S.profile_name || "Terrain from a .PRO file")
     : `${(+S.lat).toFixed(4)}, ${(+S.lon).toFixed(4)}`;
 }
+// Simple or Advanced: the same page and numbers, with the technical parts open or folded.
+// Single sections can still be opened or closed by hand.
+function setLevel(v) {
+  const adv = v === "advanced";
+  document.body.classList.toggle("advanced", adv);
+  document.querySelectorAll("details.tech").forEach((d) => { if (!d.closest("#intro")) d.open = adv; });
+  document.querySelectorAll("[data-adv]").forEach((e) => {
+    e.dataset.simple ??= e.textContent;
+    e.textContent = adv ? e.dataset.adv : e.dataset.simple;
+  });
+}
 function setupWorkbench(fromLink) {
   const tabs = [...document.querySelectorAll(".wb-tabs [role=tab]")];
   tabs.forEach((t) => {
@@ -1276,8 +1287,9 @@ function setupWorkbench(fromLink) {
   const first = !fromLink && !store.get("intro");
   if (first) store.set("intro", "1");
   initIntro(first, () => openDrawer(true));
-  $("numbers").open = store.get("numbers") === "1";
-  $("numbers").addEventListener("toggle", () => store.set("numbers", $("numbers").open ? "1" : "0"));
+  const level = store.get("level") === "advanced" ? "advanced" : "simple";
+  segment("level", level, (v) => { store.set("level", v); setLevel(v); });
+  setLevel(level);
   $("try-height").onclick = () => { showTab("heights"); runHeightScan(); };
 }
 

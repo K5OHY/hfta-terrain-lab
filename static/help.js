@@ -11,6 +11,8 @@ const HELP = {
   aim: ["Aim at", "The compass direction to study: 0° is north, 90° east, 180° south, 270° west. A beam points this way. A dipole sends most of its signal broadside, meaning at right angles to the wire, so aim it that way here."],
   quickaim: ["Quick aim", "The direction from your location to each part of the world, along the shortest path. Click one to aim there."],
 
+  level: ["Simple or Advanced", "Both use exactly the same calculations. Simple explains the result in plain words. Advanced opens the technical numbers and notes and leaves out the beginner explanations. Your choice is remembered."],
+
   // summary
   answer: ["How to read this", "Your land compared with perfectly flat ground, using the same antenna at the same height. Plus means your land helps, minus means it hurts. Under 1 dB is too small to notice, 3 dB is like doubling your power, and 10 dB is like ten times the power."],
   peak: ["Strongest point", "The angle where your signal is strongest, and how strong, over your land. It covers angles up to 34.5°, the range the main engine handles. A higher peak from our simpler model above that is marked ≈ and hasn't been checked against measurements. dBi compares the antenna with an imaginary one that radiates equally in all directions."],

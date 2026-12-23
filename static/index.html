@@ -8,7 +8,7 @@
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 28 28'%3E%3Crect width='28' height='28' rx='6' fill='%230e151c'/%3E%3Cpath d='M3 22 L10 13 L14 17 L19 9 L25 22 Z' fill='none' stroke='%23f0a63a' stroke-width='2.4' stroke-linejoin='round'/%3E%3C/svg%3E">
   <link rel="stylesheet" href="/static/vendor/leaflet/leaflet.css">
   <link rel="stylesheet" href="/static/style.css?v=21">
-  <link rel="stylesheet" href="/static/workbench.css?v=6">
+  <link rel="stylesheet" href="/static/workbench.css?v=7">
 </head>
 <body>
 <a class="skip-link" href="#results">Skip to results</a>
@@ -23,6 +23,9 @@
   <button class="info" data-help="location"></button>
   <span class="grow"></span>
   <button class="btn small" id="intro-open">What is this?</button>
+  <div class="level"><div class="seg" id="level" role="group" aria-label="How much detail to show">
+    <button data-v="simple" class="on">Simple</button><button data-v="advanced">Advanced</button>
+  </div><button class="info" data-help="level"></button></div>
   <div class="seg" id="units" role="radiogroup" aria-label="Units">
     <button data-v="ft" class="on">ft</button><button data-v="m">m</button>
   </div>
@@ -37,7 +40,7 @@
   <div class="grp grp-ant">
     <span class="lbl"><label for="ant">Antenna</label> <button class="info" data-help="antenna"></button></span>
     <select id="ant"></select>
-      <p class="hint" id="ant-hint"></p>
+      <p class="hint simple-only" id="ant-hint"></p>
       <div id="pat-field" hidden>
         <input id="pat-file" type="file" accept=".out,.txt,.csv,.nec,.maa,text/plain" aria-label="Antenna pattern file">
         <p class="hint">An <b>MMANA-GAL .maa</b> model (we model it in free space at your band's frequency), or your antenna's <b>free-space</b> elevation pattern along the boom: EZNEC far-field table, 4nec2/NEC .out file, or a two-column table of elevation (°) and gain (dBi). The terrain supplies the ground.</p>
@@ -91,12 +94,12 @@
         <div class="card pattern-card">
       <div class="card-head">
         <h3>Where your signal goes <button class="info" data-help="pattern"></button></h3>
-        <div class="seg small" id="view" aria-label="Chart view"><button data-v="polar" class="on" title="Polar chart">Side view</button><button data-v="rect" title="Rectangular chart">Graph</button></div>
+        <div class="seg small" id="view" aria-label="Chart view"><button data-v="polar" class="on" title="Polar chart" data-adv="Polar">Side view</button><button data-v="rect" title="Rectangular chart" data-adv="Rectangular">Graph</button></div>
       </div>
       <div class="legend"><span class="sw fill"></span>Your terrain <span class="sw flat"></span>If it were flat <span class="null-mark">⊗</span>Weak spot <span class="sw lowband"></span>Low angles <span id="pin-legend"></span></div>
       <p class="cursor-read" id="angle-readout" aria-live="polite"></p>
       <div class="chart-wrap"><div id="pattern-chart" class="chart tall"></div><div class="chart-layer" id="pattern-layer" aria-hidden="true"><svg></svg></div></div>
-      <p class="caption" id="pattern-plain"></p>
+      <p class="caption simple-only" id="pattern-plain"></p>
       <div class="angle-reader"><label for="angle-pick">Check an angle</label><input id="angle-pick" type="range" min="0.25" max="90" step="0.25" value="3" aria-label="Inspect elevation angle"><span class="hint">or point at the chart</span></div>
       <details class="tech"><summary>Technical details</summary><p class="caption" id="ringnote"></p><p class="caption" id="pattern-cap"></p></details>
     </div>
@@ -107,11 +110,11 @@
             <div class="row-inline"><label for="region" class="sr-only">Target region</label><select id="region" aria-label="Target region"></select><button class="btn small" id="score-wide" aria-pressed="false">Enlarge</button></div>
           </div>
           <div class="score-grid">
-        <div class="stat"><div class="k">Your terrain compared with flat ground</div><div class="val" id="fom-delta">–</div><div class="sub" id="fom-sub"></div></div>
+        <div class="stat"><div class="k" data-adv="Terrain vs flat, weighted by arrival angle">Your terrain compared with flat ground</div><div class="val" id="fom-delta">–</div><div class="sub" id="fom-sub"></div></div>
         <div class="score-chart-wrap"><div id="aoa-chart" class="chart short"></div></div>
-        <div class="fom-box"><h4>Average strength on this path</h4><ul class="fom-list" id="fom-list"></ul></div>
+        <div class="fom-box"><h4 data-adv="Figure of Merit on this path">Average strength on this path</h4><ul class="fom-list" id="fom-list"></ul></div>
       </div>
-          <p class="caption" id="aoa-plain"></p>
+          <p class="caption simple-only" id="aoa-plain"></p>
           <details class="tech"><summary>Technical details</summary><p class="caption" id="aoa-cap"></p></details>
         </div>
       </div>
@@ -123,7 +126,7 @@
         </div>
         <p class="cursor-read" id="terrain-readout" aria-live="polite"></p>
       <div class="chart-wrap"><div id="terrain-chart" class="chart"></div><div class="chart-layer" id="terrain-layer" aria-hidden="true"><svg></svg></div></div>
-      <p class="caption">A slice through the ground from your antenna outward, seen from the side. Heights are stretched so hills are easy to see.</p>
+      <p class="caption simple-only">A slice through the ground from your antenna outward, seen from the side. Heights are stretched so hills are easy to see.</p>
       <details class="tech"><summary>Technical details</summary><p class="caption" id="terrain-cap"></p><p class="caption prov" id="prov-cap"></p></details>
       </div>
     </section>
@@ -238,7 +241,7 @@
         <p class="answer-head" id="answer-head">Looking up the land around you…</p>
         <p class="answer-sub" id="answer-sub"></p>
       </div>
-      <ul class="facts" id="facts"></ul>
+      <ul class="facts simple-only" id="facts"></ul>
       <button class="btn small wide" id="try-height" hidden>Find the best height for this</button>
       <p class="error" id="error" role="alert" hidden></p>
       <ul class="result-warnings" id="result-warnings"></ul>
@@ -293,7 +296,7 @@
       <ul><li>Choose a height before you buy or build.</li><li>See which parts of the world your land favors.</li><li>Compare spots for portable operating, or before you buy a house.</li></ul></section>
     <section><h3>How do I use it?</h3>
       <ol><li>Set your location.</li><li>Pick a band, an antenna and a height.</li><li>Aim it somewhere and read <b>The short answer</b>.</li></ol>
-      <p>Stuck on a word? Tap the <span class="info demo" aria-hidden="true">i</span> beside it.</p></section>
+      <p>Stuck on a word? Tap the <span class="info demo" aria-hidden="true">i</span> beside it. Know your way around antennas? Switch to <b>Advanced</b> at the top for all the numbers.</p></section>
     <section><h3>What can't it tell me?</h3>
       <p>Whether a band is open today. It also doesn't know about trees, buildings or wiring. Treat the numbers as good estimates, not promises.</p></section>
   </div>
@@ -401,7 +404,7 @@
 
 <script src="/static/vendor/leaflet/leaflet.js"></script>
 <script src="/static/vendor/plotly.min.js"></script>
-<script src="/static/help.js?v=1"></script>
-<script src="/static/app.js?v=27"></script>
+<script src="/static/help.js?v=2"></script>
+<script src="/static/app.js?v=28"></script>
 </body>
 </html>

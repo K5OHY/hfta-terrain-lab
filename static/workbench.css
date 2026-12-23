@@ -382,7 +382,7 @@ details.more .chev { color: var(--muted); }
 .answer-sub { font-size: 13.5px; line-height: 1.5; margin: 6px 0 0; }
 .answer.good .answer-sub b { color: var(--good); }
 .answer.bad .answer-sub b { color: var(--bad); }
-.facts { margin: 12px 0; padding-left: 18px; font-size: 13.5px; line-height: 1.5; }
+.facts { margin: 12px 0 0; padding-left: 18px; font-size: 13.5px; line-height: 1.5; }
 .facts li + li { margin-top: 5px; }
 .tech { margin-top: 8px; font-size: 12.5px; color: var(--muted); }
 .tech > summary { cursor: pointer; font-weight: 600; padding: 4px 0; }
@@ -422,4 +422,15 @@ details.more .chev { color: var(--muted); }
   .intro-foot { margin: 14px -16px 0; padding: 12px 16px; }
   .intro-cols { grid-template-columns: minmax(0, 1fr); }
   .intro-pics { gap: 12px; }
+}
+
+/* Simple / Advanced */
+.level { display: flex; align-items: center; gap: 7px; }
+body.advanced .simple-only { display: none; }
+#try-height { margin-top: 12px; }
+@media (max-width: 1320px) { .wb-side .stat:last-child .val { font-size: 17px; } }
+@media (max-width: 700px) {
+  .wb-top > .info[data-help=location] { order: 6; }
+  .wb-top .loc-chip { flex: 1 1 0; }
+  .wb-top > .level { order: 2; } .wb-top > #units, .wb-top > #copy-link { order: 3; }
 }
