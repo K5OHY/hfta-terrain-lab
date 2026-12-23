@@ -1164,6 +1164,13 @@ function setCursor(a, pinned) {
   drawCursor();
 }
 
+// Inside a weak spot of a curve: over 10 dB below a stronger angle on both sides (the same depth
+// as the marked weak spots). Next to one, a big difference says little about the other curve.
+// Low angles, where flat ground only fades toward the horizon, don't count.
+function inWeakSpot(curve, i, depth = 10) {
+  return Math.min(Math.max(...curve.slice(0, i + 1)), Math.max(...curve.slice(i))) - curve[i] > depth;
+}
+
 // The advantage over flat ground, in a label beside the point being read.
 function cursorBadge(svg, x, y, big, small, tone) {
   const box = $("pattern-layer"), W = box.clientWidth, H = box.clientHeight, h = 50;
@@ -1205,8 +1212,9 @@ function drawCursor() {
   svgEl(svg, "circle", { cx: fx, cy: fy, r: 4.5, fill: AMBER, stroke: "#0e151c", "stroke-width": 2 });
   svgEl(svg, "circle", { cx: dx, cy: dy, r: 5.5, fill: NAVY, stroke: "#0e151c", "stroke-width": 2 });
   const n1 = (v) => v.toFixed(1).replace("-", "−"), diff = g - f;
-  const tone = diff >= LITTLE_DB ? "good" : diff <= -LITTLE_DB ? "bad" : "even";
-  const words = tone === "good" ? "stronger than flat" : tone === "bad" ? "weaker than flat" : "about the same as flat";
+  const flatWeak = diff >= LITTLE_DB && inWeakSpot(last.flat, i), ownWeak = diff <= -LITTLE_DB && inWeakSpot(last.gain, i);
+  const tone = flatWeak ? "even" : diff >= LITTLE_DB ? "good" : diff <= -LITTLE_DB ? "bad" : "even";
+  const words = flatWeak ? "but flat has a weak spot" : ownWeak ? "a weak spot in your signal" : tone === "good" ? "stronger than flat" : tone === "bad" ? "weaker than flat" : "about the same as flat";
   cursorBadge(svg, dx, dy, `${sign(diff)} dB`, `${words} at ${a}°${est ? " (estimate)" : ""}`, tone);
   $("angle-readout").innerHTML = `At ${a}°: yours <b>${n1(g)}</b>, flat <b>${n1(f)}</b> dBi, <b class="${tone}">${sign(diff)} dB</b>` +
     (est ? ' <span class="muted" title="Estimate">≈</span>' : "");
@@ -1368,7 +1376,7 @@ function drawScore() {
     { type: "scatter", mode: "lines", x: idx.map((i) => A[i]), y: idx.map((i) => d.flat[i]), line: { color: AMBER, dash: "dash", width: 2 },
       hovertemplate: "%{y:.1f} dBi<extra>Flat ground</extra>" },
     { type: "scatter", mode: "lines", x: idx.map((i) => A[i]), y: idx.map((i) => d.gain[i]), line: { color: NAVY, width: 2.6 },
-      customdata: idx.map((i) => sign(d.gain[i] - d.flat[i])), hovertemplate: "%{y:.1f} dBi, <b>%{customdata} dB vs flat</b><extra>Your terrain</extra>" },
+      customdata: idx.map((i) => `<b>${sign(d.gain[i] - d.flat[i])} dB vs flat</b>${d.gain[i] - d.flat[i] >= LITTLE_DB && inWeakSpot(d.flat, i) ? " (flat is weak here)" : ""}`), hovertemplate: "%{y:.1f} dBi, %{customdata}<extra>Your terrain</extra>" },
   ];
   const rows = [["Your terrain", NAVY, "solid", q.fom_terrain_dbi], ["Flat ground", AMBER, "dashed", q.fom_flat_dbi]];
   pins.forEach((p, i) => {
