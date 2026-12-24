@@ -8,7 +8,7 @@
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 28 28'%3E%3Crect width='28' height='28' rx='6' fill='%230e151c'/%3E%3Cpath d='M3 22 L10 13 L14 17 L19 9 L25 22 Z' fill='none' stroke='%23f0a63a' stroke-width='2.4' stroke-linejoin='round'/%3E%3C/svg%3E">
   <link rel="stylesheet" href="/static/vendor/leaflet/leaflet.css">
   <link rel="stylesheet" href="/static/style.css?v=21">
-  <link rel="stylesheet" href="/static/workbench.css?v=11">
+  <link rel="stylesheet" href="/static/workbench.css?v=12">
 </head>
 <body>
 <a class="skip-link" href="#results">Skip to results</a>
@@ -43,7 +43,7 @@
       <p class="hint simple-only" id="ant-hint"></p>
       <div id="pat-field" hidden>
         <input id="pat-file" type="file" accept=".out,.txt,.csv,.nec,.maa,text/plain" aria-label="Antenna pattern file">
-        <p class="hint">An <b>MMANA-GAL .maa</b> model (we model it in free space at your band's frequency), or your antenna's <b>free-space</b> elevation pattern along the boom: EZNEC far-field table, 4nec2/NEC .out file, or a two-column table of elevation (°) and gain (dBi). The terrain supplies the ground.</p>
+        <p class="hint">An <b>MMANA-GAL .maa</b> model (we model it in free space at your band's frequency), or your antenna's <b>free-space</b> elevation pattern along the boom: EZNEC far-field table, 4nec2/NEC .out file, or a two-column table of elevation (°) and gain (dBi). It must be a <b>horizontal</b> antenna. The terrain supplies the ground.</p>
         <div id="pat-check" class="pro-check" hidden></div>
       </div>
   </div>
@@ -406,6 +406,6 @@
 <script src="/static/vendor/leaflet/leaflet.js"></script>
 <script src="/static/vendor/plotly.min.js"></script>
 <script src="/static/help.js?v=7"></script>
-<script src="/static/app.js?v=38"></script>
+<script src="/static/app.js?v=39"></script>
 </body>
 </html>

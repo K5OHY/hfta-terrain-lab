@@ -881,6 +881,7 @@ async function loadPattern(file) {
       `Free-space gain ${c.gain_0_dbi.toFixed(2)} dBi at the horizon` +
       (c.peak_deg > 0 ? `, peak ${c.peak_dbi.toFixed(2)} dBi at ${c.peak_deg}°` : "") +
       (c.half_power_deg !== null ? `; 3 dB down at ${c.half_power_deg}°` : "") +
+      c.warnings.map((w) => `<p class="warn">${escapeHtml(w)}</p>`).join("") +
       `<ul>${c.notes.map((n) => `<li>${escapeHtml(n)}</li>`).join("")}</ul>`;
     showError(null);
     schedule(0);

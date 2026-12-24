@@ -420,6 +420,7 @@ def analyze(r: Request):
         if pf and abs(pf - freq) / freq > 0.03:
             warnings.append(f"The pattern was modeled at {pf:g} MHz but this analysis is at {freq:g} MHz. "
                             "Use a pattern modeled on this band.")
+        warnings += imported["warnings"]
     elif info["kind"] == "horizontal":
         warnings.append("Generic antenna model; element count alone does not specify a manufacturer's pattern.")
         model_label = "OpenHFTA · generic antenna"
