@@ -20,8 +20,8 @@ const norm360 = (d) => ((Math.round(d) % 360) + 360) % 360;
 
 // ------------------------------------------------------------------ state
 const S = {
-  src: "map", lat: 41.43889, lon: -73.40383, brg: 45, ant: "3el", band: "20m",
-  n: 1, hs: [70],                     // antenna heights in feet, bottom to top
+  src: "map", lat: 41.43889, lon: -73.40383, brg: 45, ant: "dipole", band: "20m",
+  n: 1, hs: [40],                     // antenna heights in feet, bottom to top
   soil: "average", dist: 4.4, low: [1, 10], high: [10, 25], custom: "", move: 0, diff: true,
   units: "ft", view: "polar", profile_text: null, profile_name: null, mhz: null,   // mhz: exact frequency, null = band preset
   region: null,                       // Figure of Merit target region; null = the one the beam points at
@@ -54,7 +54,7 @@ function readHash() {
   if (num("lat") !== null) S.lat = num("lat");
   if (num("lon") !== null) S.lon = num("lon");
   if (num("brg") !== null) S.brg = norm360(num("brg"));
-  if (p.get("ant")) S.ant = p.get("ant") === "custom" ? "3el" : p.get("ant");   // a pattern file can't travel in a link
+  if (p.get("ant")) S.ant = p.get("ant") === "custom" ? "dipole" : p.get("ant");   // a pattern file can't travel in a link
   if (p.get("band")) S.band = p.get("band").toLowerCase();
   if (p.get("h")) {
     const hs = p.get("h").split(",").map(Number).filter((x) => x >= 0).slice(0, 4);
@@ -385,7 +385,7 @@ function setAntenna(id) {
   if (!was && now) { horizSaved = { n: S.n, hs: S.hs.slice() }; }
   S.ant = id;
   if (now) { S.n = 1; S.hs = [VERT_DEFAULT_FT[id]]; }
-  else if (was) { S.n = horizSaved?.n || 1; S.hs = horizSaved?.hs || [70]; segment("stack", S.n, (v) => setStack(+v)); }
+  else if (was) { S.n = horizSaved?.n || 1; S.hs = horizSaved?.hs || [40]; segment("stack", S.n, (v) => setStack(+v)); }
   kindUI();
   buildHeights();
   schedule();
@@ -1013,7 +1013,7 @@ async function init() {
   if (!options.antennas.some((a) => a.id === S.ant)) {
     // links to a vertical (now hidden) open as a dipole at a sensible height
     if (isVert(S.ant)) { S.ant = "dipole"; S.n = 1; S.hs = [S.hs[0] >= 10 ? S.hs[0] : 35]; }
-    else S.ant = "3el";
+    else S.ant = "dipole";
   }
   if (!options.bands.includes(S.band)) S.band = "20m";
   $("ant").value = S.ant; $("soil").value = S.soil;
