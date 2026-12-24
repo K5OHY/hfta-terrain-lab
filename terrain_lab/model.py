@@ -408,6 +408,9 @@ def analyze(r: Request):
         src = "an MMANA model run in NEC" if modeled.get("by_band") else "our NEC design"
         warnings.append(f"Modeled antenna: {src}, {entry['free_space_gain_dbi']:.1f} dBi in free space, "
                         f"front-to-back {entry['front_to_back_db']:.0f} dB. A real build can differ.")
+        if min(heights) + 0.5 < loop_min_ft(r.ant, freq):
+            warnings.append(f"This loop is too low to build: on {r.band.upper()} its bottom wire would be under {LOOP_CLEAR_FT:.0f} ft. "
+                            f"Set the height to {math.ceil(loop_min_ft(r.ant, freq))} ft or more.")
     elif imported:
         model_label = "OpenHFTA · imported pattern"
         model_note = ("Up to 34.5° the curve is OpenHFTA's terrain model with your antenna's free-space pattern in "
@@ -417,6 +420,7 @@ def analyze(r: Request):
         if pf and abs(pf - freq) / freq > 0.03:
             warnings.append(f"The pattern was modeled at {pf:g} MHz but this analysis is at {freq:g} MHz. "
                             "Use a pattern modeled on this band.")
+        warnings += imported["warnings"]
     elif info["kind"] == "horizontal":
         warnings.append("Generic antenna model; element count alone does not specify a manufacturer's pattern.")
         model_label = "OpenHFTA · generic antenna"
@@ -489,6 +493,15 @@ def analyze(r: Request):
     return out
 
 
+LOOP_CLEAR_FT = 7.0      # lowest sensible height for a loop's bottom wire, clear of people
+
+
+def loop_min_ft(ant, freq):
+    """Lowest height a standing loop can be set to (its height is measured to a point inside it), else 0."""
+    below = LIBRARY.get(ant, {}).get("design", {}).get("below_wl")
+    return below * 983.571 / freq + LOOP_CLEAR_FT if below else 0.0
+
+
 def height_scan(r: Request, should_stop=None):
     """Site score at a range of antenna heights, for the current heading, band and region.
 
@@ -509,7 +522,7 @@ def height_scan(r: Request, should_stop=None):
     d_src, h_src, _, _ = get_profile(r)
     top = max(heights)
     wavelength_ft = 983.571 / freq
-    lo, hi = max(10.0, 0.15 * wavelength_ft), min(400.0, 2.5 * wavelength_ft)
+    lo, hi = max(10.0, 0.15 * wavelength_ft, loop_min_ft(r.ant, freq)), min(400.0, 2.5 * wavelength_ft)
     scan = sorted({round(float(x)) for x in np.linspace(lo, hi, 25)} | {round(top)})
     rows = []
     for h in scan:
@@ -571,6 +584,10 @@ def plan_station(r: Request, bands, regions, max_ft=100.0, should_stop=None):
     soil, top = soil_name(r), max(base_heights)
     step = 10 if max_ft <= 120 else 20
     scan = [float(h) for h in range(20, int(max_ft) + 1, step)]
+    need = max(loop_min_ft(r.ant, BANDS[b]) for b in bands)
+    scan = [h for h in scan if h >= need]
+    if not scan:
+        raise InputError(f"This loop needs at least {need:.0f} ft on {max(bands, key=lambda b: 1 / BANDS[b]).upper()}. Raise the tallest height or pick higher bands.")
     if len(scan) * len(bands) * len(regions) > PLAN_MAX_RUNS:
         raise InputError("That's too many combinations for one plan. Pick fewer bands or regions, or a lower tallest height.")
 
@@ -716,6 +733,8 @@ def options():
                           "group": ("vertical" if k in vertical.VERTICALS else "import" if k == CUSTOM
                                     else "modeled" if k in LIBRARY else "hfta"),
                           "gain_dbi": LIBRARY[k]["free_space_gain_dbi"] if k in LIBRARY else None,
+                          "loop_wl": ([LIBRARY[k]["design"]["below_wl"], LIBRARY[k]["design"]["above_wl"]]
+                                      if "below_wl" in LIBRARY.get(k, {}).get("design", {}) else None),
                           "height": (vertical.HEIGHT_LABEL[vertical.VERTICALS[k][2]]
                                      if k in vertical.VERTICALS else "Height")}
                          for k, v in ANTENNAS.items()],

@@ -14,7 +14,8 @@ Accepted input:
   Tot dB"), a spreadsheet CSV, or two plain columns (elevation°, gain dBi).
 
 Horizontal polarization is used where the file gives it, as the engine models
-horizontal antennas.
+horizontal antennas. A mostly vertical antenna is refused, a partly vertical one
+gets a warning, and so does a file that doesn't say (one unlabeled gain column).
 """
 
 import re
@@ -25,6 +26,7 @@ from . import maa
 
 FLOOR_DB = -60.0           # NEC writes -999.99 for "no field"
 MAX_STEP_DEG = 5.0
+LEFT_OUT_DB = 0.5          # warn when dropping the vertical part weakens the signal by this much
 MIN_TOP_DEG = 35.0         # the engine needs the pattern at least up to here
 
 _NUM = r"[-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?"
@@ -32,6 +34,10 @@ _NUM = r"[-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?"
 
 class PatternError(ValueError):
     pass
+
+
+VERTICAL = ("This pattern is mostly vertically polarized. The terrain engine models "
+            "horizontal antennas, so use a horizontal antenna's pattern.")
 
 
 def _floats(line):
@@ -153,13 +159,22 @@ def _parse_table(text):
              f"{'the ' + kind + ' column' if header else 'column ' + str(gain_col + 1)}."]
     if v is not None and h is not None:
         return e, v, h, np.maximum(v, h) if gain_col in (vcol, hcol) else g, notes
-    return e, None, g, g, notes
+    if v is not None or h is not None:
+        g = v if h is None else h
+        # only one polarization is labeled; a total column, if there is one, gives the other
+        tcol = next((j for j, c in enumerate(cols) if j not in (ang_col, vcol, hcol) and c.startswith("tot")), None)
+        t = pick(tcol)
+        if t is None:
+            return e, v, h, g, notes
+        rest = 10 * np.log10(np.maximum(10 ** (t / 10) - 10 ** (g / 10), 10 ** (FLOOR_DB / 10)))
+        return (e, g, rest, t, notes) if h is None else (e, rest, h, t, notes)
+    return e, None, None, g, notes
 
 
 def parse(text, filename="", freq_mhz=None):
     """Free-space gain (dBi) at 0..90° elevation, 1° steps, plus what was read.
 
-    Returns a dict: elev_deg, gain_dbi, peak_dbi, peak_deg, freq_mhz, format, notes.
+    Returns a dict: elev_deg, gain_dbi, peak_dbi, peak_deg, freq_mhz, format, notes, warnings.
     Raises PatternError with a plain-language reason when the file can't be used.
     """
     if not text or not text.strip():
@@ -183,13 +198,22 @@ def parse(text, filename="", freq_mhz=None):
                            "columns: elevation in degrees and gain in dBi.")
     e, v, h, tot, notes = got
     use = h if h is not None else tot
-    pol = "horizontal polarization" if (h is not None and v is not None) else "the gain column"
+    pol = "horizontal polarization" if h is not None else "the gain column"
+    warnings = []
     use = np.maximum(np.asarray(use, float), FLOOR_DB)
     if v is not None and h is not None:
         i = int(np.argmax(tot))
         if v[i] > h[i]:
-            raise PatternError("This pattern is mostly vertically polarized. The terrain engine models "
-                               "horizontal antennas, so use a horizontal antenna's pattern.")
+            raise PatternError(VERTICAL)
+        lost = 10 * np.log10(10 ** (float(v[i]) / 10) + 10 ** (float(h[i]) / 10)) - float(h[i])
+        if lost >= LEFT_OUT_DB:
+            warnings.append(f"This antenna is partly vertical. Only its horizontal part is used here, which is {lost:.1f} dB "
+                            "weaker than the whole signal at its strongest angle.")
+    elif v is not None:
+        raise PatternError(VERTICAL)
+    elif h is None:
+        warnings.append("This file doesn't say whether the antenna is horizontal or vertical, so the site can't check. "
+                        "The results are only right for a horizontal antenna.")
     # mirror the lower half onto the upper half where only negatives are given (a horizontal
     # antenna in free space is symmetric about the horizon), then keep 0..90
     up = {round(float(x), 4): float(y) for x, y in zip(e, use) if x >= 0}
@@ -229,7 +253,7 @@ def parse(text, filename="", freq_mhz=None):
             "peak_dbi": round(float(gg[pk]), 2), "peak_deg": float(ee[pk]),
             "gain_0_dbi": round(float(gg[0]), 2),
             "half_power_deg": _half_power(grid, out),
-            "freq_mhz": maa_freq or _freq(text), "format": fmt, "notes": notes, "filename": filename}
+            "freq_mhz": maa_freq or _freq(text), "format": fmt, "notes": notes, "warnings": warnings, "filename": filename}
 
 
 def _half_power(grid, db):

@@ -19,6 +19,7 @@ import nec
 
 WL = nec.WL
 R_TUBE = 0.0095 / WL      # 19 mm average tubing diameter at 20 m, in wavelengths
+DELTA_EFFECTIVE = 0.30    # share of the delta loop's height, from the bottom wire up
 R_WIRE = 0.001 / WL       # about #12 wire
 
 
@@ -182,6 +183,25 @@ def quad(n, spacing_wl):
     return build(p), {"spacing_wl": spacing_wl, "perimeters_wl": [round(float(v), 4) for v in p]}
 
 
+def delta():
+    """Full-wave equilateral triangle in the y-z plane, point up, fed at the center of the bottom wire.
+
+    That feed point makes it horizontally polarized broadside. z = 0 is DELTA_EFFECTIVE of the
+    way up: treated as a point there, as the engine does, it matches the whole loop in NEC
+    over average ground within 0.3 dB rms at 2-34 deg (bottom wire 0.45 to 1.2 wavelengths up).
+    So the app's height is measured to that point.
+    """
+    def build(perim):
+        s = perim / 3 * WL
+        h = s * math.sqrt(3) / 2
+        lo, hi, r, k = -DELTA_EFFECTIVE * h, (1 - DELTA_EFFECTIVE) * h, R_WIRE * WL, seg(perim / 3)
+        return [(0, -s / 2, lo, 0, s / 2, lo, r, k), (0, s / 2, lo, 0, 0, hi, r, k),
+                (0, 0, hi, 0, -s / 2, lo, r, k)], (1, k // 2 + 1)
+    p = resonate(build, 0.98, 1.12)
+    h = p / 3 * math.sqrt(3) / 2
+    return build(p), {"perimeter_wl": round(p, 4), "above_wl": round((1 - DELTA_EFFECTIVE) * h, 4), "below_wl": round(DELTA_EFFECTIVE * h, 4)}
+
+
 def lpda(f_lo=13.5, f_hi=30.0, tau=0.90, sigma=0.06, z0=200.0):
     """Carrel log-periodic dipole array for 13.5-30 MHz, fed at the short end with a crossed line.
 
@@ -216,6 +236,7 @@ LIBRARY = [
     # id, label, builder, note
     ("ref_dipole", "Dipole (NEC reference)", lambda: dipole(), "check only"),
     ("inv_v", "Inverted V (120° apex)", lambda: inverted_v(120), "Common wire antenna; legs droop 30°."),
+    ("delta", "Delta loop (bottom-fed)", lambda: delta(), "Full-wave triangle, point up, fed at the bottom center."),
     ("moxon", "Moxon rectangle", lambda: moxon(), "Compact 2-element wire beam."),
     ("quad2", "2-element quad", lambda: quad(2, 0.14), "Cubical quad, 0.14 λ spacing."),
     ("quad3", "3-element quad", lambda: quad(3, 0.17), "Cubical quad, 0.34 λ boom."),

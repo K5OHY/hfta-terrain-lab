@@ -233,6 +233,7 @@ h3 { font-size: 14.5px; font-weight: 600; }
 .quality { font-size: 13px; }
 .pro-check { background: var(--card-2); border-color: var(--line); }
 .pro-check.bad { border-color: #5a2a2a; }
+.pro-check .warn { margin: 6px 0; color: var(--amber, #f2a93b); }
 .methodology p { color: var(--muted); line-height: 1.6; margin: 6px 0 0; }
 .methodology { font-size: 13px; }
 .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }

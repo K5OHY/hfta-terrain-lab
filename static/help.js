@@ -6,9 +6,9 @@ const HELP = {
   // setup strip
   location: ["Location", "Where the antenna stands. The tool looks up the real shape of the land from this spot outward. It matters: moving a few hundred feet can change the answer."],
   band: ["Band", "The part of the radio spectrum you'll use, named by its wavelength in meters. 20M is a good all-round choice for long distance. The same hill affects each band differently, so check every band you care about."],
-  antenna: ["Antenna", "Pick the closest match to what you have or want. A dipole is a simple wire. A Yagi is a beam: more elements focus more signal one way. Only horizontal antennas are listed. A vertical depends heavily on the soil and radials under it, and we don't yet have a model for that we trust."],
-  tower: ["Height above ground", "How high the antenna is above the dirt right below it. It doesn't have to be a tower: a mast, a roof or a tree counts. 2, 3 or 4 means that many identical antennas stacked one above another and fed together."],
-  aim: ["Aim at", "The compass direction to study: 0° is north, 90° east, 180° south, 270° west. A beam points this way. A dipole sends most of its signal broadside, meaning at right angles to the wire, so aim it that way here."],
+  antenna: ["Antenna", "Pick the closest match to what you have or want. A dipole is a simple wire. The delta loop is fed at the center of the bottom wire; fed at a corner it acts mostly like a vertical, which this page can't check. A Yagi is a beam: more elements focus more signal one way. Only horizontal antennas are listed. A vertical depends heavily on the soil and radials under it, and we don't yet have a model for that we trust."],
+  tower: ["Height above ground", "How high the antenna is above the dirt right below it. It doesn't have to be a tower: a mast, a roof or a tree counts. 2, 3 or 4 means that many identical antennas stacked one above another and fed together. For a delta loop it's a point about a third of the way up the triangle, and the line under the box says where the wires end up."],
+  aim: ["Aim at", "The compass direction to study: 0° is north, 90° east, 180° south, 270° west. A beam points this way. A dipole or delta loop sends most of its signal broadside, meaning at right angles to the wire, so aim it that way here."],
   quickaim: ["Quick aim", "The direction from your location to each part of the world, along the shortest path. Click one to aim there, and the score answers for that place. S. Africa means the southern end of the continent."],
 
   level: ["Simple or Advanced", "Both use exactly the same calculations. Simple explains the result in plain words. Advanced opens the technical numbers and notes and leaves out the beginner explanations. Your choice is remembered."],
@@ -50,6 +50,7 @@ const HELP = {
 const ANT_HELP = {
   dipole: "A simple wire, fed in the middle.",
   inv_v: "Wire high in the middle, legs sloping down.",
+  delta: "A triangle of wire from one tall pole, fed at the bottom.",
   "2el": "A small beam you turn to aim.", "3el": "A popular beam. You turn it to aim.",
   "4el": "A larger beam with more focus.", "5el": "A long beam with strong focus.",
   "6el": "A long beam with strong focus.", "8el": "A very long beam with a narrow focus.",
@@ -58,7 +59,7 @@ const ANT_HELP = {
   quad2: "A beam made of two wire loops.", quad3: "A beam made of three wire loops.",
   lpda: "One beam that covers many bands.", custom: "Use your own antenna model file.",
 };
-const WIRE_ANTENNAS = ["dipole", "inv_v"];
+const WIRE_ANTENNAS = ["dipole", "inv_v", "delta"];
 
 // One small bubble shared by every icon. It works with a mouse, a finger and the keyboard,
 // and sits on the page itself so a panel's edge can't cut it off.

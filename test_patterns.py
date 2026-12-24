@@ -67,6 +67,28 @@ class Parse(unittest.TestCase):
         with self.assertRaisesRegex(patterns.PatternError, "vertically"):
             patterns.parse(txt)
 
+    def _csv(self, header, *gains):
+        return header + "\n" + "".join(",".join(map(str, (a, *gains))) + "\n" for a in range(0, 91))
+
+    def test_unknown_polarization_warns(self):
+        for txt in (self._csv("elevation,gain dBi", 2.1), "".join(f"{a} 2.1\n" for a in range(0, 91))):
+            self.assertIn("horizontal or vertical", patterns.parse(txt)["warnings"][0])
+        self.assertEqual(patterns.parse(self._csv("elevation,hor dB", 2.1))["warnings"], [])
+
+    def test_only_vertical_gain_rejected(self):
+        for txt in (self._csv("elevation,vert dB", 2.1), self._csv("elevation,vert dB,total", 2.0, 2.1)):
+            with self.assertRaisesRegex(patterns.PatternError, "vertically"):
+                patterns.parse(txt)
+
+    def test_partly_vertical_says_what_is_left_out(self):
+        # a dipole tilted 40 degrees: V -1.7, H -0.2, total 2.2 dBi
+        for txt in (self._csv("elevation,vert,hor,total", -1.7, -0.2, 2.12), self._csv("elevation,hor,total", -0.2, 2.12)):
+            p = patterns.parse(txt)
+            self.assertIn("2.3 dB weaker", p["warnings"][0])
+            self.assertAlmostEqual(p["gain_0_dbi"], -0.2)
+        self.assertEqual(patterns.parse(self._csv("elevation,vert,hor,total", -20, 2.1, 2.13))["warnings"], [])
+        self.assertEqual(patterns.parse(EZNEC)["warnings"], [])
+
 
 @unittest.skipUnless(HAVE_PAT, "patched OpenHFTA core (tools/userpat) not built")
 class PatchedCore(unittest.TestCase):
@@ -145,7 +167,7 @@ class Library(unittest.TestCase):
 
     def test_listed_and_runs(self):
         ids = {a["id"]: a for a in model.options()["antennas"]}
-        for k in ("inv_v", "moxon", "hexbeam", "quad2", "quad3", "lpda", "yagi7", "yagi10"):
+        for k in ("inv_v", "delta", "moxon", "hexbeam", "quad2", "quad3", "lpda", "yagi7", "yagi10"):
             self.assertEqual(ids[k]["group"], "modeled")
             r = model.analyze(model.Request(profile_text=self.FLAT, ant=k, band="20m", h_ft=70))
             self.assertEqual(r["model"]["label"], "OpenHFTA · modeled antenna")
@@ -159,6 +181,14 @@ class Library(unittest.TestCase):
         self.assertIn("4.5 dBi", a["warnings"][0])
         with self.assertRaisesRegex(model.InputError, "modeled for"):
             model.analyze(model.Request(profile_text=self.FLAT, ant="hexbeam", band="30m", h_ft=40))
+
+    def test_delta_loop_height(self):
+        r = lambda **k: model.Request(profile_text=self.FLAT, ant="delta", **k)
+        low = model.loop_min_ft("delta", 14.15)
+        self.assertTrue(12 < low < 15)
+        self.assertEqual(model.loop_min_ft("quad2", 14.15), 0)
+        self.assertTrue(any("too low" in w for w in model.analyze(r(band="40m", h_ft=15))["warnings"]))
+        self.assertFalse(any("too low" in w for w in model.analyze(r(band="20m", h_ft=30))["warnings"]))
 
     def test_gain_order(self):
         g = {k: v["free_space_gain_dbi"] for k, v in model.LIBRARY.items()}

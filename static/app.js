@@ -20,8 +20,8 @@ const norm360 = (d) => ((Math.round(d) % 360) + 360) % 360;
 
 // ------------------------------------------------------------------ state
 const S = {
-  src: "map", lat: 41.43889, lon: -73.40383, brg: 45, ant: "3el", band: "20m",
-  n: 1, hs: [70],                     // antenna heights in feet, bottom to top
+  src: "map", lat: 41.43889, lon: -73.40383, brg: 45, ant: "dipole", band: "20m",
+  n: 1, hs: [40],                     // antenna heights in feet, bottom to top
   soil: "average", dist: 4.4, low: [1, 10], high: [10, 25], custom: "", move: 0, diff: true,
   units: "ft", view: "polar", profile_text: null, profile_name: null, mhz: null,   // mhz: exact frequency, null = band preset
   region: null,                       // Figure of Merit target region; null = the one the beam points at
@@ -54,7 +54,7 @@ function readHash() {
   if (num("lat") !== null) S.lat = num("lat");
   if (num("lon") !== null) S.lon = num("lon");
   if (num("brg") !== null) S.brg = norm360(num("brg"));
-  if (p.get("ant")) S.ant = p.get("ant") === "custom" ? "3el" : p.get("ant");   // a pattern file can't travel in a link
+  if (p.get("ant")) S.ant = p.get("ant") === "custom" ? "dipole" : p.get("ant");   // a pattern file can't travel in a link
   if (p.get("band")) S.band = p.get("band").toLowerCase();
   if (p.get("h")) {
     const hs = p.get("h").split(",").map(Number).filter((x) => x >= 0).slice(0, 4);
@@ -370,6 +370,11 @@ function stackNote() {
   else if (S.n > 1 && hs.some((h, i) => i && h - hs[i - 1] < lamFt / 2 - 0.5))
     note.textContent = `Spacing is under a half wavelength on ${S.band.toUpperCase()} (${fmtLen(lamFt / 2)} ${u()}). Coupling between antennas isn't modeled, so treat this as rough.`;
   else if (S.n > 1) note.textContent = "Fed together, with equal power.";
+  else if (antInfo(S.ant)?.loop_wl) {   // a loop's height is a point inside it, so say where its wires are
+    const [below, above] = antInfo(S.ant).loop_wl.map((x) => x * lamFt), len = (ft) => `${Math.round(toDisp(ft))} ${u()}`;
+    note.textContent = S.hs[0] - below < 6.5 ? `Too low for ${S.band.toUpperCase()}: use ${Math.ceil(toDisp(below + 7))} ${u()} or more.`
+      : `On ${S.band.toUpperCase()}: bottom wire at ${len(S.hs[0] - below)}, top at ${len(S.hs[0] + above)}.`;
+  }
   const old = $("heights").querySelector(":scope > .hint");
   if (old) old.remove();
   if (note.textContent) $("heights").appendChild(note);
@@ -380,7 +385,7 @@ function setAntenna(id) {
   if (!was && now) { horizSaved = { n: S.n, hs: S.hs.slice() }; }
   S.ant = id;
   if (now) { S.n = 1; S.hs = [VERT_DEFAULT_FT[id]]; }
-  else if (was) { S.n = horizSaved?.n || 1; S.hs = horizSaved?.hs || [70]; segment("stack", S.n, (v) => setStack(+v)); }
+  else if (was) { S.n = horizSaved?.n || 1; S.hs = horizSaved?.hs || [40]; segment("stack", S.n, (v) => setStack(+v)); }
   kindUI();
   buildHeights();
   schedule();
@@ -876,6 +881,7 @@ async function loadPattern(file) {
       `Free-space gain ${c.gain_0_dbi.toFixed(2)} dBi at the horizon` +
       (c.peak_deg > 0 ? `, peak ${c.peak_dbi.toFixed(2)} dBi at ${c.peak_deg}°` : "") +
       (c.half_power_deg !== null ? `; 3 dB down at ${c.half_power_deg}°` : "") +
+      c.warnings.map((w) => `<p class="warn">${escapeHtml(w)}</p>`).join("") +
       `<ul>${c.notes.map((n) => `<li>${escapeHtml(n)}</li>`).join("")}</ul>`;
     showError(null);
     schedule(0);
@@ -1008,7 +1014,7 @@ async function init() {
   if (!options.antennas.some((a) => a.id === S.ant)) {
     // links to a vertical (now hidden) open as a dipole at a sensible height
     if (isVert(S.ant)) { S.ant = "dipole"; S.n = 1; S.hs = [S.hs[0] >= 10 ? S.hs[0] : 35]; }
-    else S.ant = "3el";
+    else S.ant = "dipole";
   }
   if (!options.bands.includes(S.band)) S.band = "20m";
   $("ant").value = S.ant; $("soil").value = S.soil;
@@ -1759,7 +1765,7 @@ function drawPlan() {
     q.paths.map((p, j) => `<td class="${p.terrain_vs_flat_db >= 1 ? "pos" : p.terrain_vs_flat_db <= -1 ? "neg" : ""}${edge(j)}">${sign(p.terrain_vs_flat_db)}</td>`).join("") + "</tr></tfoot>";
   const odd = q.paths.filter((p) => p.one_foot_db >= 1);
   $("plan-notes").textContent = "dB below the best height for each path. Click a cell to open that path." +
-    (last.req.ant === "dipole" || last.req.ant === "inv_v" ? " A dipole that can't turn is only broadside to two opposite directions; each path here assumes it faces the region." : "") +
+    (last.req.ant === "dipole" || last.req.ant === "inv_v" || last.req.ant === "delta" ? " A wire antenna that can't turn is only broadside to two opposite directions; each path here assumes it faces the region." : "") +
     (stack ? " The stack keeps its proportions." : "") +
     (odd.length ? ` At ${len(q.pick_ft)}, moving 1 ft changes ${odd.map((p) => `${p.region_name} on ${p.band.toUpperCase()}`).join(", ")} by 1 dB or more, so treat those as rough.` : "") +
     (q.skipped.length ? ` Left out, no arrival-angle statistics: ${q.skipped.map((p) => `${p.region_name} on ${p.band.toUpperCase()}`).join(", ")}.` : "");
