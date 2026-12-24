@@ -454,3 +454,37 @@ body.advanced .simple-only { display: none; }
 .cursor-read .pos { color: var(--good); }
 .cursor-read .neg { color: var(--bad); }
 .release { border: 1px solid var(--accent); border-radius: 999px; background: none; color: var(--accent); font: 600 11.5px/1 Inter, system-ui, sans-serif; padding: 4px 9px; cursor: pointer; }
+
+/* fitting more on a laptop screen: explanations fold under each chart, headers take one line */
+.folds { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 18px; margin-top: 6px; }
+.folds details { margin: 0; }
+.folds details[open] { flex: 1 1 100%; }
+.folds .angle-reader { flex: 1 1 170px; margin: 0; }
+.folds .angle-reader input { min-width: 90px; }
+.how > summary { font-size: 12.5px; font-weight: 600; color: var(--muted); cursor: pointer; }
+.how .caption { margin: 4px 0 6px; }
+body:not(.has-saved) .fom-box { display: none; }
+#aoa-why { margin: 6px 0 0; font-size: 12.5px; line-height: 1.45; }
+#pins-empty { display: none; }
+@media (min-width: 1001px) {
+  .wb-top { padding-top: 6px; padding-bottom: 6px; }
+  .wb-setup { padding-top: 8px; padding-bottom: 8px; row-gap: 6px; }
+  .grp-heading #compass { width: 46px; height: 46px; }
+  .grp-heading .heading { grid-template-columns: 46px auto; }
+  .wb-body { padding-top: 6px; }
+  .wb-main, .tabpanel, .wb-grid2 { gap: 10px; }
+  .wb-tabs [role=tab] { padding: 7px 14px; }
+  .card { padding: 10px 14px; }
+  .hero { padding: 12px 14px; }
+  .hero h2 { font-size: 17px; }
+  body:not(.has-saved) #angle-readout, body:not(.has-saved) #aoa-readout { min-height: 25px; }
+  .score-card .card-head { flex-wrap: nowrap; }
+  .score-card .card-head h3 { white-space: nowrap; }
+  .score-card .score-grid { gap: 4px; }
+  .score-card .score-grid .stat { padding: 7px 12px; }
+  .terrain-card .card-head { margin-bottom: 0; }
+  .terrain-card #terrain-readout { margin: 0 0 0 auto; }
+  .pattern-card .chart.tall { height: clamp(270px, calc(100vh - 630px), 420px); }
+  .score-card:not(.wide) .chart.short { height: clamp(200px, calc(100vh - 700px), 350px); }
+  .terrain-card .chart { height: clamp(145px, calc(100vh - 800px), 240px); }
+}

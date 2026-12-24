@@ -1263,7 +1263,7 @@ function readingHtml(i, used) {
   const p = pins[pins.length - 1], sd = p && g - p.gain[i];
   return `<span><b class="big ${tone}">${sign(diff)} dB</b> vs flat${flatWeak ? " (flat has a weak spot)" : ownWeak ? " (your weak spot)" : ""}</span>` +
     (p ? `<span><b class="big ${toneOf(sd)}">${sign(sd)} dB</b> vs ${pins.length > 1 ? "last saved" : "saved"}</span>` : "") +
-    `${at}<span class="muted">yours ${n1(g)}, flat ${n1(f)} dBi</span>${share}${keep}`;
+    `${at}${share || `<span class="muted">yours ${n1(g)}, flat ${n1(f)} dBi</span>`}${keep}`;
 }
 
 function drawReading(svg, [x1, y1, x2, y2], dots) {
@@ -1273,6 +1273,7 @@ function drawReading(svg, [x1, y1, x2, y2], dots) {
 
 // The same angle on the pattern and the site score charts.
 function drawCursor() {
+  document.body.classList.toggle("has-saved", pins.length > 0);
   const svg = svgOf("pattern-layer"), svg2 = svgOf("aoa-layer"), out = $("angle-readout"), out2 = $("aoa-readout");
   const angle = pinnedAngle ?? hoverAngle;
   const hint = `<span class="muted">${matchMedia("(hover: none)").matches ? "Tap the chart to read an angle." : "Point at the chart to read an angle. Click to keep it."}</span>`;
@@ -1448,7 +1449,7 @@ function drawScore() {
   $("fom-delta").innerHTML = `${sign(dlt)}<small>dB</small>`;
   $("fom-delta").className = "val" + (dlt >= LITTLE_DB ? " good" : dlt <= -LITTLE_DB ? " bad" : "");
   const off = q.off_beam_deg > 20 ? ` <span class="muted">(the beam is ${q.off_beam_deg}° off this region's direction)</span>` : "";
-  $("fom-sub").innerHTML = `on average, toward <b>${escapeHtml(q.region_name)}</b> on ${d.req.band}${off}.<br>Average strength ${q.fom_terrain_dbi.toFixed(1)} dBi over your land, ` +
+  $("fom-sub").innerHTML = `on average, toward <b>${escapeHtml(q.region_name)}</b> on ${d.req.band}${off}.<br>${q.fom_terrain_dbi.toFixed(1)} dBi over your land, ` +
     `${q.fom_flat_dbi.toFixed(1)} dBi over flat ground.` + (areaNote(d.req, q) ? `<br>${areaNote(d.req, q)}` : "") +
     pins.filter((p) => p.fomBand === d.req.band).map((p) => { const v = versusPin(p); return `<span class="vs-saved"><b class="${v.tone}">${sign(v.db)} dB</b> compared with saved ${escapeHtml(p.label)}</span>`; }).join("");
   const A = d.angles, top = SCORE_TOP_DEG, idx = A.map((a, i) => (a <= top ? i : -1)).filter((i) => i >= 0);
@@ -1481,7 +1482,7 @@ function drawScore() {
   const at = q.angles.filter((a) => a <= top && q.pct[a - 1] >= 1).map((a) => { const i = A.indexOf(a); return { a, diff: d.gain[i] - d.flat[i], weak: inWeakSpot(d.flat, i) }; }).filter((x) => !x.weak);
   const hi = at.reduce((m, x) => (!m || x.diff > m.diff ? x : m), null), lo = at.reduce((m, x) => (!m || x.diff < m.diff ? x : m), null);
   $("aoa-why").innerHTML = !hi || hi.diff - lo.diff < 3 ? "" :
-    `<b>${sign(dlt)} dB is the average</b> over all the angles signals use, with the busiest angles counting most. Single angles range from ` +
+    `<b>${sign(dlt)} dB is the average</b>, with the busiest angles counting most. Single angles range from ` +
     `<b>${sign(lo.diff)} dB</b> at ${lo.a}° to <b>${sign(hi.diff)} dB</b> at ${hi.a}°.`;
   $("aoa-plain").textContent = `The green bars show which angles signals between here and ${q.region_name} really use. A tall bar means that angle is used often. You want the blue line to be high where the bars are tall.`;
   const src = q.source;
