@@ -43,6 +43,13 @@ counts an hour by how often the MUF supports the path, not by signal strength. O
 that matters more, because it's often too weak to use when it's in daylight: on four test paths,
 keeping only the stronger hours moved the average angle on 20 m by up to 1.7°.
 
+How much that matters was tested near Big Spring, Texas (dipole at 40 ft, 40 to 17 m, long
+path to four regions, 16 cases). Counting only the strongest hours moved the site score by up
+to 2.2 dB, and allowing angles below VOACAP's 3° minimum by up to 4.1 dB. Scores beyond ±1 dB
+kept their sign in every case. VOACAP models plain hops only, not signals carried along the
+ionosphere without touching the ground, which long path may use. No measured long-path angles
+were found to check against.
+
 ## How they compare with N6BV's files
 
 We compared our statistics with HFTA's own files for six paths (Boston to

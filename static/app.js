@@ -660,7 +660,7 @@ function drawAnswer() {
   if (q && q.long_path) {
     const far = q.regions.find((r) => r.id === q.region);
     const trip = Math.round((S.units === "m" ? far.km : far.km / 1.609344) / 100) * 100;
-    facts.push(`This is the long path: the other way around the world, about ${trip.toLocaleString("en-US")} ${S.units === "m" ? "km" : "mi"}. It's usually open only around sunrise or sunset.`);
+    facts.push(`This is the long path: the other way around the world, about ${trip.toLocaleString("en-US")} ${S.units === "m" ? "km" : "mi"}. It's usually open only around sunrise or sunset. The angles are a rougher estimate than for the short path, so read this score as give or take a few dB.`);
   }
   const sl = s.slope_deg, dist = fmtKm(s.slope_over_km);
   facts.push(sl < -0.3 ? `The ground falls away in front of you (${Math.abs(sl).toFixed(1)}° over the first ${dist}).${s.horizon_deg > 0 ? "" : " That usually sends the signal out lower and farther."}`
