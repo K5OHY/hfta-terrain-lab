@@ -145,7 +145,7 @@ class Library(unittest.TestCase):
 
     def test_listed_and_runs(self):
         ids = {a["id"]: a for a in model.options()["antennas"]}
-        for k in ("inv_v", "moxon", "hexbeam", "quad2", "quad3", "lpda", "yagi7", "yagi10"):
+        for k in ("inv_v", "delta", "moxon", "hexbeam", "quad2", "quad3", "lpda", "yagi7", "yagi10"):
             self.assertEqual(ids[k]["group"], "modeled")
             r = model.analyze(model.Request(profile_text=self.FLAT, ant=k, band="20m", h_ft=70))
             self.assertEqual(r["model"]["label"], "OpenHFTA · modeled antenna")
@@ -159,6 +159,14 @@ class Library(unittest.TestCase):
         self.assertIn("4.5 dBi", a["warnings"][0])
         with self.assertRaisesRegex(model.InputError, "modeled for"):
             model.analyze(model.Request(profile_text=self.FLAT, ant="hexbeam", band="30m", h_ft=40))
+
+    def test_delta_loop_height(self):
+        r = lambda **k: model.Request(profile_text=self.FLAT, ant="delta", **k)
+        low = model.loop_min_ft("delta", 14.15)
+        self.assertTrue(12 < low < 15)
+        self.assertEqual(model.loop_min_ft("quad2", 14.15), 0)
+        self.assertTrue(any("too low" in w for w in model.analyze(r(band="40m", h_ft=15))["warnings"]))
+        self.assertFalse(any("too low" in w for w in model.analyze(r(band="20m", h_ft=30))["warnings"]))
 
     def test_gain_order(self):
         g = {k: v["free_space_gain_dbi"] for k, v in model.LIBRARY.items()}

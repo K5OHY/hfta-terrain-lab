@@ -370,6 +370,11 @@ function stackNote() {
   else if (S.n > 1 && hs.some((h, i) => i && h - hs[i - 1] < lamFt / 2 - 0.5))
     note.textContent = `Spacing is under a half wavelength on ${S.band.toUpperCase()} (${fmtLen(lamFt / 2)} ${u()}). Coupling between antennas isn't modeled, so treat this as rough.`;
   else if (S.n > 1) note.textContent = "Fed together, with equal power.";
+  else if (antInfo(S.ant)?.loop_wl) {   // a loop's height is a point inside it, so say where its wires are
+    const [below, above] = antInfo(S.ant).loop_wl.map((x) => x * lamFt), len = (ft) => `${Math.round(toDisp(ft))} ${u()}`;
+    note.textContent = S.hs[0] - below < 6.5 ? `Too low for ${S.band.toUpperCase()}: use ${Math.ceil(toDisp(below + 7))} ${u()} or more.`
+      : `On ${S.band.toUpperCase()}: bottom wire at ${len(S.hs[0] - below)}, top at ${len(S.hs[0] + above)}.`;
+  }
   const old = $("heights").querySelector(":scope > .hint");
   if (old) old.remove();
   if (note.textContent) $("heights").appendChild(note);
@@ -1759,7 +1764,7 @@ function drawPlan() {
     q.paths.map((p, j) => `<td class="${p.terrain_vs_flat_db >= 1 ? "pos" : p.terrain_vs_flat_db <= -1 ? "neg" : ""}${edge(j)}">${sign(p.terrain_vs_flat_db)}</td>`).join("") + "</tr></tfoot>";
   const odd = q.paths.filter((p) => p.one_foot_db >= 1);
   $("plan-notes").textContent = "dB below the best height for each path. Click a cell to open that path." +
-    (last.req.ant === "dipole" || last.req.ant === "inv_v" ? " A dipole that can't turn is only broadside to two opposite directions; each path here assumes it faces the region." : "") +
+    (last.req.ant === "dipole" || last.req.ant === "inv_v" || last.req.ant === "delta" ? " A wire antenna that can't turn is only broadside to two opposite directions; each path here assumes it faces the region." : "") +
     (stack ? " The stack keeps its proportions." : "") +
     (odd.length ? ` At ${len(q.pick_ft)}, moving 1 ft changes ${odd.map((p) => `${p.region_name} on ${p.band.toUpperCase()}`).join(", ")} by 1 dB or more, so treat those as rough.` : "") +
     (q.skipped.length ? ` Left out, no arrival-angle statistics: ${q.skipped.map((p) => `${p.region_name} on ${p.band.toUpperCase()}`).join(", ")}.` : "");
