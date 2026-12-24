@@ -75,6 +75,20 @@ class LongPath(unittest.TestCase):
         np.testing.assert_array_equal(aoa._grid()["have"], aoa._grid(True)["have"])
 
 
+@unittest.skipUnless(aoa.available(), "no arrival-angle grid")
+class Islands(unittest.TestCase):
+    def test_small_islands_have_scores(self):
+        for name, spot in {"Maui": (20.743, -156.237), "Kauai": (22.05, -159.5), "Guam": (13.45, 144.8), "Tahiti": (-17.6, -149.5)}.items():
+            for long_path in (False, True):
+                for reg in ("US", "EU"):
+                    self.assertIsNotNone(aoa.distribution(*spot, reg, "20m", long_path), (name, reg, long_path))
+
+    def test_inside_a_region_has_no_direction_to_it(self):
+        flat = np.zeros(len(ANGLES))
+        self.assertIsNone(aoa.report(32.23, -101.49, 60, "20m", flat, flat, ANGLES, "US")["off_beam_deg"])
+        self.assertEqual(aoa.report(32.23, -101.49, 90, "20m", flat, flat, ANGLES, "EU")["off_beam_deg"] > 20, True)
+
+
 class QuickAim(unittest.TestCase):
     def test_each_button_answers_for_the_place_it_aims_at(self):
         big_spring = {h["name"]: h for h in model.headings(32.23366, -101.48897)}

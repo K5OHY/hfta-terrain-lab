@@ -6,6 +6,8 @@ Writes one JSON per grid cell into OUT_DIR (so an interrupted run resumes), then
 `python tools/build_aoa_grid.py OUT_DIR --pack terrain_lab/data/aoa_grid.npz`.
 
 Add --long (and another OUT_DIR) for the long path, packed as aoa_grid_long.npz.
+
+--missing-from GRID.npz runs only the cells that grid lacks, and with --pack adds them to it.
 """
 import argparse
 import json
@@ -30,8 +32,9 @@ def _near_land(lat, lon, half):
         from global_land_mask import globe
     except ImportError:
         return True
-    la = np.clip(np.linspace(lat - half, lat + half, 11), -89.9, 89.9)
-    lo = ((np.linspace(lon - half, lon + half, 11) + 180) % 360) - 180
+    n = round(2 * half / 0.05)      # fine enough for small islands: Hawaii was once missed
+    la = np.clip(np.linspace(lat - half, lat + half, n), -89.9, 89.9)
+    lo = ((np.linspace(lon - half, lon + half, n) + 180) % 360) - 180
     L, O = np.meshgrid(la, lo)
     return bool(globe.is_land(L, O).any())
 
@@ -64,13 +67,16 @@ def run_cell(args):
     return path
 
 
-def pack(out, dest, step):
+def pack(out, dest, step, base=None):
     files = sorted(f for f in os.listdir(out) if f.endswith(".json"))
     lats = list(range(LAT_RANGE[0], LAT_RANGE[1] + 1, step))
     lons = list(range(-180, 180, step))
     regions, bands = list(a.REGION_BOXES), list(a.BANDS)
     arr = np.zeros((len(lats), len(lons), len(regions), len(bands), a.MAX_ANGLE), np.uint16)
     have = np.zeros((len(lats), len(lons), len(regions)), bool)
+    if base:
+        z = np.load(base)
+        arr, have = z["pct100"].copy(), z["have"].copy()
     for f in files:
         d = json.load(open(os.path.join(out, f)))
         i, j = lats.index(d["lat"]), lons.index(d["lon"])
@@ -96,12 +102,17 @@ if __name__ == "__main__":
     ap.add_argument("--workers", type=int, default=4)
     ap.add_argument("--pack")
     ap.add_argument("--long", action="store_true")
+    ap.add_argument("--missing-from")
     o = ap.parse_args()
     os.makedirs(o.out, exist_ok=True)
     if o.pack:
-        pack(o.out, o.pack, o.step)
+        pack(o.out, o.pack, o.step, o.missing_from)
     else:
         todo = [(la, lo, o.out, o.long) for la, lo in cells(o.step)]
+        if o.missing_from:
+            z = np.load(o.missing_from)
+            done = {(int(z["lats"][i]), int(z["lons"][j])) for i, j in np.argwhere(z["have"].any(axis=2))}
+            todo = [t for t in todo if t[:2] not in done]
         with ProcessPoolExecutor(o.workers) as ex:
             for n, p in enumerate(ex.map(run_cell, todo), 1):
                 if n % 10 == 0:

@@ -189,7 +189,7 @@ def report(lat, lon, brg, band, gain, flat, angles, region=None, long_path=False
     fom_f, _ = figure_of_merit(flat, angles, pct)
     off = None
     for c in choices:
-        if c["id"] == reg:
+        if c["id"] == reg and not c["near"]:   # next to a region there is no one direction to it
             off = round(abs((c["deg"] - brg + 180) % 360 - 180))
     peak_angle = int(np.argmax(pct)) + 1
     g = _grid(long_path)
