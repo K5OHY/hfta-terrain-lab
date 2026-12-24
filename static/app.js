@@ -1164,6 +1164,13 @@ function setCursor(a, pinned) {
   drawCursor();
 }
 
+// Inside a weak spot of a curve: over 10 dB below a stronger angle on both sides (the same depth
+// as the marked weak spots). Next to one, a big difference says little about the other curve.
+// Low angles, where flat ground only fades toward the horizon, don't count.
+function inWeakSpot(curve, i, depth = 10) {
+  return Math.min(Math.max(...curve.slice(0, i + 1)), Math.max(...curve.slice(i))) - curve[i] > depth;
+}
+
 // The advantage over flat ground, in a label beside the point being read.
 function cursorBadge(svg, x, y, big, small, tone) {
   const box = $("pattern-layer"), W = box.clientWidth, H = box.clientHeight, h = 50;
@@ -1205,8 +1212,9 @@ function drawCursor() {
   svgEl(svg, "circle", { cx: fx, cy: fy, r: 4.5, fill: AMBER, stroke: "#0e151c", "stroke-width": 2 });
   svgEl(svg, "circle", { cx: dx, cy: dy, r: 5.5, fill: NAVY, stroke: "#0e151c", "stroke-width": 2 });
   const n1 = (v) => v.toFixed(1).replace("-", "−"), diff = g - f;
-  const tone = diff >= LITTLE_DB ? "good" : diff <= -LITTLE_DB ? "bad" : "even";
-  const words = tone === "good" ? "stronger than flat" : tone === "bad" ? "weaker than flat" : "about the same as flat";
+  const flatWeak = diff >= LITTLE_DB && inWeakSpot(last.flat, i), ownWeak = diff <= -LITTLE_DB && inWeakSpot(last.gain, i);
+  const tone = flatWeak ? "even" : diff >= LITTLE_DB ? "good" : diff <= -LITTLE_DB ? "bad" : "even";
+  const words = flatWeak ? "but flat has a weak spot" : ownWeak ? "a weak spot in your signal" : tone === "good" ? "stronger than flat" : tone === "bad" ? "weaker than flat" : "about the same as flat";
   cursorBadge(svg, dx, dy, `${sign(diff)} dB`, `${words} at ${a}°${est ? " (estimate)" : ""}`, tone);
   $("angle-readout").innerHTML = `At ${a}°: yours <b>${n1(g)}</b>, flat <b>${n1(f)}</b> dBi, <b class="${tone}">${sign(diff)} dB</b>` +
     (est ? ' <span class="muted" title="Estimate">≈</span>' : "");
@@ -1351,7 +1359,7 @@ function drawScore() {
   if (!q.pct) {
     $("fom-delta").textContent = "–"; $("fom-delta").className = "val";
     $("fom-sub").textContent = q.note || "";
-    $("aoa-cap").textContent = ""; $("aoa-plain").textContent = ""; $("fom-list").innerHTML = "";
+    $("aoa-cap").textContent = ""; $("aoa-plain").textContent = ""; $("aoa-why").textContent = ""; $("fom-list").innerHTML = "";
     Plotly.purge("aoa-chart");
     return;
   }
@@ -1359,7 +1367,7 @@ function drawScore() {
   $("fom-delta").innerHTML = `${sign(dlt)}<small>dB</small>`;
   $("fom-delta").className = "val" + (dlt >= LITTLE_DB ? " good" : dlt <= -LITTLE_DB ? " bad" : "");
   const off = q.off_beam_deg > 20 ? ` <span class="muted">(the beam is ${q.off_beam_deg}° off this region's direction)</span>` : "";
-  $("fom-sub").innerHTML = `toward <b>${escapeHtml(q.region_name)}</b> on ${d.req.band}${off}.<br>Average strength ${q.fom_terrain_dbi.toFixed(1)} dBi over your land, ` +
+  $("fom-sub").innerHTML = `on average, toward <b>${escapeHtml(q.region_name)}</b> on ${d.req.band}${off}.<br>Average strength ${q.fom_terrain_dbi.toFixed(1)} dBi over your land, ` +
     `${q.fom_flat_dbi.toFixed(1)} dBi over flat ground.`;
   const A = d.angles, top = 34, idx = A.map((a, i) => (a <= top ? i : -1)).filter((i) => i >= 0);
   const traces = [
@@ -1368,7 +1376,7 @@ function drawScore() {
     { type: "scatter", mode: "lines", x: idx.map((i) => A[i]), y: idx.map((i) => d.flat[i]), line: { color: AMBER, dash: "dash", width: 2 },
       hovertemplate: "%{y:.1f} dBi<extra>Flat ground</extra>" },
     { type: "scatter", mode: "lines", x: idx.map((i) => A[i]), y: idx.map((i) => d.gain[i]), line: { color: NAVY, width: 2.6 },
-      customdata: idx.map((i) => sign(d.gain[i] - d.flat[i])), hovertemplate: "%{y:.1f} dBi, <b>%{customdata} dB vs flat</b><extra>Your terrain</extra>" },
+      customdata: idx.map((i) => `<b>${sign(d.gain[i] - d.flat[i])} dB vs flat</b>${d.gain[i] - d.flat[i] >= LITTLE_DB && inWeakSpot(d.flat, i) ? " (flat is weak here)" : ""}`), hovertemplate: "%{y:.1f} dBi, %{customdata}<extra>Your terrain</extra>" },
   ];
   const rows = [["Your terrain", NAVY, "solid", q.fom_terrain_dbi], ["Flat ground", AMBER, "dashed", q.fom_flat_dbi]];
   pins.forEach((p, i) => {
@@ -1388,6 +1396,12 @@ function drawScore() {
     yaxis: axis("Signal strength (dBi)", { range: [Math.max(FLOOR_DB, gmax - 30), gmax + 2], zeroline: false }),
     yaxis2: axis("How often it's used", { overlaying: "y", side: "right", showgrid: false, rangemode: "tozero", ticksuffix: "%", tickformat: ".0f", nticks: 5 }) };
   Plotly.react("aoa-chart", traces, layout, { ...PLOT_CONFIG });
+  // why the average differs from the number at any one angle
+  const at = q.angles.filter((a) => a <= top && q.pct[a - 1] >= 1).map((a) => { const i = A.indexOf(a); return { a, diff: d.gain[i] - d.flat[i], weak: inWeakSpot(d.flat, i) }; }).filter((x) => !x.weak);
+  const hi = at.reduce((m, x) => (!m || x.diff > m.diff ? x : m), null), lo = at.reduce((m, x) => (!m || x.diff < m.diff ? x : m), null);
+  $("aoa-why").innerHTML = !hi || hi.diff - lo.diff < 3 ? "" :
+    `<b>${sign(dlt)} dB is the average</b> over all the angles signals use, with the busiest angles counting most. Single angles range from ` +
+    `<b>${sign(lo.diff)} dB</b> at ${lo.a}° to <b>${sign(hi.diff)} dB</b> at ${hi.a}°.`;
   $("aoa-plain").textContent = `The green bars show which angles signals between here and ${q.region_name} really use. A tall bar means that angle is used often. You want the blue line to be high where the bars are tall.`;
   const src = q.source;
   $("aoa-cap").textContent = `The average strength is HFTA's Figure of Merit. Green bars: how often signals between here and ${q.region_name} use each elevation angle on ${d.req.band}, ` +
