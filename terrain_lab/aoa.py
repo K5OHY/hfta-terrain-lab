@@ -22,6 +22,9 @@ from functools import lru_cache
 import numpy as np
 
 GRID_PATH = os.path.join(os.path.dirname(__file__), "data", "aoa_grid.npz")
+LONG_GRID_PATH = os.path.join(os.path.dirname(__file__), "data", "aoa_grid_long.npz")   # the other way around the globe
+EARTH_KM = 2 * math.pi * 6371.0
+NEAR_KM = 1500.0          # closer than this, a station is in or next to the region
 
 REGION_NAMES = {"EU": "Europe", "JA": "Japan / Far East", "SA": "South America", "AS": "South Asia",
                 "AF": "Southern Africa", "OC": "Australia / Pacific", "US": "USA"}
@@ -33,11 +36,12 @@ FOM_MAX_DEG = 34          # HFTA's Figure of Merit uses 1-34° (its pattern ends
 NEAREST_MAX_KM = 1500.0   # islands: fall back to the nearest computed cell within this
 
 
-@lru_cache(maxsize=1)
-def _grid():
-    if not os.path.exists(GRID_PATH):
+@lru_cache(maxsize=2)
+def _grid(long_path=False):
+    path = LONG_GRID_PATH if long_path else GRID_PATH
+    if not os.path.exists(path):
         return None
-    z = np.load(GRID_PATH, allow_pickle=False)
+    z = np.load(path, allow_pickle=False)
     return {"lats": z["lats"].astype(float), "lons": z["lons"].astype(float),
             "regions": [str(r) for r in z["regions"]], "bands": [str(b) for b in z["bands"]],
             "pct": z["pct100"].astype(float) / 100.0, "have": z["have"],
@@ -62,20 +66,26 @@ def _km(lat1, lon1, lat2, lon2):
     return 2 * 6371.0 * math.asin(math.sqrt(a))
 
 
-def regions_from(lat, lon):
-    """Every target region with its short-path bearing and distance from the station."""
+def regions_from(lat, lon, long_path=False):
+    """Every target region with its bearing and distance from the station, the short or the long way around."""
     out = []
     for k, (la, lo) in REGION_CENTERS.items():
-        out.append({"id": k, "name": REGION_NAMES[k], "deg": round(_bearing(lat, lon, la, lo)),
-                    "km": round(_km(lat, lon, la, lo))})
+        deg, km = _bearing(lat, lon, la, lo), _km(lat, lon, la, lo)
+        out.append({"id": k, "name": REGION_NAMES[k], "near": km < NEAR_KM,
+                    "deg": round((deg + 180) % 360 if long_path else deg) % 360,
+                    "km": round(EARTH_KM - km if long_path else km)})
     return out
 
 
-def auto_region(lat, lon, brg):
+def path_name(region, long_path=False):
+    return REGION_NAMES[region] + (" (long path)" if long_path else "")
+
+
+def auto_region(lat, lon, brg, long_path=False):
     """The region the beam heading points at (within AUTO_MAX_OFF_DEG), or None."""
     best, off = None, 999.0
-    for r in regions_from(lat, lon):
-        if r["km"] < 1500:      # the station is in or next to this region
+    for r in regions_from(lat, lon, long_path):
+        if r["near"]:
             continue
         d = abs((r["deg"] - brg + 180) % 360 - 180)
         if d < off:
@@ -86,20 +96,20 @@ def auto_region(lat, lon, brg):
 NO_REGION = "none"       # asked for by areas without statistics: don't borrow another region's
 
 
-def pick_region(lat, lon, brg, region=None):
+def pick_region(lat, lon, brg, region=None, long_path=False):
     """The region asked for, none if the area has no statistics, else the one the beam points at."""
     if region == NO_REGION:
         return None
-    return region if region in REGION_NAMES else auto_region(lat, lon, brg)
+    return region if region in REGION_NAMES else auto_region(lat, lon, brg, long_path)
 
 
-def distribution(lat, lon, region, band):
+def distribution(lat, lon, region, band, long_path=False):
     """Percent of open time per 1° elevation bin (1..N°) for this station, region and band.
 
     Bilinear interpolation between the four surrounding grid cells (longitude wraps).
     Returns None when there is no grid or no statistics for this region here.
     """
-    g = _grid()
+    g = _grid(long_path)
     if g is None or region not in g["regions"] or band not in g["bands"]:
         return None
     lats, lons = g["lats"], g["lons"]
@@ -160,21 +170,21 @@ def figure_of_merit(pattern_db, angles, pct):
     return 10 * math.log10(s), round(used * 100, 1)
 
 
-def report(lat, lon, brg, band, gain, flat, angles, region=None):
+def report(lat, lon, brg, band, gain, flat, angles, region=None, long_path=False):
     """The Figure of Merit block for an analysis result, or None when unavailable."""
     if not available() or lat is None or lon is None:
         return None
-    choices = regions_from(lat, lon)
-    auto = auto_region(lat, lon, brg)
-    reg = pick_region(lat, lon, brg, region)
-    base = {"regions": choices, "auto_region": auto, "region": reg}
+    choices = regions_from(lat, lon, long_path)
+    auto = auto_region(lat, lon, brg, long_path)
+    reg = pick_region(lat, lon, brg, region, long_path)
+    base = {"long_path": long_path, "regions": choices, "auto_region": auto, "region": reg}
     if region == NO_REGION:
         return {**base, "note": "There's no signal data for this area from here, so there's no score. Pick a region from the list to score this heading."}
     if reg is None:
         return {**base, "note": "The beam doesn't point at one of the target regions. Pick one to score this heading."}
-    pct = distribution(lat, lon, reg, band)
+    pct = distribution(lat, lon, reg, band, long_path)
     if pct is None:
-        return {**base, "note": f"No arrival-angle statistics for {REGION_NAMES[reg]} from here on {band}."}
+        return {**base, "note": f"No arrival-angle statistics for {path_name(reg, long_path)} from here on {band}."}
     fom_t, used = figure_of_merit(gain, angles, pct)
     fom_f, _ = figure_of_merit(flat, angles, pct)
     off = None
@@ -182,10 +192,10 @@ def report(lat, lon, brg, band, gain, flat, angles, region=None):
         if c["id"] == reg:
             off = round(abs((c["deg"] - brg + 180) % 360 - 180))
     peak_angle = int(np.argmax(pct)) + 1
-    g = _grid()
+    g = _grid(long_path)
     return {
         **base,
-        "region_name": REGION_NAMES[reg],
+        "region_name": path_name(reg, long_path),
         "off_beam_deg": off,
         "pct": [round(float(v), 2) for v in pct],
         "angles": list(range(1, len(pct) + 1)),

@@ -89,6 +89,7 @@ class Request:
     diffraction: bool = True
     profile_text: str | None = None  # a .PRO profile instead of a location
     mhz: float | None = None         # exact frequency; None = the band preset
+    long_path: bool = False          # score the path the long way around the globe
     region: str | None = None        # target region for the Figure of Merit; None = the one the beam points at
     pattern_text: str | None = None  # imported free-space elevation pattern, used when ant == "custom"
     pattern_name: str | None = None
@@ -489,7 +490,7 @@ def analyze(r: Request):
                                                            "freq_mhz", "format", "elev_deg", "gain_dbi")}
     # Site score: needs a location (statistics depend on where the station is) and the HFTA range.
     if not r.profile_text and horiz:
-        out["aoa"] = aoa.report(r.lat, r.lon, r.brg, r.band, gain, flat, angles, r.region)
+        out["aoa"] = aoa.report(r.lat, r.lon, r.brg, r.band, gain, flat, angles, r.region, r.long_path)
     return out
 
 
@@ -515,8 +516,8 @@ def height_scan(r: Request, should_stop=None):
     if r.ant in vertical.VERTICALS:
         raise InputError("The height scan is for horizontal antennas.")
     freq, soil = frequency(r), soil_name(r)
-    reg = aoa.pick_region(r.lat, r.lon, r.brg, r.region)
-    pct = aoa.distribution(r.lat, r.lon, reg, r.band) if reg else None
+    reg = aoa.pick_region(r.lat, r.lon, r.brg, r.region, r.long_path)
+    pct = aoa.distribution(r.lat, r.lon, reg, r.band, r.long_path) if reg else None
     if pct is None:
         raise InputError("No arrival-angle statistics for this heading; pick a target region.")
     d_src, h_src, _, _ = get_profile(r)
@@ -536,7 +537,7 @@ def height_scan(r: Request, should_stop=None):
         rows.append({"top_ft": h, "fom_terrain_dbi": round(ft, 2), "fom_flat_dbi": round(ff, 2)})
     best = max(rows, key=lambda x: x["fom_terrain_dbi"])
     near = [x["top_ft"] for x in rows if x["fom_terrain_dbi"] >= best["fom_terrain_dbi"] - 0.5]
-    return {"region": reg, "region_name": aoa.REGION_NAMES[reg], "band": r.band, "current_ft": round(top),
+    return {"region": reg, "region_name": aoa.path_name(reg, r.long_path), "band": r.band, "current_ft": round(top),
             "rows": rows, "best_ft": best["top_ft"], "within_half_db_ft": [min(near), max(near)],
             "stack_ratio": [round(z / top, 3) for z in heights], "model_version": MODEL_VERSION}
 
@@ -648,7 +649,7 @@ SWEEP_NULL_DB = 15.0        # hide cells where flat ground is this far below its
 
 
 def sweep(r: Request, step: int = 10, should_stop=None):
-    """Terrain-minus-flat at every heading; should_stop() is checked between headings.
+    """Terrain-minus-flat at every heading; should_stop() is checked between headings. Short path only.
 
     delta: per heading, terrain minus flat at 0.25..35° (None where flat ground has a
     null, because a difference against a null is meaningless).
@@ -686,7 +687,7 @@ def sweep(r: Request, step: int = 10, should_stop=None):
 
 
 def _sweep_regions(r):
-    return [{"id": x["id"], "name": x["name"], "deg": x["deg"]} for x in aoa.regions_from(r.lat, r.lon) if x["km"] >= 1500]
+    return [{"id": x["id"], "name": x["name"], "deg": x["deg"]} for x in aoa.regions_from(r.lat, r.lon) if not x["near"]]
 
 
 def _heading_score(r, brg, g, f, cache):
@@ -711,7 +712,7 @@ def _typical_score(r, g, f, cache):
     if "_typical" not in cache:
         ds = []
         for reg in aoa.regions_from(r.lat, r.lon):
-            if reg["km"] < 1500:
+            if reg["near"]:
                 continue
             if reg["id"] not in cache:
                 cache[reg["id"]] = aoa.distribution(r.lat, r.lon, reg["id"], r.band)
@@ -756,7 +757,7 @@ AREA_REGION = {"EU": "EU", "JA": "JA", "AS": "JA", "OC": "OC", "SA": "SA", "AF":
 def headings(lat, lon):
     """Quick-aim headings, each with the region whose arrival angles answer for it ("none": no statistics)."""
     # Too close to a region's center, its heading and statistics no longer describe one path.
-    far = {x["id"] for x in aoa.regions_from(lat, lon) if x["km"] >= 1500}
+    far = {x["id"] for x in aoa.regions_from(lat, lon) if not x["near"]}
     return [{"name": name, "deg": round(places.bearing_to(lat, lon, *pt)) % 360,
              "region": AREA_REGION[name] if AREA_REGION.get(name) in far else aoa.NO_REGION}
             for name, pt in places.DX_AREAS.items()]
@@ -842,8 +843,8 @@ def sensitivity(r: Request):
     on_map = not r.profile_text
     pct = None
     if on_map and r.lat is not None:
-        reg = aoa.pick_region(r.lat, r.lon, r.brg, r.region)
-        pct = aoa.distribution(r.lat, r.lon, reg, r.band) if reg else None
+        reg = aoa.pick_region(r.lat, r.lon, r.brg, r.region, r.long_path)
+        pct = aoa.distribution(r.lat, r.lon, reg, r.band, r.long_path) if reg else None
     core = ANGLES <= CORE_MAX_DEG
 
     def run(d, h, budget=None, up_ft=0.0):

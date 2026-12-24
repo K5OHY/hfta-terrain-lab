@@ -4,6 +4,8 @@
 
 Writes one JSON per grid cell into OUT_DIR (so an interrupted run resumes), then
 `python tools/build_aoa_grid.py OUT_DIR --pack terrain_lab/data/aoa_grid.npz`.
+
+Add --long (and another OUT_DIR) for the long path, packed as aoa_grid_long.npz.
 """
 import argparse
 import json
@@ -42,11 +44,11 @@ def cells(step):
 
 
 def run_cell(args):
-    lat, lon, out = args
+    lat, lon, out, long_path = args
     path = os.path.join(out, f"{lat:+03d}_{lon:+04d}.json")
     if os.path.exists(path):
         return path
-    c = a.Criteria(**a.GRID_CRITERIA)  # min_angle applies when VOACAP runs
+    c = a.Criteria(**a.GRID_CRITERIA, long_path=long_path)  # min_angle applies when VOACAP runs
     res = {}
     for r in a.REGION_BOXES:
         bands, rows = a.raw_samples((lat, lon), r, itshfbc=ITSHFBC, c=c, months=a.GRID_MONTHS, rx_points=a.box_points(r))
@@ -93,12 +95,13 @@ if __name__ == "__main__":
     ap.add_argument("--step", type=int, default=10)
     ap.add_argument("--workers", type=int, default=4)
     ap.add_argument("--pack")
+    ap.add_argument("--long", action="store_true")
     o = ap.parse_args()
     os.makedirs(o.out, exist_ok=True)
     if o.pack:
         pack(o.out, o.pack, o.step)
     else:
-        todo = [(la, lo, o.out) for la, lo in cells(o.step)]
+        todo = [(la, lo, o.out, o.long) for la, lo in cells(o.step)]
         with ProcessPoolExecutor(o.workers) as ex:
             for n, p in enumerate(ex.map(run_cell, todo), 1):
                 if n % 10 == 0:

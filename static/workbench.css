@@ -119,6 +119,10 @@ input[type=range] { accent-color: var(--accent); margin: 4px 0 0; height: 22px; 
 .grp-dx { flex-direction: row !important; flex-wrap: wrap; align-items: center; gap: 4px 10px !important; flex: 1 1 100%; }
 .grp-dx .chips { margin: 0; gap: 4px; }
 .chips button { background: var(--card-2); color: #c9d5df; border-color: transparent; font-size: 12px; padding: 4px 9px; }
+.lp { display: inline-flex; align-items: center; gap: 6px; }
+#long-path { background: none; color: #c9d5df; border: 1px dashed var(--line-strong); border-radius: 999px; font: inherit; font-size: 12px; font-weight: 600; padding: 4px 11px; cursor: pointer; }
+#long-path:hover { border-color: var(--accent); }
+#long-path.on { background: var(--accent); color: var(--accent-ink); border: 1px solid var(--accent); }
 .chips button:hover { border-color: var(--line-strong); }
 .chips button.on { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
 .mhz-field .mhz-row { display: flex; align-items: center; gap: 10px; margin: 0; }
@@ -135,6 +139,7 @@ input[type=range] { accent-color: var(--accent); margin: 4px 0 0; height: 22px; 
 #compass:focus-visible { box-shadow: 0 0 0 2px var(--accent); }
 .wb-setup .live { margin: 0 0 0 auto; align-self: flex-end; font-size: 12px; font-family: var(--mono); }
 .grp-dx ~ .live { position: absolute; right: 24px; bottom: 14px; }
+@media (min-width: 701px) { .grp-dx { padding-right: 180px; } }   /* room for the status text */
 .wb-setup { position: relative; }
 
 /* ---------- body: results and summary ---------- */
