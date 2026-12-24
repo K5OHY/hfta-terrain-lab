@@ -335,14 +335,15 @@ function buildHeights() {
   box.innerHTML = "";
   const vert = isVert(S.ant);
   const max = Math.max(S.units === "ft" ? 250 : 75, ...S.hs.map(toDisp)), min = vert ? 0 : 1;
+  const step = S.units === "ft" ? 1 : 0.5;   // for the arrows and slider; any height can still be typed
   if (S.ant === "v_qw") { stackNote(); return; }   // ground-mounted: no height to set
   [...S.hs.keys()].reverse().forEach((i) => {   // top antenna first, like a tower drawing
     const row = document.createElement("div");
     row.className = "hrow";
     const name = vert ? antInfo(S.ant).height : S.n === 1 ? "Height" : `${ROLE[S.n][i]} antenna`;
     row.innerHTML = `<div class="height-row"><label class="caps">${name}</label>
-      <div class="suffix big"><input type="number" min="${vert ? 0 : 1}" step="0.1" value="${fmtLen(S.hs[i])}" aria-label="${name}"><span>${u()}</span></div></div>
-      <input type="range" min="${min}" max="${max}" step="0.1" value="${fmtLen(S.hs[i])}" aria-label="${name} slider">`;
+      <div class="suffix big"><input type="number" min="${vert ? 0 : 1}" step="${step}" value="${fmtLen(S.hs[i])}" aria-label="${name}"><span>${u()}</span></div></div>
+      <input type="range" min="${min}" max="${max}" step="${step}" value="${fmtLen(S.hs[i])}" aria-label="${name} slider">`;
     const [num, range] = row.querySelectorAll("input");
     const set = (v) => {
       if (!(v > 0) && !(vert && v === 0)) return;
