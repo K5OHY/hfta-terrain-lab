@@ -627,6 +627,10 @@ function drawAnswer() {
     (q ? (tone === "even" ? "That's too small to notice on the air." : `That's like running ${watts} watts instead of 100, with the same antenna.`)
       : `This looks at low angles (${R.low[0]}–${R.low[1]}°), which usually travel farthest.`);
   const facts = [], pk = s.core_peak || s.full_peak;
+  if (pins.length) {
+    const p = pins[pins.length - 1], v = versusPin(p);
+    if (v.tone) facts.push(`<b class="${v.tone}">${sign(v.db)} dB</b> compared with your saved ${escapeHtml(p.label)}, ${escapeHtml(v.basis)}.`);
+  }
   facts.push(`Your signal is strongest at <b>${pk.deg}°</b> above the horizon${pk.at_edge && pk.deg < 90 ? " or higher" : ""}.`);
   if (q) facts.push(`Signals between here and ${escapeHtml(q.region_name)} on ${R.band.toUpperCase()} most often use about <b>${q.most_common_deg}°</b>.`);
   if (q && areaNote(R, q)) facts.push(areaNote(R, q));
@@ -785,21 +789,33 @@ function drawPattern() {
   $("pin-legend").innerHTML = pins.map((p, i) => `<span class="pin-sw" style="border-color:${PIN_COLORS[i % PIN_COLORS.length]}"></span>${escapeHtml(p.label)}`).join(" ");
 }
 
+// The current result against a saved one, in dB: over the angles signals use when both are on
+// the same band and there's a site score, otherwise over the low angles.
+const toneOf = (db) => (db >= 0.05 ? "pos" : db <= -0.05 ? "neg" : "");
+function versusPin(p) {
+  const R = last.req, f = pinFom(p);
+  const low = last.angles.map((a, j) => (a >= R.low[0] && a <= R.low[1] ? j : -1)).filter((j) => j >= 0);
+  const lowDb = low.reduce((s, j) => s + last.gain[j] - p.gain[j], 0) / Math.max(low.length, 1);
+  const db = f === null ? lowDb : -f;
+  return { db, lowDb, scored: f !== null, tone: toneOf(db),
+    words: Math.abs(db) < 0.05 ? "Same strength as saved" : db > 0 ? "Stronger now than saved" : "Weaker now than saved",
+    basis: f === null ? `at low angles (${R.low[0]}–${R.low[1]}°)` : `on average toward ${last.aoa.region_name}` };
+}
+
 function renderPins() {
   $("pins").innerHTML = "";
   $("pins-empty").hidden = pins.length > 0;
   const R = last.req;
   pins.forEach((p, i) => {
-    const li = document.createElement("li");
-    const lowIdx = last.angles.map((a, j) => (a >= R.low[0] && a <= R.low[1] ? j : -1)).filter((j) => j >= 0);
-    const delta = lowIdx.reduce((s, j) => s + p.gain[j] - last.gain[j], 0) / Math.max(lowIdx.length, 1);
-    li.innerHTML = `<span class="pin-sw" style="border-color:${PIN_COLORS[i % PIN_COLORS.length]}"></span>
-      <span class="lbl">${escapeHtml(p.label)}: ${p.core ? `peak ${p.core.dbi.toFixed(1)} dBi at ${p.core.deg}° (OpenHFTA range)` : `≈${p.full.dbi.toFixed(1)} dBi at ${p.full.deg}° (experimental)`}` +
-      `${p.core && p.full && p.full.deg !== p.core.deg ? `, full range ≈${p.full.dbi.toFixed(1)} at ${p.full.deg}°` : ""}; ` +
-      `<b>${sign(delta)} dB</b> vs. current at low angles (${R.low[0]}–${R.low[1]}°)` +
-      (pinFom(p) === null ? "" : `; site score <b>${sign(pinFom(p))} dB</b> vs. current toward ${escapeHtml(last.aoa.region_name)}`) + `</span>
-      <button title="Remove" aria-label="Remove">✕</button>`;
-    li.querySelector("button").onclick = () => { pins.splice(i, 1); drawPattern(); drawScore(); renderPins(); };
+    const li = document.createElement("li"), v = versusPin(p);
+    li.innerHTML = `<div class="pin-top"><span class="pin-sw" style="border-color:${PIN_COLORS[i % PIN_COLORS.length]}"></span><span class="lbl">${escapeHtml(p.label)}</span>
+      <button title="Remove" aria-label="Remove">✕</button></div>
+      <div class="pin-diff"><b class="${v.tone}">${sign(v.db)} dB</b><span>${v.words}, ${escapeHtml(v.basis)}.${p.fomBand !== R.band ? ` The saved one is on ${p.fomBand.toUpperCase()}.` : ""}</span></div>
+      <details class="tech"${document.body.classList.contains("advanced") ? " open" : ""}><summary>Technical details</summary><p class="caption">Saved: ` +
+      (p.core ? `peak ${p.core.dbi.toFixed(1)} dBi at ${p.core.deg}° (OpenHFTA range)` : `≈${p.full.dbi.toFixed(1)} dBi at ${p.full.deg}° (experimental)`) +
+      `${p.core && p.full && p.full.deg !== p.core.deg ? `, full range ≈${p.full.dbi.toFixed(1)} at ${p.full.deg}°` : ""}. ` +
+      `Current minus saved at low angles (${R.low[0]}–${R.low[1]}°): ${sign(v.lowDb)} dB.</p></details>`;
+    li.querySelector("button").onclick = () => { pins.splice(i, 1); drawPattern(); drawScore(); drawAnswer(); renderPins(); };
     $("pins").appendChild(li);
   });
 }
@@ -1090,7 +1106,7 @@ async function init() {
     const where = R.src === "map" ? `${R.brg}° ${compassName(R.brg)}` : R.profile_name;
     pins.push({ label: `${last.label} ${hs} ${u()}, ${R.band.toUpperCase()}, ${where}`, gain: last.gain.slice(), req: structuredClone(R),
       core: last.summary.core_peak, full: last.summary.full_peak, fom: last.aoa && last.aoa.fom_terrain_dbi, fomRegion: last.aoa && last.aoa.region, fomBand: R.band });
-    drawPattern(); drawScore(); renderPins();
+    drawPattern(); drawScore(); drawAnswer(); renderPins();
   };
   $("sweep-go").onclick = runSweep;
   bindSweepDisc();
@@ -1205,13 +1221,14 @@ function inWeakSpot(curve, i, depth = 10) {
 }
 
 // The advantage over flat ground, in a label beside the point being read.
-function cursorBadge(svg, x, y, big, small, tone) {
-  const box = $("pattern-layer"), W = box.clientWidth, H = box.clientHeight, h = 50;
+function cursorBadge(svg, x, y, big, small, tone, extra = "") {
+  const box = $("pattern-layer"), W = box.clientWidth, H = box.clientHeight, h = extra ? 67 : 50;
   const color = { good: GOOD, bad: "#ff7b6b", even: "#e6edf2" }[tone];
   const rect = svgEl(svg, "rect", { rx: 8, height: h, fill: "#0a1016", stroke: color, "stroke-width": 1.5 });
   const t1 = svgEl(svg, "text", { fill: color, class: "cur-big" }), t2 = svgEl(svg, "text", { fill: "#e6edf2", class: "cur-small" });
-  t1.textContent = big; t2.textContent = small;
-  const w = Math.max(t1.getComputedTextLength(), t2.getComputedTextLength()) + 22, gap = 14;
+  const t3 = svgEl(svg, "text", { fill: "#e6edf2", class: "cur-small" });
+  t1.textContent = big; t2.textContent = small; t3.textContent = extra;
+  const w = Math.max(...[t1, t2, t3].map((t) => t.getComputedTextLength())) + 22, gap = 14;
   const left = x + gap + w <= W ? x + gap : x - gap - w;                 // whichever side has room
   const bx = Math.max(2, Math.min(W - w - 2, left));
   let by = Math.max(2, Math.min(H - h - 2, y - h / 2));
@@ -1219,6 +1236,7 @@ function cursorBadge(svg, x, y, big, small, tone) {
   rect.setAttribute("x", bx); rect.setAttribute("y", by); rect.setAttribute("width", w);
   t1.setAttribute("x", bx + 11); t1.setAttribute("y", by + 23);
   t2.setAttribute("x", bx + 11); t2.setAttribute("y", by + 40);
+  t3.setAttribute("x", bx + 11); t3.setAttribute("y", by + 57);
 }
 
 function drawCursor() {
@@ -1248,7 +1266,8 @@ function drawCursor() {
   const flatWeak = diff >= LITTLE_DB && inWeakSpot(last.flat, i), ownWeak = diff <= -LITTLE_DB && inWeakSpot(last.gain, i);
   const tone = flatWeak ? "even" : diff >= LITTLE_DB ? "good" : diff <= -LITTLE_DB ? "bad" : "even";
   const words = flatWeak ? "but flat has a weak spot" : ownWeak ? "a weak spot in your signal" : tone === "good" ? "stronger than flat" : tone === "bad" ? "weaker than flat" : "about the same as flat";
-  cursorBadge(svg, dx, dy, `${sign(diff)} dB`, `${words} at ${a}°${est ? " (estimate)" : ""}`, tone);
+  const saved = pins.length ? `${sign(g - pins[pins.length - 1].gain[i])} dB vs ${pins.length > 1 ? "last saved" : "saved"}` : "";
+  cursorBadge(svg, dx, dy, `${sign(diff)} dB`, `${words} at ${a}°${est ? " (estimate)" : ""}`, tone, saved);
   $("angle-readout").innerHTML = `At ${a}°: yours <b>${n1(g)}</b>, flat <b>${n1(f)}</b> dBi, <b class="${tone}">${sign(diff)} dB</b>` +
     (est ? ' <span class="muted" title="Estimate">≈</span>' : "");
 }
@@ -1402,28 +1421,32 @@ function drawScore() {
   $("fom-delta").className = "val" + (dlt >= LITTLE_DB ? " good" : dlt <= -LITTLE_DB ? " bad" : "");
   const off = q.off_beam_deg > 20 ? ` <span class="muted">(the beam is ${q.off_beam_deg}° off this region's direction)</span>` : "";
   $("fom-sub").innerHTML = `on average, toward <b>${escapeHtml(q.region_name)}</b> on ${d.req.band}${off}.<br>Average strength ${q.fom_terrain_dbi.toFixed(1)} dBi over your land, ` +
-    `${q.fom_flat_dbi.toFixed(1)} dBi over flat ground.` + (areaNote(d.req, q) ? `<br>${areaNote(d.req, q)}` : "");
+    `${q.fom_flat_dbi.toFixed(1)} dBi over flat ground.` + (areaNote(d.req, q) ? `<br>${areaNote(d.req, q)}` : "") +
+    pins.filter((p) => p.fomBand === d.req.band).map((p) => { const v = versusPin(p); return `<span class="vs-saved"><b class="${v.tone}">${sign(v.db)} dB</b> compared with saved ${escapeHtml(p.label)}</span>`; }).join("");
   const A = d.angles, top = 34, idx = A.map((a, i) => (a <= top ? i : -1)).filter((i) => i >= 0);
+  const mine = pins.length ? "Current setup" : "Your terrain";
   const traces = [
     { type: "bar", x: q.angles, y: q.pct, yaxis: "y2", marker: { color: "rgba(95,208,143,0.38)", line: { width: 0 } },
       hovertemplate: "%{y:.1f}% of open time<extra>Arrival angles</extra>" },
-    { type: "scatter", mode: "lines", x: idx.map((i) => A[i]), y: idx.map((i) => d.flat[i]), line: { color: AMBER, dash: "dash", width: 2 },
-      hovertemplate: "%{y:.1f} dBi<extra>Flat ground</extra>" },
     { type: "scatter", mode: "lines", x: idx.map((i) => A[i]), y: idx.map((i) => d.gain[i]), line: { color: NAVY, width: 2.6 },
-      customdata: idx.map((i) => `<b>${sign(d.gain[i] - d.flat[i])} dB vs flat</b>${d.gain[i] - d.flat[i] >= LITTLE_DB && inWeakSpot(d.flat, i) ? " (flat is weak here)" : ""}`), hovertemplate: "%{y:.1f} dBi, %{customdata}<extra>Your terrain</extra>" },
+      hovertemplate: `%{y:.1f} dBi<extra>${mine}</extra>` },
+    { type: "scatter", mode: "lines", x: idx.map((i) => A[i]), y: idx.map((i) => d.flat[i]), line: { color: AMBER, dash: "dash", width: 2 },
+      customdata: idx.map((i) => [sign(d.gain[i] - d.flat[i]), d.gain[i] - d.flat[i] >= LITTLE_DB && inWeakSpot(d.flat, i) ? ", weak spot" : ""]),
+      hovertemplate: "<b>%{customdata[0]} dB</b> (flat %{y:.1f} dBi%{customdata[1]})<extra>vs flat</extra>" },
   ];
-  const rows = [["Your terrain", NAVY, "solid", q.fom_terrain_dbi], ["Flat ground", AMBER, "dashed", q.fom_flat_dbi]];
+  const rows = [[mine, NAVY, "solid", q.fom_terrain_dbi], ["Flat ground", AMBER, "dashed", q.fom_flat_dbi]];
   pins.forEach((p, i) => {
     const color = PIN_COLORS[i % PIN_COLORS.length], same = p.fomBand === d.req.band;
     if (!same) return;   // the arrival angles shown are for one band
     traces.push({ type: "scatter", mode: "lines", x: idx.map((j) => A[j]), y: idx.map((j) => p.gain[j]), line: { color, dash: "dot", width: 2 },
-      hovertemplate: `%{y:.1f} dBi<extra>${escapeHtml(p.label)}</extra>` });
-    rows.push([p.label, color, "dotted", fomOf(p.gain, A, q.pct)]);
+      customdata: idx.map((j) => sign(d.gain[j] - p.gain[j])), hovertemplate: `<b>%{customdata} dB</b> (saved %{y:.1f} dBi)<extra>vs ${pins.length > 1 ? escapeHtml(p.label.split(",")[0]) : "saved"}</extra>` });
+    rows.push([`Saved: ${p.label}`, color, "dotted", fomOf(p.gain, A, q.pct)]);
   });
-  const topFom = Math.max(...rows.map((r) => r[3] ?? -99));
-  $("fom-list").innerHTML = rows.map(([name, color, dash, f]) =>
+  // the last column always reads from the current setup's side, like the score above it
+  const now = rows[0][3];
+  $("fom-list").innerHTML = `<li class="fom-head"><span></span><span></span><span>Strength</span><span>Now vs this</span></li>` + rows.map(([name, color, dash, f], i) =>
     `<li><span class="pin-sw" style="border-color:${color};border-top-style:${dash}"></span><span>${escapeHtml(name)}</span><b>${f === null ? "–" : f.toFixed(1)}<small> dBi</small></b>` +
-    `<span class="muted">${f === null ? "" : topFom - f < 0.05 ? "best" : sign(f - topFom) + " dB"}</span></li>`).join("");
+    `<span class="fom-diff ${i && f !== null ? toneOf(now - f) : ""}">${!i || f === null ? "" : sign(now - f) + " dB"}</span></li>`).join("");
   const gmax = Math.max(...idx.flatMap((i) => [d.gain[i], d.flat[i], ...pins.filter((p) => p.fomBand === d.req.band).map((p) => p.gain[i])]));
   const layout = { ...baseLayout(), hovermode: "x unified", margin: { t: 8, r: 52, b: 44, l: 52 },
     xaxis: axis("Angle above the horizon", { range: [0, top + 0.5], ticksuffix: "°", dtick: 5, zeroline: false }),

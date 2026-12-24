@@ -215,7 +215,12 @@ h3 { font-size: 14.5px; font-weight: 600; }
 .result-warnings:empty { display: none; }
 .compare-card .caption { font-size: 12.5px; margin-top: 4px; }
 .empty-compare { border: 1px dashed var(--line-strong); border-radius: 8px; padding: 12px; color: var(--muted); font-size: 12.5px; text-align: center; margin: 10px 0 0; }
-.pins li { font-size: 12.5px; }
+.pins li { display: block; font-size: 12.5px; }
+.pin-top { display: flex; align-items: center; gap: 8px; }
+.pin-diff { display: flex; align-items: center; gap: 10px; margin: 4px 0 2px; }
+.pin-diff b { flex: none; font: 700 22px/1.2 var(--mono, monospace); white-space: nowrap; }
+.pin-diff b.pos, #facts b.pos { color: var(--good, #5fd08f); }
+.pin-diff b.neg, #facts b.neg { color: var(--bad); }
 
 /* tooltips */
 .info { background: var(--card-2); border-color: var(--line-strong); color: var(--muted); }
@@ -347,11 +352,18 @@ details.more .chev { color: var(--muted); }
 /* site score: a score per curve, and an enlarged view */
 .fom-box h4 { font-size: 11.5px; font-weight: 600; color: var(--muted); margin: 0 0 4px; }
 .fom-list { list-style: none; margin: 0; padding: 0; font-size: 12.5px; }
-.fom-list li { display: grid; grid-template-columns: 26px minmax(0, 1fr) auto 62px; gap: 8px; align-items: center; padding: 3px 0; }
+.fom-list li { display: grid; grid-template-columns: 26px minmax(0, 1fr) auto 68px; gap: 8px; align-items: center; padding: 3px 0; }
 .fom-list .pin-sw { margin: 0; width: 24px; }
 .fom-list b { font-family: var(--mono); }
 .fom-list small { font-weight: 400; color: var(--muted); }
-.fom-list .muted { font-family: var(--mono); font-size: 12px; text-align: right; }
+.fom-list .fom-diff { font-family: var(--mono); font-size: 12px; font-weight: 700; text-align: right; }
+.fom-list .fom-head { font-size: 11px; color: var(--muted); padding: 0; text-align: right; }
+#score-card .row-inline { min-width: 0; }
+#score-card .row-inline #region { min-width: 0; flex: 1 1 auto; }
+.vs-saved { display: block; margin-top: 4px; }
+.vs-saved b { font: 700 15px/1.3 var(--mono); }
+.vs-saved b.pos, .fom-diff.pos { color: var(--good); }
+.vs-saved b.neg, .fom-diff.neg { color: var(--bad); }
 .score-card.wide { grid-column: 1 / -1; order: -1; }
 .score-card.wide .chart.short { height: clamp(320px, calc(100vh - 460px), 620px); }
 .wb-grid2:has(> .score-card.wide) > .pattern-card { grid-column: 1 / -1; }

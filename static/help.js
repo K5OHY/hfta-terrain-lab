@@ -19,7 +19,7 @@ const HELP = {
   lowangle: ["Low angles vs flat ground", "Low angles are the ones that usually travel farthest. Mean difference: your land minus flat ground, averaged over those angles with each angle counted equally. Average-power ratio: the same angles compared by total power, so weak spots count for little. Neither says how often signals really use each angle; the site score does. You can change the range under Location, More settings."],
   flatpeak: ["Flat ground peak", "The same antenna at the same height, if the land were perfectly flat. Everything on this page is compared with it."],
   ground: ["Ground in front", "The average slope of the land over the first part of the path. Land that falls away usually sends the signal out lower, which is good for distance. Rising land pushes it up."],
-  compare: ["Compare setups", "Save this result, then change the height, antenna or location. Both are drawn on the same charts so you can see which is better."],
+  compare: ["Compare setups", "Save this result, then change the height, antenna or location. You'll see how many dB stronger or weaker the current setup is than the saved one, and both are drawn on the charts."],
 
   // charts
   pattern: ["Where your signal goes", "A side view of your signal. You're at the bottom-left corner. The horizon is along the bottom and straight up is at the top. The farther a curve reaches along an angle, the stronger the signal at that angle. Each ring is a step weaker, in dB, than the strongest point. Point at the chart to compare with flat ground at one angle. Where flat ground has a weak spot, a big plus says little about your own signal. Dotted parts, above 34.5°, are rougher estimates."],
