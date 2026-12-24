@@ -9,7 +9,7 @@ const HELP = {
   antenna: ["Antenna", "Pick the closest match to what you have or want. A dipole is a simple wire. A Yagi is a beam: more elements focus more signal one way. Only horizontal antennas are listed. A vertical depends heavily on the soil and radials under it, and we don't yet have a model for that we trust."],
   tower: ["Height above ground", "How high the antenna is above the dirt right below it. It doesn't have to be a tower: a mast, a roof or a tree counts. 2, 3 or 4 means that many identical antennas stacked one above another and fed together."],
   aim: ["Aim at", "The compass direction to study: 0° is north, 90° east, 180° south, 270° west. A beam points this way. A dipole sends most of its signal broadside, meaning at right angles to the wire, so aim it that way here."],
-  quickaim: ["Quick aim", "The direction from your location to each part of the world, along the shortest path. Click one to aim there."],
+  quickaim: ["Quick aim", "The direction from your location to each part of the world, along the shortest path. Click one to aim there, and the score answers for that place. S. Africa means the southern end of the continent."],
 
   level: ["Simple or Advanced", "Both use exactly the same calculations. Simple explains the result in plain words. Advanced opens the technical numbers and notes and leaves out the beginner explanations. Your choice is remembered."],
 
@@ -19,10 +19,10 @@ const HELP = {
   lowangle: ["Low angles vs flat ground", "Low angles are the ones that usually travel farthest. Mean difference: your land minus flat ground, averaged over those angles with each angle counted equally. Average-power ratio: the same angles compared by total power, so weak spots count for little. Neither says how often signals really use each angle; the site score does. You can change the range under Location, More settings."],
   flatpeak: ["Flat ground peak", "The same antenna at the same height, if the land were perfectly flat. Everything on this page is compared with it."],
   ground: ["Ground in front", "The average slope of the land over the first part of the path. Land that falls away usually sends the signal out lower, which is good for distance. Rising land pushes it up."],
-  compare: ["Compare setups", "Save this result, then change the height, antenna or location. Both are drawn on the same charts so you can see which is better."],
+  compare: ["Compare setups", "Save this result, then change the height, antenna or location. You'll see how many dB stronger or weaker the current setup is than the saved one, and both are drawn on the charts."],
 
   // charts
-  pattern: ["Where your signal goes", "A side view of your signal. You're at the bottom-left corner. The horizon is along the bottom and straight up is at the top. The farther a curve reaches along an angle, the stronger the signal at that angle. Each ring is a step weaker, in dB, than the strongest point. Point at the chart to compare with flat ground at one angle. Where flat ground has a weak spot, a big plus says little about your own signal. Dotted parts, above 34.5°, are rougher estimates."],
+  pattern: ["Where your signal goes", "A side view of your signal. You're at the bottom-left corner. The horizon is along the bottom and straight up is at the top. The farther a curve reaches along an angle, the stronger the signal at that angle. Each ring is a step weaker, in dB, than the strongest point. Point at the chart to compare with flat ground at one angle, on this chart and the site score together. Click to keep an angle, and click again to let it go. Where flat ground has a weak spot, a big plus says little about your own signal. Dotted parts, above 34.5°, are rougher estimates."],
   score: ["Site score", "One number for how much your land helps toward this part of the world. It gives more weight to the angles signals really use on that path, averaged over years of changing conditions. Hams who know HFTA will recognize it as the Figure of Merit. It's a long-term average, not a forecast for today."],
   terrain: ["The land in front of you", "A slice through the ground, seen from the side, going outward in the direction you're aimed. Height is stretched so hills are easy to see."],
 

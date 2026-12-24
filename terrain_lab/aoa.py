@@ -83,6 +83,16 @@ def auto_region(lat, lon, brg):
     return best if off <= AUTO_MAX_OFF_DEG else None
 
 
+NO_REGION = "none"       # asked for by areas without statistics: don't borrow another region's
+
+
+def pick_region(lat, lon, brg, region=None):
+    """The region asked for, none if the area has no statistics, else the one the beam points at."""
+    if region == NO_REGION:
+        return None
+    return region if region in REGION_NAMES else auto_region(lat, lon, brg)
+
+
 def distribution(lat, lon, region, band):
     """Percent of open time per 1° elevation bin (1..N°) for this station, region and band.
 
@@ -156,8 +166,10 @@ def report(lat, lon, brg, band, gain, flat, angles, region=None):
         return None
     choices = regions_from(lat, lon)
     auto = auto_region(lat, lon, brg)
-    reg = region if region in REGION_NAMES else auto
+    reg = pick_region(lat, lon, brg, region)
     base = {"regions": choices, "auto_region": auto, "region": reg}
+    if region == NO_REGION:
+        return {**base, "note": "There's no signal data for this area from here, so there's no score. Pick a region from the list to score this heading."}
     if reg is None:
         return {**base, "note": "The beam doesn't point at one of the target regions. Pick one to score this heading."}
     pct = distribution(lat, lon, reg, band)

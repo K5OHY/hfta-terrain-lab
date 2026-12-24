@@ -502,7 +502,7 @@ def height_scan(r: Request, should_stop=None):
     if r.ant in vertical.VERTICALS:
         raise InputError("The height scan is for horizontal antennas.")
     freq, soil = frequency(r), soil_name(r)
-    reg = r.region if r.region in aoa.REGION_NAMES else aoa.auto_region(r.lat, r.lon, r.brg)
+    reg = aoa.pick_region(r.lat, r.lon, r.brg, r.region)
     pct = aoa.distribution(r.lat, r.lon, reg, r.band) if reg else None
     if pct is None:
         raise InputError("No arrival-angle statistics for this heading; pick a target region.")
@@ -729,8 +729,17 @@ def find(q):
     return {"lat": round(lat, 5), "lon": round(lon, 5), "label": label}
 
 
+# There are no statistics for China or the Caribbean. Beijing goes with Japan, the
+# nearest region, and the page says so. Nothing is close to the Caribbean, so it gets no score.
+AREA_REGION = {"EU": "EU", "JA": "JA", "AS": "JA", "OC": "OC", "SA": "SA", "AF": "AF", "NA": "US"}
+
+
 def headings(lat, lon):
-    return [{"name": name, "deg": round(places.bearing_to(lat, lon, *pt)) % 360}
+    """Quick-aim headings, each with the region whose arrival angles answer for it ("none": no statistics)."""
+    # Too close to a region's center, its heading and statistics no longer describe one path.
+    far = {x["id"] for x in aoa.regions_from(lat, lon) if x["km"] >= 1500}
+    return [{"name": name, "deg": round(places.bearing_to(lat, lon, *pt)) % 360,
+             "region": AREA_REGION[name] if AREA_REGION.get(name) in far else aoa.NO_REGION}
             for name, pt in places.DX_AREAS.items()]
 
 
@@ -814,7 +823,7 @@ def sensitivity(r: Request):
     on_map = not r.profile_text
     pct = None
     if on_map and r.lat is not None:
-        reg = r.region if r.region in aoa.REGION_NAMES else aoa.auto_region(r.lat, r.lon, r.brg)
+        reg = aoa.pick_region(r.lat, r.lon, r.brg, r.region)
         pct = aoa.distribution(r.lat, r.lon, reg, r.band) if reg else None
     core = ANGLES <= CORE_MAX_DEG
 
