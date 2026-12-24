@@ -446,8 +446,11 @@ body.advanced .simple-only { display: none; }
   .wb-top .loc-chip { flex: 1 1 0; }
   .wb-top > .level { order: 2; } .wb-top > #units, .wb-top > #copy-link { order: 3; }
 }
-/* reading a chart: the dB advantage over flat ground */
-.cur-big { font: 700 20px "IBM Plex Mono", ui-monospace, monospace; }
-.cur-small { font: 500 12px Inter, system-ui, sans-serif; }
-#angle-readout .good { color: var(--good); }
-#angle-readout .bad { color: var(--bad); }
+
+/* the reading at one angle, above the pattern and site score charts */
+#angle-readout, #aoa-readout { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 12px; min-height: 46px; margin: 6px 0 2px; text-align: left; font-family: Inter, system-ui, sans-serif; font-size: 12.5px; line-height: 1.5; }
+#aoa-readout[hidden], #aoa-layer[hidden] { display: none; }
+.cursor-read .big { font: 700 17px/1.35 var(--mono); }
+.cursor-read .pos { color: var(--good); }
+.cursor-read .neg { color: var(--bad); }
+.release { border: 1px solid var(--accent); border-radius: 999px; background: none; color: var(--accent); font: 600 11.5px/1 Inter, system-ui, sans-serif; padding: 4px 9px; cursor: pointer; }

@@ -783,8 +783,7 @@ function drawPattern() {
     ? "You're at the bottom-left corner, looking at your signal from the side. The farther the blue shape reaches along an angle, the stronger your signal there. Where blue reaches past the dashed line, your land helps."
     : "Left is the horizon, right is straight up. Higher on the graph is stronger. Where the blue line is above the dashed one, your land helps.";
   patternCtx = { ref };
-  if (!cursorPinned || cursorAngle === null) cursorAngle = d.summary.peak[1];
-  $("angle-pick").value = cursorAngle;
+  $("angle-pick").value = pinnedAngle ?? hoverAngle ?? d.summary.peak[1];
   Plotly.react("pattern-chart", traces, layout, PLOT_CONFIG).then(drawCursor);
   $("pin-legend").innerHTML = pins.map((p, i) => `<span class="pin-sw" style="border-color:${PIN_COLORS[i % PIN_COLORS.length]}"></span>${escapeHtml(p.label)}`).join(" ");
 }
@@ -1018,9 +1017,12 @@ async function init() {
   $("custom").value = S.custom;
   for (const [k, w] of [["low", S.low], ["high", S.high]]) { $(k + "0").value = w[0]; $(k + "1").value = w[1]; }
   $("diff").checked = S.diff;
-  $("angle-pick").addEventListener("input", (e) => setCursor(+e.target.value, true));
-  bindLayer("pattern-layer", (x, y) => { const a = patternAngleAt(x, y); if (a !== null) setCursor(a, true); });
-  bindLayer("terrain-layer", (x) => terrainCursor(x));
+  $("angle-pick").addEventListener("input", (e) => pinAngle(+e.target.value));
+  bindAngle("pattern-layer", patternAngleAt);
+  bindAngle("aoa-layer", scoreAngleAt);
+  for (const id of ["angle-readout", "aoa-readout"]) $(id).addEventListener("click", (e) => { if (e.target.closest(".release")) pinAngle(null); });
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape" && pinnedAngle !== null) pinAngle(null); });
+  bindLayer("terrain-layer", (x) => terrainCursor(x), null, () => terrainCursor(null));
   bindLayer("sweep-layer", (x, y) => sweepRead(x, y), (x, y) => { const p = sweepRead(x, y); if (p) useSweepHeading(p.b); });
   $("pattern-chart").on?.("plotly_afterplot", drawCursor);
   segment("band", S.band, (v) => { S.band = v; S.mhz = null; mhzBox(); stackNote(); schedule(); });
@@ -1169,10 +1171,10 @@ function mhzBox() {
 // A transparent layer sits over each chart and takes the mouse/touch, so Plotly
 // never zooms or pans. Mouse: hover moves the cursor. Touch: tap or drag sideways
 // (vertical swipes scroll the page).
-let cursorAngle = null, cursorPinned = false, patternCtx = null, terrCtx = null, sweepCtx = null;
+let patternCtx = null, terrCtx = null, sweepCtx = null;
 const SVGNS = "http://www.w3.org/2000/svg";
 
-function bindLayer(id, onMove, onTap) {
+function bindLayer(id, onMove, onTap, onLeave) {
   const layer = $(id);
   let down = false;
   const pos = (e) => { const r = layer.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
@@ -1180,6 +1182,7 @@ function bindLayer(id, onMove, onTap) {
   layer.addEventListener("pointerdown", (e) => { down = true; onMove(...pos(e)); });
   layer.addEventListener("pointerup", (e) => { if (down && onTap) onTap(...pos(e)); down = false; });
   layer.addEventListener("pointercancel", () => { down = false; });
+  if (onLeave) layer.addEventListener("pointerleave", (e) => { if (e.pointerType === "mouse") onLeave(); });
 }
 
 function svgOf(id) { const s = $(id).querySelector("svg"); s.replaceChildren(); return s; }
@@ -1206,11 +1209,38 @@ function patternAngleAt(x, y) {
   return Math.min(90, Math.max(0.25, Math.round(a * 4) / 4));
 }
 
-function setCursor(a, pinned) {
-  cursorAngle = Math.min(90, Math.max(0.25, Math.round(a * 4) / 4));
-  if (pinned) cursorPinned = true;
-  $("angle-pick").value = cursorAngle;
-  drawCursor();
+function scoreAngleAt(x) {
+  const xa = $("aoa-chart")._fullLayout?.xaxis;
+  return xa ? Math.min(SCORE_TOP_DEG, Math.max(0.25, Math.round(xa.p2l(x - xa._offset) * 4) / 4)) : null;
+}
+
+// One reading angle for both charts. It follows the mouse and goes when the mouse leaves. A click
+// keeps it, another lets go. Touch has no hover: a tap or sideways drag keeps an angle, and
+// tapping that angle again lets go.
+const SCORE_TOP_DEG = 34;
+let pinnedAngle = null, hoverAngle = null;
+function pinAngle(a) { pinnedAngle = a; drawCursor(); }
+function bindAngle(id, angleAt) {
+  const layer = $(id);
+  let start = null, moved = false;
+  const read = (e) => { const r = layer.getBoundingClientRect(); return angleAt(e.clientX - r.left, e.clientY - r.top); };
+  layer.addEventListener("pointermove", (e) => {
+    const a = read(e);
+    if (a === null) return;
+    if (e.pointerType === "mouse") { hoverAngle = a; if (pinnedAngle === null) drawCursor(); }
+    else if (start) { if (Math.hypot(e.clientX - start[0], e.clientY - start[1]) > 8) moved = true; if (moved) pinAngle(a); }
+  });
+  layer.addEventListener("pointerleave", (e) => { if (e.pointerType === "mouse") { hoverAngle = null; drawCursor(); } });
+  layer.addEventListener("pointerdown", (e) => { start = e.button ? null : [e.clientX, e.clientY]; moved = false; });
+  layer.addEventListener("pointercancel", () => { start = null; });
+  layer.addEventListener("pointerup", (e) => {
+    const a = read(e), tap = start && !moved;
+    start = null;
+    if (!tap || a === null) return;
+    const mouse = e.pointerType === "mouse";
+    if (mouse) hoverAngle = a;
+    pinAngle(pinnedAngle !== null && (mouse || Math.abs(pinnedAngle - a) <= 3) ? null : a);
+  });
 }
 
 // Inside a weak spot of a curve: over 10 dB below a stronger angle on both sides (the same depth
@@ -1220,56 +1250,53 @@ function inWeakSpot(curve, i, depth = 10) {
   return Math.min(Math.max(...curve.slice(0, i + 1)), Math.max(...curve.slice(i))) - curve[i] > depth;
 }
 
-// The advantage over flat ground, in a label beside the point being read.
-function cursorBadge(svg, x, y, big, small, tone, extra = "") {
-  const box = $("pattern-layer"), W = box.clientWidth, H = box.clientHeight, h = extra ? 67 : 50;
-  const color = { good: GOOD, bad: "#ff7b6b", even: "#e6edf2" }[tone];
-  const rect = svgEl(svg, "rect", { rx: 8, height: h, fill: "#0a1016", stroke: color, "stroke-width": 1.5 });
-  const t1 = svgEl(svg, "text", { fill: color, class: "cur-big" }), t2 = svgEl(svg, "text", { fill: "#e6edf2", class: "cur-small" });
-  const t3 = svgEl(svg, "text", { fill: "#e6edf2", class: "cur-small" });
-  t1.textContent = big; t2.textContent = small; t3.textContent = extra;
-  const w = Math.max(...[t1, t2, t3].map((t) => t.getComputedTextLength())) + 22, gap = 14;
-  const left = x + gap + w <= W ? x + gap : x - gap - w;                 // whichever side has room
-  const bx = Math.max(2, Math.min(W - w - 2, left));
-  let by = Math.max(2, Math.min(H - h - 2, y - h / 2));
-  if (bx < x + 8 && bx + w > x - 8) by = y - h - gap >= 2 ? y - h - gap : Math.min(H - h - 2, y + gap);   // narrow screens: above or below
-  rect.setAttribute("x", bx); rect.setAttribute("y", by); rect.setAttribute("width", w);
-  t1.setAttribute("x", bx + 11); t1.setAttribute("y", by + 23);
-  t2.setAttribute("x", bx + 11); t2.setAttribute("y", by + 40);
-  t3.setAttribute("x", bx + 11); t3.setAttribute("y", by + 57);
+// Every reading at one angle, for the line above each chart. Nothing sits on the chart, so
+// nothing gets hidden. Differences are always the current setup minus the other.
+function readingHtml(i, used) {
+  const a = last.angles[i], g = last.gain[i], f = last.flat[i], diff = g - f, n1 = (v) => v.toFixed(1).replace("-", "−");
+  const at = `<span class="muted">at ${a}°${last.kind === "vertical" || a >= last.model_from ? " (estimate)" : ""}</span>`;
+  const keep = pinnedAngle === null ? "" : '<button type="button" class="release" title="Stop keeping this angle">Kept ✕</button>';
+  const share = used === undefined ? "" : `<span class="muted">used ${used.toFixed(1)}% of the time</span>`;
+  if (Math.max(g, f) <= -29.5) return `<b>Almost no signal</b> ${at}${share}${keep}`;
+  const flatWeak = diff >= LITTLE_DB && inWeakSpot(last.flat, i), ownWeak = diff <= -LITTLE_DB && inWeakSpot(last.gain, i);
+  const tone = flatWeak || Math.abs(diff) < LITTLE_DB ? "" : diff > 0 ? "pos" : "neg";
+  const p = pins[pins.length - 1], sd = p && g - p.gain[i];
+  return `<span><b class="big ${tone}">${sign(diff)} dB</b> vs flat${flatWeak ? " (flat has a weak spot)" : ownWeak ? " (your weak spot)" : ""}</span>` +
+    (p ? `<span><b class="big ${toneOf(sd)}">${sign(sd)} dB</b> vs ${pins.length > 1 ? "last saved" : "saved"}</span>` : "") +
+    `${at}<span class="muted">yours ${n1(g)}, flat ${n1(f)} dBi</span>${share}${keep}`;
 }
 
+function drawReading(svg, [x1, y1, x2, y2], dots) {
+  svgEl(svg, "line", { x1, y1, x2, y2, stroke: "#e6edf2", "stroke-width": pinnedAngle === null ? 1.2 : 1.8, "stroke-dasharray": pinnedAngle === null ? "2 4" : "none", opacity: 0.75 });
+  dots.forEach(([cx, cy, r, fill]) => svgEl(svg, "circle", { cx, cy, r, fill, stroke: "#0e151c", "stroke-width": 2 }));
+}
+
+// The same angle on the pattern and the site score charts.
 function drawCursor() {
-  const svg = svgOf("pattern-layer");
-  if (!last || cursorAngle === null || !patternCtx) return;
-  const gd = $("pattern-chart"), fl = gd._fullLayout;
-  const i = Math.max(0, Math.min(last.angles.length - 1, Math.round(cursorAngle * 4) - 1));
-  const a = last.angles[i], g = last.gain[i], f = last.flat[i];
-  const est = last.kind === "vertical" || a >= last.model_from;
-  let x1, y1, x2, y2, dx, dy, fx, fy;
+  const svg = svgOf("pattern-layer"), svg2 = svgOf("aoa-layer"), out = $("angle-readout"), out2 = $("aoa-readout");
+  const angle = pinnedAngle ?? hoverAngle;
+  const hint = `<span class="muted">${matchMedia("(hover: none)").matches ? "Tap the chart to read an angle." : "Point at the chart to read an angle. Click to keep it."}</span>`;
+  out.innerHTML = out2.innerHTML = hint;
+  if (!last || angle === null || !patternCtx) return;
+  const i = Math.max(0, Math.min(last.angles.length - 1, Math.round(angle * 4) - 1));
+  const a = last.angles[i], saved = pins[pins.length - 1];
+  const curves = [[last.flat[i], 4.5, AMBER], ...(saved ? [[saved.gain[i], 4.5, PIN_COLORS[(pins.length - 1) % PIN_COLORS.length]]] : []), [last.gain[i], 5.5, NAVY]];
+  $("angle-pick").value = a;
+  out.innerHTML = readingHtml(i);
+  const fl = $("pattern-chart")._fullLayout;
+  const upright = (l) => {
+    const xa = l.xaxis, ya = l.yaxis, X = xa._offset + xa.l2p(a), lo = Math.min(...ya.range);
+    return [[X, ya._offset, X, ya._offset + ya._length], curves.map(([v, r, c]) => [X, ya._offset + ya.l2p(Math.max(v, lo)), r, c])];
+  };
   if (S.view === "polar" && fl && fl.polar && fl.polar._subplot) {
-    const p = fl.polar._subplot, t = (a * Math.PI) / 180, rr = logR(g - patternCtx.ref) * p.radius;
-    [x1, y1, x2, y2] = [p.cx, p.cy, p.cx + p.radius * Math.cos(t), p.cy - p.radius * Math.sin(t)];
-    const fr = logR(f - patternCtx.ref) * p.radius;
-    [dx, dy] = [p.cx + rr * Math.cos(t), p.cy - rr * Math.sin(t)];
-    [fx, fy] = [p.cx + fr * Math.cos(t), p.cy - fr * Math.sin(t)];
-  } else if (fl && fl.xaxis && fl.yaxis) {
-    const xa = fl.xaxis, ya = fl.yaxis, X = xa._offset + xa.l2p(a);
-    [x1, y1, x2, y2] = [X, ya._offset, X, ya._offset + ya._length];
-    [dx, dy] = [X, ya._offset + ya.l2p(Math.max(g, FLOOR_DB))];
-    [fx, fy] = [X, ya._offset + ya.l2p(Math.max(f, FLOOR_DB))];
-  } else return;
-  svgEl(svg, "line", { x1, y1, x2, y2, stroke: "#e6edf2", "stroke-width": 1.2, "stroke-dasharray": "2 4", opacity: 0.75 });
-  svgEl(svg, "circle", { cx: fx, cy: fy, r: 4.5, fill: AMBER, stroke: "#0e151c", "stroke-width": 2 });
-  svgEl(svg, "circle", { cx: dx, cy: dy, r: 5.5, fill: NAVY, stroke: "#0e151c", "stroke-width": 2 });
-  const n1 = (v) => v.toFixed(1).replace("-", "−"), diff = g - f;
-  const flatWeak = diff >= LITTLE_DB && inWeakSpot(last.flat, i), ownWeak = diff <= -LITTLE_DB && inWeakSpot(last.gain, i);
-  const tone = flatWeak ? "even" : diff >= LITTLE_DB ? "good" : diff <= -LITTLE_DB ? "bad" : "even";
-  const words = flatWeak ? "but flat has a weak spot" : ownWeak ? "a weak spot in your signal" : tone === "good" ? "stronger than flat" : tone === "bad" ? "weaker than flat" : "about the same as flat";
-  const saved = pins.length ? `${sign(g - pins[pins.length - 1].gain[i])} dB vs ${pins.length > 1 ? "last saved" : "saved"}` : "";
-  cursorBadge(svg, dx, dy, `${sign(diff)} dB`, `${words} at ${a}°${est ? " (estimate)" : ""}`, tone, saved);
-  $("angle-readout").innerHTML = `At ${a}°: yours <b>${n1(g)}</b>, flat <b>${n1(f)}</b> dBi, <b class="${tone}">${sign(diff)} dB</b>` +
-    (est ? ' <span class="muted" title="Estimate">≈</span>' : "");
+    const p = fl.polar._subplot, t = (a * Math.PI) / 180, at = (r) => [p.cx + r * Math.cos(t), p.cy - r * Math.sin(t)];
+    drawReading(svg, [p.cx, p.cy, ...at(p.radius)], curves.map(([v, r, c]) => [...at(logR(v - patternCtx.ref) * p.radius), r, c]));
+  } else if (fl && fl.xaxis && fl.yaxis) drawReading(svg, ...upright(fl));
+  const q = last.aoa, fl2 = $("aoa-chart")._fullLayout;
+  if (!q || !q.pct || !fl2 || !fl2.xaxis) return;
+  if (a > SCORE_TOP_DEG) { out2.innerHTML = `<span class="muted">${a}° is above the angles this score uses (1–${SCORE_TOP_DEG}°).</span>`; return; }
+  out2.innerHTML = readingHtml(i, q.pct[Math.max(1, Math.round(a)) - 1] ?? 0);
+  drawReading(svg2, ...upright(fl2));
 }
 
 function terrainCursor(x) {
@@ -1357,7 +1384,7 @@ function setupWorkbench(fromLink) {
   showTab(store.get("tab") || "heading");
   // charts follow their box (tabs, the score card appearing, the window), not only the window
   const fit = new ResizeObserver((es) => es.forEach(({ target: g }) => {
-    if (g.offsetWidth && g._fullLayout) Plotly.Plots.resize(g).then(() => { if (g.id === "pattern-chart") drawCursor(); });
+    if (g.offsetWidth && g._fullLayout) Plotly.Plots.resize(g).then(() => { if (g.id === "pattern-chart" || g.id === "aoa-chart") drawCursor(); });
   }));
   document.querySelectorAll(".chart").forEach((g) => fit.observe(g));
   $("station").inert = true;
@@ -1414,6 +1441,7 @@ function drawScore() {
     $("fom-sub").textContent = q.note || "";
     $("aoa-cap").textContent = ""; $("aoa-plain").textContent = ""; $("aoa-why").textContent = ""; $("fom-list").innerHTML = "";
     Plotly.purge("aoa-chart");
+    $("aoa-readout").hidden = true; $("aoa-layer").hidden = true;
     return;
   }
   const dlt = q.fom_delta_db;
@@ -1423,23 +1451,18 @@ function drawScore() {
   $("fom-sub").innerHTML = `on average, toward <b>${escapeHtml(q.region_name)}</b> on ${d.req.band}${off}.<br>Average strength ${q.fom_terrain_dbi.toFixed(1)} dBi over your land, ` +
     `${q.fom_flat_dbi.toFixed(1)} dBi over flat ground.` + (areaNote(d.req, q) ? `<br>${areaNote(d.req, q)}` : "") +
     pins.filter((p) => p.fomBand === d.req.band).map((p) => { const v = versusPin(p); return `<span class="vs-saved"><b class="${v.tone}">${sign(v.db)} dB</b> compared with saved ${escapeHtml(p.label)}</span>`; }).join("");
-  const A = d.angles, top = 34, idx = A.map((a, i) => (a <= top ? i : -1)).filter((i) => i >= 0);
+  const A = d.angles, top = SCORE_TOP_DEG, idx = A.map((a, i) => (a <= top ? i : -1)).filter((i) => i >= 0);
   const mine = pins.length ? "Current setup" : "Your terrain";
   const traces = [
-    { type: "bar", x: q.angles, y: q.pct, yaxis: "y2", marker: { color: "rgba(95,208,143,0.38)", line: { width: 0 } },
-      hovertemplate: "%{y:.1f}% of open time<extra>Arrival angles</extra>" },
-    { type: "scatter", mode: "lines", x: idx.map((i) => A[i]), y: idx.map((i) => d.gain[i]), line: { color: NAVY, width: 2.6 },
-      hovertemplate: `%{y:.1f} dBi<extra>${mine}</extra>` },
-    { type: "scatter", mode: "lines", x: idx.map((i) => A[i]), y: idx.map((i) => d.flat[i]), line: { color: AMBER, dash: "dash", width: 2 },
-      customdata: idx.map((i) => [sign(d.gain[i] - d.flat[i]), d.gain[i] - d.flat[i] >= LITTLE_DB && inWeakSpot(d.flat, i) ? ", weak spot" : ""]),
-      hovertemplate: "<b>%{customdata[0]} dB</b> (flat %{y:.1f} dBi%{customdata[1]})<extra>vs flat</extra>" },
+    { type: "bar", x: q.angles, y: q.pct, yaxis: "y2", marker: { color: "rgba(95,208,143,0.38)", line: { width: 0 } } },
+    { type: "scatter", mode: "lines", x: idx.map((i) => A[i]), y: idx.map((i) => d.gain[i]), line: { color: NAVY, width: 2.6 } },
+    { type: "scatter", mode: "lines", x: idx.map((i) => A[i]), y: idx.map((i) => d.flat[i]), line: { color: AMBER, dash: "dash", width: 2 } },
   ];
   const rows = [[mine, NAVY, "solid", q.fom_terrain_dbi], ["Flat ground", AMBER, "dashed", q.fom_flat_dbi]];
   pins.forEach((p, i) => {
     const color = PIN_COLORS[i % PIN_COLORS.length], same = p.fomBand === d.req.band;
     if (!same) return;   // the arrival angles shown are for one band
-    traces.push({ type: "scatter", mode: "lines", x: idx.map((j) => A[j]), y: idx.map((j) => p.gain[j]), line: { color, dash: "dot", width: 2 },
-      customdata: idx.map((j) => sign(d.gain[j] - p.gain[j])), hovertemplate: `<b>%{customdata} dB</b> (saved %{y:.1f} dBi)<extra>vs ${pins.length > 1 ? escapeHtml(p.label.split(",")[0]) : "saved"}</extra>` });
+    traces.push({ type: "scatter", mode: "lines", x: idx.map((j) => A[j]), y: idx.map((j) => p.gain[j]), line: { color, dash: "dot", width: 2 } });
     rows.push([`Saved: ${p.label}`, color, "dotted", fomOf(p.gain, A, q.pct)]);
   });
   // the last column always reads from the current setup's side, like the score above it
@@ -1448,11 +1471,12 @@ function drawScore() {
     `<li><span class="pin-sw" style="border-color:${color};border-top-style:${dash}"></span><span>${escapeHtml(name)}</span><b>${f === null ? "–" : f.toFixed(1)}<small> dBi</small></b>` +
     `<span class="fom-diff ${i && f !== null ? toneOf(now - f) : ""}">${!i || f === null ? "" : sign(now - f) + " dB"}</span></li>`).join("");
   const gmax = Math.max(...idx.flatMap((i) => [d.gain[i], d.flat[i], ...pins.filter((p) => p.fomBand === d.req.band).map((p) => p.gain[i])]));
-  const layout = { ...baseLayout(), hovermode: "x unified", margin: { t: 8, r: 52, b: 44, l: 52 },
+  const layout = { ...baseLayout(), margin: { t: 8, r: 52, b: 44, l: 52 },
     xaxis: axis("Angle above the horizon", { range: [0, top + 0.5], ticksuffix: "°", dtick: 5, zeroline: false }),
     yaxis: axis("Signal strength (dBi)", { range: [Math.max(FLOOR_DB, gmax - 30), gmax + 2], zeroline: false }),
     yaxis2: axis("How often it's used", { overlaying: "y", side: "right", showgrid: false, rangemode: "tozero", ticksuffix: "%", tickformat: ".0f", nticks: 5 }) };
-  Plotly.react("aoa-chart", traces, layout, { ...PLOT_CONFIG });
+  $("aoa-readout").hidden = false; $("aoa-layer").hidden = false;
+  Plotly.react("aoa-chart", traces, layout, { ...PLOT_CONFIG }).then(drawCursor);
   // why the average differs from the number at any one angle
   const at = q.angles.filter((a) => a <= top && q.pct[a - 1] >= 1).map((a) => { const i = A.indexOf(a); return { a, diff: d.gain[i] - d.flat[i], weak: inWeakSpot(d.flat, i) }; }).filter((x) => !x.weak);
   const hi = at.reduce((m, x) => (!m || x.diff > m.diff ? x : m), null), lo = at.reduce((m, x) => (!m || x.diff < m.diff ? x : m), null);
