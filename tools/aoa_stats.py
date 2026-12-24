@@ -76,6 +76,7 @@ class Criteria:
     req_snr: float = 48.0      # dB-Hz (CW-ish)
     noise_dbw: float = -150.0  # 3 MHz man-made noise, "residential"/"rural" ~ -145..-150
     min_angle: float = 0.1     # VOACAP's minimum takeoff angle (degrees)
+    long_path: bool = False    # the other way around the globe
 
 
 def _fmt_lat(v):
@@ -94,7 +95,8 @@ def _deck(tx, rx, times, freqs, c: Criteria):
         "COEFFS    CCIR",
         "TIME          1   24    1    1",
         "LABEL     TX                  RX",
-        f"CIRCUIT   {_fmt_lat(tx[0])}   {_fmt_lon(tx[1])}    {_fmt_lat(rx[0])}   {_fmt_lon(rx[1])}  S     0",
+        f"CIRCUIT   {_fmt_lat(tx[0])}   {_fmt_lon(tx[1])}    {_fmt_lat(rx[0])}   {_fmt_lon(rx[1])}  "
+        + ("L     1" if c.long_path else "S     0"),
         f"SYSTEM       1. {-c.noise_dbw:3.0f}. {c.min_angle:4.2f}  90. {c.req_snr:4.1f} 3.00 0.10",
         "FPROB      1.00 1.00 1.00 0.00",
         f"ANTENNA       1    1    2   30     0.000[default/isotrope     ]  0.0{c.power_kw:10.4f}",

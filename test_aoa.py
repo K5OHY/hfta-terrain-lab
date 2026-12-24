@@ -51,6 +51,30 @@ class Grid(unittest.TestCase):
         self.assertIsNone(aoa.auto_region(32.8, -96.8, 190))
 
 
+@unittest.skipUnless(aoa._grid(True) is not None, "no long path grid")
+class LongPath(unittest.TestCase):
+    HERE = (32.23366, -101.48897)
+
+    def test_goes_the_other_way_around(self):
+        short = {r["id"]: r for r in aoa.regions_from(*self.HERE)}
+        for r in aoa.regions_from(*self.HERE, long_path=True):
+            self.assertEqual((r["deg"] - short[r["id"]]["deg"]) % 360, 180)
+            self.assertAlmostEqual(r["km"] + short[r["id"]]["km"], 40030, delta=2)
+        self.assertEqual(aoa.auto_region(*self.HERE, 67, long_path=True), "OC")
+        self.assertNotEqual(aoa.auto_region(*self.HERE, 67), "OC")
+
+    def test_score_uses_long_path_angles(self):
+        flat = np.zeros(len(ANGLES))
+        a = aoa.report(*self.HERE, 247, "20m", flat, flat, ANGLES, "OC")
+        b = aoa.report(*self.HERE, 67, "20m", flat, flat, ANGLES, "OC", long_path=True)
+        self.assertEqual(b["region_name"], "Australia / Pacific (long path)")
+        self.assertEqual((a["off_beam_deg"] < 5, b["off_beam_deg"] < 5), (True, True))
+        self.assertNotEqual(a["pct"], b["pct"])
+
+    def test_covers_the_same_places_as_the_short_path(self):
+        np.testing.assert_array_equal(aoa._grid()["have"], aoa._grid(True)["have"])
+
+
 class QuickAim(unittest.TestCase):
     def test_each_button_answers_for_the_place_it_aims_at(self):
         big_spring = {h["name"]: h for h in model.headings(32.23366, -101.48897)}

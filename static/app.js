@@ -25,6 +25,7 @@ const S = {
   soil: "average", dist: 4.4, low: [1, 10], high: [10, 25], custom: "", move: 0, diff: true,
   units: "ft", view: "polar", profile_text: null, profile_name: null, mhz: null,   // mhz: exact frequency, null = band preset
   region: null,                       // Figure of Merit target region; null = the one the beam points at
+  lp: false,                          // long path: aim and score the other way around the globe
   to: null,                           // the Quick aim button in use; two can share a heading, so the heading can't identify it
   pattern_text: null, pattern_name: null,   // imported antenna pattern (ant "custom"); never put in links
 };
@@ -73,6 +74,7 @@ function readHash() {
   if (num("mhz") !== null) S.mhz = num("mhz");
   if (p.get("view") === "rect") S.view = "rect";
   if (p.get("region")) S.region = p.get("region");
+  S.lp = p.get("lp") === "1";
   if (Object.hasOwn(AREAS, p.get("to") || "")) S.to = p.get("to");
 }
 function writeHash(state = S) {
@@ -92,6 +94,7 @@ function writeHash(state = S) {
   if (S.view === "rect") p.set("view", "rect");
   if (S.region) p.set("region", S.region);
   if (S.to && S.src === "map") p.set("to", S.to);
+  if (S.lp && S.src === "map") p.set("lp", "1");
   history.replaceState(null, "", "#" + p.toString());
 }
 
@@ -113,7 +116,7 @@ function snapshot() {
   return {
     src: S.src, lat: S.lat, lon: S.lon, brg: S.brg, ant: S.ant, band: S.band, n: S.n, hs: S.hs.slice(),
     soil: S.soil, dist: S.dist, low: S.low.slice(), high: S.high.slice(), custom: S.custom, move: S.move,
-    diff: S.diff, profile_text: S.profile_text, profile_name: S.profile_name, units: S.units, mhz: S.mhz, region: S.region, to: S.to,
+    diff: S.diff, profile_text: S.profile_text, profile_name: S.profile_name, units: S.units, mhz: S.mhz, region: S.region, to: S.to, lp: S.lp,
     pattern_text: S.pattern_text, pattern_name: S.pattern_name,
   };
 }
@@ -121,7 +124,7 @@ function snapshot() {
 function payload(R) {
   const body = {
     brg: R.brg, ant: R.ant, band: R.band, h_ft: isVert(R.ant) ? R.hs[0] : Math.max(...R.hs), n: isVert(R.ant) ? 1 : R.n,
-    soil: R.soil, dist_km: R.dist, low: R.low, high: R.high, move_ft: R.move, diffraction: R.diff, mhz: R.mhz || null, region: R.region || null,
+    soil: R.soil, dist_km: R.dist, low: R.low, high: R.high, move_ft: R.move, diffraction: R.diff, mhz: R.mhz || null, region: R.region || null, long_path: R.lp,
   };
   if (isVert(R.ant)) {
     /* one vertical: no stack or custom heights */
@@ -169,7 +172,7 @@ async function analyze() {
 
 function setBusy(b) {
   document.querySelector(".live").classList.toggle("busy", b);
-  $("live-msg").textContent = b ? "Calculating…" : "Results update automatically.";
+  $("live-msg").textContent = b ? "Calculating…" : "Updates automatically";
   $("results").classList.toggle("loading", b && !!last);
   $("results").setAttribute("aria-busy", String(b));
 }
@@ -269,9 +272,32 @@ function areaNote(R, q) {
   return R.to && R.src === "map" && q.region !== AREAS[R.to][2]
     ? `There's no signal data for ${AREAS[R.to][1]} from here, so this score uses ${escapeHtml(q.region_name)}, the closest match.` : "";
 }
+const wayTo = (deg) => (S.lp ? norm360(deg + 180) : deg);   // Quick aim headings come as the short way
 function aimAt({ name, deg, region }) {
   S.to = name; S.region = region;
-  setHeading(deg, true, true);
+  setHeading(wayTo(deg), true, true);
+}
+let quickAreas = [];
+function drawQuickAim() {
+  const b = $("long-path");
+  b.classList.toggle("on", S.lp); b.setAttribute("aria-pressed", S.lp);
+  $("dx").innerHTML = "";
+  quickAreas.forEach((area) => {
+    const { name, region } = area, deg = wayTo(area.deg), label = AREAS[name] ? AREAS[name][0] : name;
+    const b = document.createElement("button");
+    b.textContent = `${label} ${deg}°`;
+    b.dataset.deg = deg; b.dataset.name = name; b.dataset.region = region || "";
+    b.title = `${S.lp ? "Long path" : "Great-circle"} heading from your tower to ${AREAS[name] ? AREAS[name][1] : name}`;
+    b.onclick = () => aimAt(area);
+    $("dx").appendChild(b);
+  });
+  markAim();
+}
+// Same place, the other way around the globe: the antenna turns half a circle.
+function toggleLongPath() {
+  S.lp = !S.lp;
+  setHeading(S.brg + 180, true, true);
+  drawQuickAim();
 }
 function markAim() {
   const shown = S.region || (last && last.aoa && last.aoa.region);
@@ -301,20 +327,11 @@ async function refreshHeadings(reaim = false) {
     const r = await fetch(`/api/headings?lat=${lat}&lon=${lon}`);
     const list = await r.json();
     if (lat !== S.lat || lon !== S.lon) return;   // moved again meanwhile
-    $("dx").innerHTML = "";
-    list.forEach((area) => {
-      const { name, deg, region } = area, label = AREAS[name] ? AREAS[name][0] : name;
-      const b = document.createElement("button");
-      b.textContent = `${label} ${deg}°`;
-      b.dataset.deg = deg; b.dataset.name = name; b.dataset.region = region || "";
-      b.title = `Great-circle heading from your tower to ${AREAS[name] ? AREAS[name][1] : name}`;
-      b.onclick = () => aimAt(area);
-      $("dx").appendChild(b);
-    });
-    markAim();
+    quickAreas = list;
+    drawQuickAim();
     // a new location keeps the place aimed at, so the heading to it changes
     const cur = reaim && list.find((x) => x.name === S.to);
-    if (cur && (cur.deg !== S.brg || cur.region !== S.region)) aimAt(cur);
+    if (cur && (wayTo(cur.deg) !== S.brg || cur.region !== S.region)) aimAt(cur);
   } catch (e) { /* headings are a convenience */ }
 }
 
@@ -640,6 +657,11 @@ function drawAnswer() {
   if (q) facts.push(`Signals between here and ${escapeHtml(q.region_name)} on ${R.band.toUpperCase()} most often use about <b>${q.most_common_deg}°</b>.`);
   if (q && areaNote(R, q)) facts.push(areaNote(R, q));
   else if (q && q.off_beam_deg > 20) facts.push(`You're aimed ${q.off_beam_deg}° away from ${escapeHtml(q.region_name)}, so this is the land in the direction you're aimed, not the land toward it.`);
+  if (q && q.long_path) {
+    const far = q.regions.find((r) => r.id === q.region);
+    const trip = Math.round((S.units === "m" ? far.km : far.km / 1.609344) / 100) * 100;
+    facts.push(`This is the long path: the other way around the world, about ${trip.toLocaleString("en-US")} ${S.units === "m" ? "km" : "mi"}. It's usually open only around sunrise or sunset.`);
+  }
   const sl = s.slope_deg, dist = fmtKm(s.slope_over_km);
   facts.push(sl < -0.3 ? `The ground falls away in front of you (${Math.abs(sl).toFixed(1)}° over the first ${dist}).${s.horizon_deg > 0 ? "" : " That usually sends the signal out lower and farther."}`
     : sl > 0.3 ? `The ground rises in front of you (${sl.toFixed(1)}° over the first ${dist}). That usually pushes the signal up.`
@@ -1118,6 +1140,7 @@ async function init() {
   };
   $("sweep-go").onclick = runSweep;
   bindSweepDisc();
+  $("long-path").onclick = toggleLongPath;
   $("region").onchange = (e) => { S.region = e.target.value || null; S.to = null; markAim(); schedule(0); };
   $("hscan-go").onclick = runHeightScan;
   $("plan-go").onclick = runPlan;
@@ -1663,6 +1686,7 @@ function bindSweepDisc() {
 // Picking a heading from the sweep keeps the sweep on screen; the main charts update for that heading.
 function useSweepHeading(b) {
   const keep = sweepCtx;
+  if (S.lp) { S.lp = false; drawQuickAim(); }   // the sweep is scored on the short path
   setHeading(b);
   sweepCtx = keep;
   $("sweep-out").hidden = false; $("sweep-more").hidden = false;
@@ -1698,7 +1722,7 @@ function drawPlanPicks() {
   plan.regions ??= saved("plan.regions")?.filter((k) => last.aoa.regions.some((r) => r.id === k)) || ["EU", "JA", "SA", "AF"];
   const changed = () => { store.set("plan.bands", JSON.stringify(plan.bands)); store.set("plan.regions", JSON.stringify(plan.regions)); planStale(); };
   planChips("plan-bands", options.bands.map((b) => ({ v: b, label: b.toUpperCase() })), plan.bands, changed);
-  planChips("plan-regions", last.aoa.regions.map((r) => ({ v: r.id, label: `${r.name} ${r.deg}°` })), plan.regions, changed);
+  planChips("plan-regions", last.aoa.regions.map((r) => ({ v: r.id, label: `${r.name} ${last.aoa.long_path ? norm360(r.deg + 180) : r.deg}°` })), plan.regions, changed);
   $("plan-max").innerHTML = [50, 70, 100, 120, 160, 200].map((h) => `<option value="${h}">${Math.round(toDisp(h))} ${u()}</option>`).join("");
   $("plan-max").value = String(plan.max);
   $("plan-max").onchange = (e) => { plan.max = +e.target.value; planStale(); };
@@ -1789,6 +1813,7 @@ function usePlan(topFt, path) {
     if (S.band !== path.band) { S.band = path.band; S.mhz = null; mhzBox(); }
     segment("band", S.band, (v) => { S.band = v; S.mhz = null; mhzBox(); stackNote(); schedule(); });
     S.region = path.region; S.to = null;
+    if (S.lp) { S.lp = false; drawQuickAim(); }   // plans are for the short path
     setHeading(path.deg, false);
   }
   buildHeights();

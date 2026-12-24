@@ -11,6 +11,7 @@ By Tim, K5OHY.
 - **Results:** a polar or rectangular elevation pattern, terrain vs flat ground, the main lobes, deep nulls, and a gain table at selected angles.
 - **Site score:** HFTA's Figure of Merit, which weights the pattern by how often signals arrive at each angle on the path to Europe, Japan, South America, South Asia, southern Africa, the Pacific or the USA, for any location in the world. Shown with the arrival-angle chart and as terrain vs flat ground ([AOA_STATS.md](AOA_STATS.md)).
 - **Best height for the path:** the site score at about 25 heights, over your terrain and flat ground, with the heights that come within 0.5 dB of the best.
+- **Long path:** a button beside Quick aim turns the antenna the other way around the world and scores it with long-path arrival angles.
 - **Plan my station:** one tower height scored on every band and toward every region you pick, over the real terrain in each direction. It names the lowest height whose average is within 1 dB of the best, and shows what each path gives up. Click a cell to open that path.
 - **Compare setups:** saved setups are drawn on the pattern and on the arrival-angle chart, each with its Figure of Merit.
 - **Terrain profile chart:** the ground slice along the heading.

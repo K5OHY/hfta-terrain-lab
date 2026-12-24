@@ -34,6 +34,15 @@ method N6BV described for HFTA's files, for any location:
   `terrain_lab/data/aoa_grid.npz` (percent of open time per 1° bin, 1–40°,
   10 bands). The app interpolates between the four nearest grid cells.
 
+## Long path
+
+The **Long path** button uses a second grid, `terrain_lab/data/aoa_grid_long.npz`, made the
+same way (`tools/build_aoa_grid.py OUT_DIR --long`) with VOACAP told to go the other way around
+the globe. HFTA has no long-path files, so there's nothing to compare it with. The weighting
+counts an hour by how often the MUF supports the path, not by signal strength. On the long path
+that matters more, because it's often too weak to use when it's in daylight: on four test paths,
+keeping only the stronger hours moved the average angle on 20 m by up to 1.7°.
+
 ## How they compare with N6BV's files
 
 We compared our statistics with HFTA's own files for six paths (Boston to
@@ -90,7 +99,7 @@ version. They are VOACAP's usual settings, and were kept.
 
 ## Limits
 
-- Short-path only; long-path and skewed paths are not included.
+- Skewed paths are not included, and "Every direction" and "Plan my station" use the short path only.
 - A 10° grid: statistics change slowly with station location, but stations far
   from a grid cell over ocean use the nearest land cells.
 - The score uses 1–34° as HFTA does; the card shows how much of the arrival
