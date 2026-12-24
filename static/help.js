@@ -9,7 +9,7 @@ const HELP = {
   antenna: ["Antenna", "Pick the closest match to what you have or want. A dipole is a simple wire. A Yagi is a beam: more elements focus more signal one way. Only horizontal antennas are listed. A vertical depends heavily on the soil and radials under it, and we don't yet have a model for that we trust."],
   tower: ["Height above ground", "How high the antenna is above the dirt right below it. It doesn't have to be a tower: a mast, a roof or a tree counts. 2, 3 or 4 means that many identical antennas stacked one above another and fed together."],
   aim: ["Aim at", "The compass direction to study: 0° is north, 90° east, 180° south, 270° west. A beam points this way. A dipole sends most of its signal broadside, meaning at right angles to the wire, so aim it that way here."],
-  quickaim: ["Quick aim", "The direction from your location to each part of the world, along the shortest path. Click one to aim there."],
+  quickaim: ["Quick aim", "The direction from your location to each part of the world, along the shortest path. Click one to aim there, and the score answers for that place. S. Africa means the southern end of the continent."],
 
   level: ["Simple or Advanced", "Both use exactly the same calculations. Simple explains the result in plain words. Advanced opens the technical numbers and notes and leaves out the beginner explanations. Your choice is remembered."],
 

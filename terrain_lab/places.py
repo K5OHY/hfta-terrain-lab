@@ -20,7 +20,7 @@ DX_AREAS = {  # label: (lat, lon), using the usual continent abbreviations
     "AS": (39.9, 116.4),      # Asia (Beijing)
     "OC": (-33.9, 151.2),     # Oceania (Sydney)
     "SA": (-23.5, -46.6),     # South America (Sao Paulo)
-    "AF": (-1.3, 36.8),       # Africa (Nairobi)
+    "AF": (-27.0, 25.0),      # Southern Africa, the same point as its arrival-angle statistics (aoa.REGION_CENTERS)
     "NA": (39.0, -98.0),      # North America (Kansas)
     "Carib": (18.5, -69.9),   # Caribbean (Santo Domingo)
 }

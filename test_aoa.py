@@ -51,5 +51,24 @@ class Grid(unittest.TestCase):
         self.assertIsNone(aoa.auto_region(32.8, -96.8, 190))
 
 
+class QuickAim(unittest.TestCase):
+    def test_each_button_answers_for_the_place_it_aims_at(self):
+        big_spring = {h["name"]: h for h in model.headings(32.23366, -101.48897)}
+        regions = {r["id"]: r for r in aoa.regions_from(32.23366, -101.48897)}
+        for name in ("EU", "JA", "OC", "SA", "AF"):
+            self.assertEqual(big_spring[name]["region"], name)
+            off = abs((big_spring[name]["deg"] - regions[name]["deg"] + 180) % 360 - 180)
+            self.assertLessEqual(off, 10, name)
+        self.assertEqual(big_spring["AF"]["deg"], regions["AF"]["deg"])
+
+    def test_no_region_when_the_station_is_in_it(self):
+        self.assertEqual({h["name"]: h for h in model.headings(32.23366, -101.48897)}["NA"]["region"], "none")
+        frankfurt = {h["name"]: h["region"] for h in model.headings(50.1, 8.7)}
+        self.assertEqual(frankfurt["EU"], "none")
+        self.assertIsNone(aoa.pick_region(32.23366, -101.48897, 108, "none"))
+        self.assertEqual(aoa.pick_region(32.23366, -101.48897, 38), "EU")
+        self.assertEqual(frankfurt["NA"], "US")
+
+
 if __name__ == "__main__":
     unittest.main()

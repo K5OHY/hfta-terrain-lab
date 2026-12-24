@@ -25,6 +25,7 @@ const S = {
   soil: "average", dist: 4.4, low: [1, 10], high: [10, 25], custom: "", move: 0, diff: true,
   units: "ft", view: "polar", profile_text: null, profile_name: null, mhz: null,   // mhz: exact frequency, null = band preset
   region: null,                       // Figure of Merit target region; null = the one the beam points at
+  to: null,                           // the Quick aim button in use; two can share a heading, so the heading can't identify it
   pattern_text: null, pattern_name: null,   // imported antenna pattern (ant "custom"); never put in links
 };
 let last = null;          // last /api/analyze result, with .req = the settings it was computed for
@@ -72,6 +73,7 @@ function readHash() {
   if (num("mhz") !== null) S.mhz = num("mhz");
   if (p.get("view") === "rect") S.view = "rect";
   if (p.get("region")) S.region = p.get("region");
+  if (Object.hasOwn(AREAS, p.get("to") || "")) S.to = p.get("to");
 }
 function writeHash(state = S) {
   const S = state;
@@ -89,6 +91,7 @@ function writeHash(state = S) {
   if (S.mhz) p.set("mhz", S.mhz);
   if (S.view === "rect") p.set("view", "rect");
   if (S.region) p.set("region", S.region);
+  if (S.to && S.src === "map") p.set("to", S.to);
   history.replaceState(null, "", "#" + p.toString());
 }
 
@@ -110,7 +113,7 @@ function snapshot() {
   return {
     src: S.src, lat: S.lat, lon: S.lon, brg: S.brg, ant: S.ant, band: S.band, n: S.n, hs: S.hs.slice(),
     soil: S.soil, dist: S.dist, low: S.low.slice(), high: S.high.slice(), custom: S.custom, move: S.move,
-    diff: S.diff, profile_text: S.profile_text, profile_name: S.profile_name, units: S.units, mhz: S.mhz, region: S.region,
+    diff: S.diff, profile_text: S.profile_text, profile_name: S.profile_name, units: S.units, mhz: S.mhz, region: S.region, to: S.to,
     pattern_text: S.pattern_text, pattern_name: S.pattern_name,
   };
 }
@@ -256,8 +259,30 @@ function buildCompass() {
   });
 }
 
-function setHeading(d, run = true) {
+// Quick aim areas: button name, name in a sentence, and the region whose arrival angles are really from there.
+const AREAS = {
+  EU: ["Europe", "Europe", "EU"], JA: ["Japan", "Japan", "JA"], AS: ["Asia", "mainland Asia"], OC: ["Oceania", "Oceania", "OC"],
+  SA: ["S. America", "South America", "SA"], AF: ["S. Africa", "southern Africa", "AF"], NA: ["N. America", "North America", "US"], Carib: ["Caribbean", "the Caribbean"],
+};
+// Said when the area aimed at has no arrival angles of its own and another region's are used.
+function areaNote(R, q) {
+  return R.to && R.src === "map" && q.region !== AREAS[R.to][2]
+    ? `There's no signal data for ${AREAS[R.to][1]} from here, so this score uses ${escapeHtml(q.region_name)}, the closest match.` : "";
+}
+function aimAt({ name, deg, region }) {
+  S.to = name; S.region = region;
+  setHeading(deg, true, true);
+}
+function markAim() {
+  const shown = S.region || (last && last.aoa && last.aoa.region);
+  document.querySelectorAll("#dx button").forEach((b) =>
+    b.classList.toggle("on", S.to ? b.dataset.name === S.to : +b.dataset.deg === S.brg && !!shown && b.dataset.region === shown));
+}
+
+// Turning the antenna by hand lets go of the Quick aim button; a region picked from the list stays.
+function setHeading(d, run = true, keepArea = false) {
   S.brg = norm360(d);
+  if (run && !keepArea && S.to) { S.to = null; S.region = null; }
   // turn the needle the short way round
   needleAngle = needleAngle === null ? S.brg : needleAngle + ((((S.brg - needleAngle) % 360) + 540) % 360) - 180;
   turnNeedle(needleAngle, $("compass").classList.contains("dragging"));
@@ -265,26 +290,31 @@ function setHeading(d, run = true) {
   $("brg-num").textContent = S.brg;
   $("brg-name").textContent = compassName(S.brg);
   $("brg").value = S.brg;
-  document.querySelectorAll("#dx button").forEach((b) => b.classList.toggle("on", +b.dataset.deg === S.brg));
+  markAim();
   updateMapLine();
   if (run) schedule();
 }
 
-async function refreshHeadings() {
+async function refreshHeadings(reaim = false) {
+  const { lat, lon } = S;
   try {
-    const r = await fetch(`/api/headings?lat=${S.lat}&lon=${S.lon}`);
+    const r = await fetch(`/api/headings?lat=${lat}&lon=${lon}`);
     const list = await r.json();
+    if (lat !== S.lat || lon !== S.lon) return;   // moved again meanwhile
     $("dx").innerHTML = "";
-    const names = { EU: "Europe", JA: "Japan", AS: "Asia", OC: "Oceania", SA: "S. America", AF: "Africa", NA: "N. America", Carib: "Caribbean" };
-    list.forEach(({ name, deg }) => {
+    list.forEach((area) => {
+      const { name, deg, region } = area, label = AREAS[name] ? AREAS[name][0] : name;
       const b = document.createElement("button");
-      b.textContent = `${names[name] || name} ${deg}°`;
-      b.dataset.deg = deg;
-      b.title = `Great-circle heading from your tower to ${names[name] || name}`;
-      b.onclick = () => setHeading(deg);
-      b.classList.toggle("on", deg === S.brg);
+      b.textContent = `${label} ${deg}°`;
+      b.dataset.deg = deg; b.dataset.name = name; b.dataset.region = region || "";
+      b.title = `Great-circle heading from your tower to ${AREAS[name] ? AREAS[name][1] : name}`;
+      b.onclick = () => aimAt(area);
       $("dx").appendChild(b);
     });
+    markAim();
+    // a new location keeps the place aimed at, so the heading to it changes
+    const cur = reaim && list.find((x) => x.name === S.to);
+    if (cur && (cur.deg !== S.brg || cur.region !== S.region)) aimAt(cur);
   } catch (e) { /* headings are a convenience */ }
 }
 
@@ -293,7 +323,7 @@ function setLocation(lat, lon, run = true, recenter = false) {
   if (!isFinite(lat) || !isFinite(lon) || Math.abs(lat) > 85 || Math.abs(lon) > 180) { showError("Use latitude between −85 and 85, and longitude between −180 and 180."); return; }
   S.lat = +lat.toFixed(5); S.lon = +lon.toFixed(5);
   $("lat").value = S.lat; $("lon").value = S.lon;
-  refreshHeadings();
+  refreshHeadings(run);
   updateMapMarker(recenter);
   locText();
   if (run) schedule();
@@ -582,9 +612,10 @@ function render() {
 // angles signals really use; otherwise the low-angle comparison does.
 const LITTLE_DB = 1;   // smaller differences aren't worth acting on
 function drawAnswer() {
+  markAim();
   const d = last, s = d.summary, R = d.req, q = d.aoa && d.aoa.pct && d.aoa.fom_delta_db !== null ? d.aoa : null;
   const db = q ? q.fom_delta_db : s.low_delta;
-  const place = q ? q.region_name : R.src === "map" ? compassName(R.brg) : "";
+  const place = q ? q.region_name : R.src === "map" ? (R.to ? AREAS[R.to][1] : compassName(R.brg)) : "";
   const to = place ? ` toward ${place}` : " in this direction";
   const tone = db === null ? "" : db >= LITTLE_DB ? "good" : db <= -LITTLE_DB ? "bad" : "even";
   $("answer").className = "answer " + tone;
@@ -597,7 +628,8 @@ function drawAnswer() {
   const facts = [], pk = s.core_peak || s.full_peak;
   facts.push(`Your signal is strongest at <b>${pk.deg}°</b> above the horizon${pk.at_edge && pk.deg < 90 ? " or higher" : ""}.`);
   if (q) facts.push(`Signals between here and ${escapeHtml(q.region_name)} on ${R.band.toUpperCase()} most often use about <b>${q.most_common_deg}°</b>.`);
-  if (q && q.off_beam_deg > 20) facts.push(`You're aimed ${q.off_beam_deg}° away from ${escapeHtml(q.region_name)}, so this is the land in the direction you're aimed, not the land toward it.`);
+  if (q && areaNote(R, q)) facts.push(areaNote(R, q));
+  else if (q && q.off_beam_deg > 20) facts.push(`You're aimed ${q.off_beam_deg}° away from ${escapeHtml(q.region_name)}, so this is the land in the direction you're aimed, not the land toward it.`);
   const sl = s.slope_deg, dist = fmtKm(s.slope_over_km);
   facts.push(sl < -0.3 ? `The ground falls away in front of you (${Math.abs(sl).toFixed(1)}° over the first ${dist}).${s.horizon_deg > 0 ? "" : " That usually sends the signal out lower and farther."}`
     : sl > 0.3 ? `The ground rises in front of you (${sl.toFixed(1)}° over the first ${dist}). That usually pushes the signal up.`
@@ -1061,7 +1093,7 @@ async function init() {
   };
   $("sweep-go").onclick = runSweep;
   bindSweepDisc();
-  $("region").onchange = (e) => { S.region = e.target.value || null; schedule(0); };
+  $("region").onchange = (e) => { S.region = e.target.value || null; S.to = null; markAim(); schedule(0); };
   $("hscan-go").onclick = runHeightScan;
   $("plan-go").onclick = runPlan;
   const wide = (on) => {
@@ -1354,6 +1386,7 @@ function drawScore() {
   const sel = $("region");
   const opts = [`<option value="">Auto${q.auto_region ? ` (${escapeHtml(q.regions.find((r) => r.id === q.auto_region).name)})` : " (none ahead)"}</option>`]
     .concat(q.regions.map((r) => `<option value="${r.id}">${escapeHtml(r.name)} · ${r.deg}° · ${fmtKm(Math.round(r.km / 100) * 100)}</option>`));
+  if (d.req.region === "none") opts.push(`<option value="none">${escapeHtml(AREAS[d.req.to] ? AREAS[d.req.to][0] : "This area")}: no data</option>`);
   sel.innerHTML = opts.join("");
   sel.value = d.req.region || "";
   if (!q.pct) {
@@ -1368,7 +1401,7 @@ function drawScore() {
   $("fom-delta").className = "val" + (dlt >= LITTLE_DB ? " good" : dlt <= -LITTLE_DB ? " bad" : "");
   const off = q.off_beam_deg > 20 ? ` <span class="muted">(the beam is ${q.off_beam_deg}° off this region's direction)</span>` : "";
   $("fom-sub").innerHTML = `on average, toward <b>${escapeHtml(q.region_name)}</b> on ${d.req.band}${off}.<br>Average strength ${q.fom_terrain_dbi.toFixed(1)} dBi over your land, ` +
-    `${q.fom_flat_dbi.toFixed(1)} dBi over flat ground.`;
+    `${q.fom_flat_dbi.toFixed(1)} dBi over flat ground.` + (areaNote(d.req, q) ? `<br>${areaNote(d.req, q)}` : "");
   const A = d.angles, top = 34, idx = A.map((a, i) => (a <= top ? i : -1)).filter((i) => i >= 0);
   const traces = [
     { type: "bar", x: q.angles, y: q.pct, yaxis: "y2", marker: { color: "rgba(95,208,143,0.38)", line: { width: 0 } },
@@ -1420,7 +1453,7 @@ async function runHeightScan() {
   const btn = $("hscan-go"), key = scanKey();
   btn.disabled = true; $("hscan-msg").textContent = "Calculating the site score at about 25 heights…";
   try {
-    const body = { ...payload(last.req), region: last.aoa.region };
+    const body = { ...payload(last.req), region: last.aoa.region || last.req.region };
     const r = await fetch("/api/heights", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body), signal: hscanAbort.signal });
     const q = await r.json();
     if (!r.ok) throw new Error(apiError(q.detail));
@@ -1700,7 +1733,7 @@ function usePlan(topFt, path) {
   if (path) {
     if (S.band !== path.band) { S.band = path.band; S.mhz = null; mhzBox(); }
     segment("band", S.band, (v) => { S.band = v; S.mhz = null; mhzBox(); stackNote(); schedule(); });
-    S.region = path.region;
+    S.region = path.region; S.to = null;
     setHeading(path.deg, false);
   }
   buildHeights();
