@@ -30,7 +30,7 @@ method N6BV described for HFTA's files, for any location:
 - **Weighting:** each hour counts in proportion to `MUFday`, the share of days
   the band is open on that path at that hour.
 - **Grid:** `tools/build_aoa_grid.py` runs this for a 10° worldwide grid of
-  station locations over land (287 cells) and stores the result in
+  station locations over land, small islands included (348 cells) and stores the result in
   `terrain_lab/data/aoa_grid.npz` (percent of open time per 1° bin, 1–40°,
   10 bands). The app interpolates between the four nearest grid cells.
 
