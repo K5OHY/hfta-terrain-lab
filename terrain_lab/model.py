@@ -758,7 +758,7 @@ def headings(lat, lon):
     """Quick-aim headings, each with the region whose arrival angles answer for it ("none": no statistics)."""
     # Too close to a region's center, its heading and statistics no longer describe one path.
     far = {x["id"] for x in aoa.regions_from(lat, lon) if not x["near"]}
-    return [{"name": name, "deg": round(places.bearing_to(lat, lon, *pt)) % 360,
+    return [{"name": name, "deg": round(places.bearing_to(lat, lon, *pt)) % 360, "pt": [pt[0], pt[1]],
              "region": AREA_REGION[name] if AREA_REGION.get(name) in far else aoa.NO_REGION}
             for name, pt in places.DX_AREAS.items()]
 

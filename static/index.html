@@ -8,7 +8,7 @@
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 28 28'%3E%3Crect width='28' height='28' rx='6' fill='%230e151c'/%3E%3Cpath d='M3 22 L10 13 L14 17 L19 9 L25 22 Z' fill='none' stroke='%23f0a63a' stroke-width='2.4' stroke-linejoin='round'/%3E%3C/svg%3E">
   <link rel="stylesheet" href="/static/vendor/leaflet/leaflet.css">
   <link rel="stylesheet" href="/static/style.css?v=21">
-  <link rel="stylesheet" href="/static/workbench.css?v=13">
+  <link rel="stylesheet" href="/static/workbench.css?v=14">
 </head>
 <body>
 <a class="skip-link" href="#results">Skip to results</a>
@@ -57,7 +57,7 @@
     </div>
   </div>
   <div class="grp grp-heading" id="heading-grp">
-    <span class="lbl">Aim at <button class="info" data-help="aim"></button></span>
+    <span class="lbl">Aim at <button class="info" data-help="aim"></button> <span class="lbl-sub">· world map <button class="info" data-help="globe"></button></span></span>
     <div class="heading">
       <svg id="compass" viewBox="-60 -60 120 120" tabindex="0" role="slider" aria-label="Beam heading" aria-valuemin="0" aria-valuemax="359">
             <circle r="57" class="dial"/>
@@ -70,6 +70,9 @@
             <div class="big-num"><span id="brg-num">45</span><span class="deg">°</span> <small id="brg-name">NE</small></div>
             <input id="brg" type="range" min="0" max="359" step="1" value="45" aria-label="Beam heading slider">
           </div>
+      <div class="globe" id="globe" role="img" aria-label="Map of the world centered on your location, with the beam heading drawn from the middle" title="World map from your location. Click to aim.">
+        <canvas width="192" height="192"></canvas><svg viewBox="-100 -100 200 200" aria-hidden="true"></svg>
+      </div>
     </div>
   </div>
   <div class="grp grp-dx" id="dx-grp">
@@ -406,7 +409,7 @@
 
 <script src="/static/vendor/leaflet/leaflet.js"></script>
 <script src="/static/vendor/plotly.min.js"></script>
-<script src="/static/help.js?v=9"></script>
-<script src="/static/app.js?v=41"></script>
+<script src="/static/help.js?v=10"></script>
+<script src="/static/app.js?v=42"></script>
 </body>
 </html>

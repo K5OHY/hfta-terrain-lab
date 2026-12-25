@@ -292,6 +292,7 @@ function drawQuickAim() {
     $("dx").appendChild(b);
   });
   markAim();
+  globeOverlay();
 }
 // Same place, the other way around the globe: the antenna turns half a circle.
 function toggleLongPath() {
@@ -317,6 +318,7 @@ function setHeading(d, run = true, keepArea = false) {
   $("brg-name").textContent = compassName(S.brg);
   $("brg").value = S.brg;
   markAim();
+  globeOverlay();
   updateMapLine();
   if (run) schedule();
 }
@@ -342,6 +344,7 @@ function setLocation(lat, lon, run = true, recenter = false) {
   $("lat").value = S.lat; $("lon").value = S.lon;
   refreshHeadings(run);
   updateMapMarker(recenter);
+  drawGlobe();
   locText();
   if (run) schedule();
 }
@@ -1076,6 +1079,7 @@ async function init() {
   segment("view", S.view, (v) => { S.view = v; writeHash(); if (last) drawPattern(); });
 
   buildCompass();
+  bindGlobe();
   initMap();
   setHeading(S.brg, false);
   setLocation(S.lat, S.lon, false);
@@ -1356,6 +1360,62 @@ function sweepRead(x, y) {
   const b = sweepCtx.bearings[bi], a = sweepCtx.angles[ai], z = sweepCtx.delta[bi][ai];
   $("sweep-readout").innerHTML = `<b>Heading ${b}°, ${a}°:</b> ${z === null ? "flat-ground null" : sign(z) + " dB vs flat"} <span class="muted">· click to use this heading</span>`;
   return { b, a, z };
+}
+
+// ------------------------------------------------------------------ world map beside Aim at
+// An azimuthal map centered on the station: straight lines from the middle are great-circle headings.
+let azimap = null, globeKey = "", globeBroken = false;
+const GLOBE_R = 100, EARTH_HALF_MI = Math.PI * 3958.8;
+async function drawGlobe() {
+  if (globeBroken) return;
+  try { azimap ??= await import("/static/azimap.js?v=1"); }
+  catch (e) { globeBroken = true; $("globe").hidden = true; return; }
+  const key = `${S.lat},${S.lon}`;
+  if (key !== globeKey) {
+    globeKey = key;
+    try { await azimap.draw($("globe").querySelector("canvas"), [S.lat, S.lon], inUS(S.lat, S.lon)); }
+    catch (e) { globeKey = ""; }
+  }
+  globeOverlay();
+}
+function globeSpot(pt) {
+  const t = azimap.toward([S.lat, S.lon], pt), r = Math.min(1, t.mi / EARTH_HALF_MI) * GLOBE_R * .96, a = t.deg * Math.PI / 180;
+  return { x: r * Math.sin(a), y: -r * Math.cos(a), deg: t.deg, mi: t.mi };
+}
+function globeOverlay() {
+  if (!azimap) return;
+  const svg = $("globe").querySelector("svg"), a = S.brg * Math.PI / 180, R = GLOBE_R;
+  let h = `<circle r="${R - 1}" class="g-rim"/><path d="M0 ${-R} v10" class="g-n"/>` +
+    `<line x1="0" y1="0" x2="${(R * Math.sin(a)).toFixed(1)}" y2="${(-R * Math.cos(a)).toFixed(1)}" class="g-beam"/>`;
+  quickAreas.forEach((area) => {
+    if (!area.pt) return;
+    const p = globeSpot(area.pt), on = S.to === area.name;
+    h += `<circle cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="${on ? 6 : 4.5}" class="g-dot${on ? " on" : ""}"><title>${escapeHtml(AREAS[area.name] ? AREAS[area.name][1] : area.name)}: ${Math.round(p.deg)}°, ${Math.round(p.mi).toLocaleString()} mi</title></circle>`;
+  });
+  h += `<circle r="4" class="g-you"/>`;
+  svg.innerHTML = h;
+}
+function bindGlobe() {
+  const box = $("globe");
+  let down = false;
+  const at = (e) => {
+    const r = box.getBoundingClientRect(), x = (e.clientX - r.left - r.width / 2) / (r.width / 2) * GLOBE_R,
+      y = (e.clientY - r.top - r.height / 2) / (r.height / 2) * GLOBE_R;
+    return { x, y };
+  };
+  const aimFrom = (e, tap) => {
+    const { x, y } = at(e);
+    if (Math.hypot(x, y) < 6) return;
+    if (tap && azimap) {   // a click on a place's dot aims at that place
+      const hit = quickAreas.find((area) => area.pt && Math.hypot(globeSpot(area.pt).x - x, globeSpot(area.pt).y - y) < 9);
+      if (hit) { aimAt(hit); return; }
+    }
+    setHeading(Math.round(Math.atan2(x, -y) * 180 / Math.PI));
+  };
+  box.addEventListener("pointerdown", (e) => { down = true; try { box.setPointerCapture(e.pointerId); } catch { /* gone */ } aimFrom(e, true); });
+  box.addEventListener("pointermove", (e) => { if (down) aimFrom(e, false); });
+  const end = () => { down = false; };
+  box.addEventListener("pointerup", end); box.addEventListener("pointercancel", end);
 }
 
 // ------------------------------------------------------------------ workbench: tabs and the location drawer
