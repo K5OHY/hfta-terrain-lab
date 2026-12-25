@@ -24,6 +24,7 @@ HF Terrain Lab's own code is under the MIT License ([LICENSE](LICENSE)). These p
 - **Elevation:** USGS 3D Elevation Program (public domain); AWS Terrain Tiles (Mapzen/Tilezen, see their attribution terms).
 - **Map tiles:** Esri World Imagery, USGS The National Map, OpenStreetMap contributors (ODbL), OpenTopoMap (CC-BY-SA). Shown with attribution on the map.
 - **Geocoding:** OpenStreetMap Nominatim.
+- **World map outline** (`static/vendor/world.json`, drawn by `static/azimap.js` beside Aim at): simplified from Natural Earth (public domain).
 - **Arrival-angle statistics** (`terrain_lab/data/aoa_grid.npz`, and `aoa_grid_long.npz` for the long path): computed by this project with VOACAP (`tools/build_aoa_grid.py`). They are not N6BV's `.PRN` files; those were used only for the comparison in [AOA_STATS.md](AOA_STATS.md).
 - **Hex beam patterns:** computed in nec2c from MMANA-GAL models (JN1GLB's 6-band broadband hex and a 40 m hex). Only the computed patterns are stored, not the model files.
 
