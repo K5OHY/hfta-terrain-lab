@@ -337,6 +337,59 @@ async function refreshHeadings(reaim = false) {
   } catch (e) { /* headings are a convenience */ }
 }
 
+// Parks on the Air: any park in the world by its number, with its best spots where POTA Terrain has ranked them.
+const POTA_TERRAIN = "https://k5ohy.github.io/pota-terrain/";
+let parkAsked = 0;
+async function findPark(ref) {
+  const n = ++parkAsked, say = (t) => { $("find-msg").textContent = t; };
+  const json = async (url) => { const r = await fetch(url); if (!r.ok) throw new Error(url); return r.json(); };
+  say("Looking up the park…");
+  // the ranked spots are an extra: without them the park still opens at its pin
+  const ranked = json(`${POTA_TERRAIN}parks.json`).then(async (L) => {
+    const hit = L.find((p) => p[0] === ref);
+    if (!hit) return null;
+    const area = hit[2].split(" ")[0];
+    return { area, park: (await json(`${POTA_TERRAIN}${area}.json`)).find((p) => p.id === ref) };
+  }).catch(() => null);
+  let p;
+  try { p = await json(`https://api.pota.app/park/${ref}`); }
+  catch (e) { if (n === parkAsked) say("The POTA park list didn't answer. Try again in a moment."); return; }
+  const got = await ranked;
+  if (n !== parkAsked) return;
+  if (!p) { say(`There's no POTA park numbered ${ref}.`); return; }
+  const name = `${p.name} ${p.parktypeDesc || ""}`.trim(), spots = got && got.park ? parkSpots(got.park) : [];
+  if (!spots.length) {
+    if (!p.latitude && !p.longitude) { say(`POTA has no location for ${name}. Find it on the map.`); return; }
+    setLocation(p.latitude, p.longitude, true, true);
+    say(`Found ${name}. The pin is where POTA lists the park, so tap the map where you'd set up.`);
+    return;
+  }
+  say(`Found ${name}. Pick a spot, or tap your own on the map.`);
+  const box = $("park-spots");
+  box.innerHTML = spots.map((s, i) => `<button class="btn" data-i="${i}" aria-pressed="false"><span>${s.label}</span><b>${s.score}</b></button>`).join("")
+    + `<p class="hint">Scores are for a 20 m dipole at 30 ft, compared with flat ground. <a href="${POTA_TERRAIN}#${got.area}/${ref}" target="_blank" rel="noopener">See this park on POTA Terrain</a></p>`;
+  box.hidden = false;
+  const pick = (i) => {
+    setLocation(spots[i].lat, spots[i].lon, true, true);
+    box.querySelectorAll("button").forEach((b, j) => b.setAttribute("aria-pressed", String(j === i)));
+  };
+  box.onclick = (e) => { const b = e.target.closest("button"); if (b) pick(+b.dataset.i); };
+  pick(0);
+}
+/** A ranked park's best spots by car and by trail, toward the US and for DX; one entry where both are the same place. */
+function parkSpots(park) {
+  const out = [], db = (v) => `${v > 0 ? "+" : v < 0 ? "−" : ""}${Math.abs(v).toFixed(1)} dB`;
+  for (const [mode, how] of [["drive", "Best by car"], ["walk", "Best on foot"]]) {
+    const { e: us, d: dx } = park.m[mode] || {};
+    if (us && dx && us.a === dx.a && us.o === dx.o) out.push({ lat: us.a, lon: us.o, label: `${how}, US and DX`, score: `${db(us.e)}, ${db(us.d)}` });
+    else {
+      if (us) out.push({ lat: us.a, lon: us.o, label: `${how} toward the US`, score: db(us.e) });
+      if (dx) out.push({ lat: dx.a, lon: dx.o, label: `${how} for DX`, score: db(dx.d) });
+    }
+  }
+  return out;
+}
+
 function setLocation(lat, lon, run = true, recenter = false) {
   lat = +lat; lon = +lon;
   if (!isFinite(lat) || !isFinite(lon) || Math.abs(lat) > 85 || Math.abs(lon) > 180) { showError("Use latitude between −85 and 85, and longitude between −180 and 180."); return; }
@@ -1112,6 +1165,9 @@ async function init() {
   const find = async () => {
     const q = $("find-q").value.trim();
     if (!q) return;
+    $("park-spots").hidden = true;
+    const park = q.match(/^([a-z]{1,2})(?:-(\d{1,6})|(\d{4,6}))$/i);
+    if (park) { findPark(`${park[1].toUpperCase() === "K" ? "US" : park[1].toUpperCase()}-${(park[2] || park[3]).padStart(4, "0")}`); return; }
     $("find-msg").textContent = "Looking up…";
     try {
       const r = await fetch(`/api/find?q=${encodeURIComponent(q)}`);
