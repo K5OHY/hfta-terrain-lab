@@ -1080,6 +1080,7 @@ async function init() {
   // a pasted result link (new #lat=…&ant=…) in an open tab: start again from it
   window.addEventListener("hashchange", () => { if (/(^#|&)(lat|ant|band)=/.test(location.hash)) location.reload(); });
   options = await (await fetch("/api/options")).json();
+  $("area-open").hidden = !options.area;                 // only the copy on your own computer can do whole areas
   const groups = [["wire", "Simple wire antennas"], ["hfta", "Yagi beams"], ["modeled", "Other beams"],
     ["import", "Your own"], ["vertical", "Vertical (experimental)"]];
   const groupOf = (a) => (WIRE_ANTENNAS.includes(a.id) ? "wire" : a.group || "hfta");

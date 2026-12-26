@@ -62,6 +62,16 @@ python -m venv .venv
 
 Then open http://localhost:8502. Once it's set up, `Open HFTA.cmd` starts the server and opens the browser.
 
+### Analyze an area (your own computer only)
+
+On Linux, `setup.sh` also sets up a page that scores every spot in an area you draw, anywhere in the world: open http://localhost:8502/area. It uses all your processor cores, so the hosted site doesn't have it. On Debian or Ubuntu, install what it needs first:
+
+```bash
+sudo apt install git make gcc gfortran python3-venv
+```
+
+Elevation comes from the best map that covers the area: Canada's MRDEM, USGS, France's IGN, then the worldwide GEDTM30 estimate, and Copernicus only where nothing else has data. The last two carry a warning with how far off a score could be; the numbers are explained in `terrain_lab/area.py`. **See it in 3D** on a finished area lays the scores or a satellite photo over the land, with the best and worst spots marked. Click any spot, in 3D or on the map, to score it toward each part of the world. Downloaded ground is kept in `~/.cache/hf-terrain-lab`, finished areas in `~/.local/share/hf-terrain-lab`.
+
 With Docker (any OS):
 
 ```bash
@@ -71,7 +81,7 @@ docker run -p 10000:10000 hfta-terrain-lab
 
 Then open http://localhost:10000.
 
-Tests: `python -m unittest test_planning test_fixtures test_terrain_pipeline test_aoa test_aoa_tools test_station_plan`
+Tests: `python -m unittest test_planning test_fixtures test_terrain_pipeline test_aoa test_aoa_tools test_station_plan test_area`
 
 ## Credits
 

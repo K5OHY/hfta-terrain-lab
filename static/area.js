@@ -1,0 +1,394 @@
+// The "Analyze an area" page: mark an area, run it on this computer, look at the colored map and the spots.
+const $ = (id) => document.getElementById(id);
+const store = {
+  get(k) { try { return JSON.parse(localStorage.getItem("hfta.area." + k)); } catch { return null; } },
+  set(k, v) { try { localStorage.setItem("hfta.area." + k, JSON.stringify(v)); } catch { /* private mode */ } },
+};
+const REGIONS = [["EU", "Europe"], ["JA", "Japan"], ["SA", "South America"], ["AF", "Southern Africa"], ["OC", "Australia / Pacific"], ["AS", "South Asia"], ["US", "USA"]];
+const NAMES = Object.fromEntries(REGIONS);
+const sign = (x) => (Math.abs(x) < .05 ? "0.0" : (x > 0 ? "+" : "−") + Math.abs(x).toFixed(1));
+const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; };
+const sizeText = (km2) => (km2 / 2.58999 >= 1 ? `${(km2 / 2.58999).toFixed(km2 > 26 ? 0 : 1)} square miles` : `${Math.max(1, Math.round(km2 * 247.105))} acres`);
+const timeText = (s) => (s < 90 ? `${Math.max(5, Math.round(s / 5) * 5)} seconds` : s < 5400 ? `${Math.round(s / 60)} minutes` : `${(s / 3600).toFixed(1)} hours`);
+
+const saved = store.get("setup") || {};
+const S = { ring: null, band: saved.band || "20m", h: saved.h || 30, regions: saved.regions || ["EU", "JA", "SA", "AF", "OC", "AS", "US"], detail: saved.detail || "normal" };
+let current = null, polling = null;
+
+async function api(path, body, method) {
+  const r = await fetch(path, body ? { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) } : { method: method || "GET" });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(typeof j.detail === "string" ? j.detail : "Check the settings and try again.");
+  return j;
+}
+function fail(e) {
+  $("error").hidden = !e;
+  $("error").textContent = e ? (e instanceof TypeError ? "The app isn't answering. Is it still running?" : e.message) : "";
+}
+
+// ------------------------------------------------------------------ map
+const map = L.map("map", { zoomControl: true, worldCopyJump: false });
+map.attributionControl.setPrefix(false);
+const view = store.get("view");
+map.setView(view ? view.c : [31.5, -100], view ? view.z : 5);
+map.on("moveend", () => store.set("view", { c: map.getCenter(), z: map.getZoom() }));
+const LAYERS = {
+  sat: () => L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}", { maxZoom: 19, attribution: "Imagery © Esri, Maxar, Earthstar Geographics" }),
+  topo: () => L.tileLayer("https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png", { maxZoom: 19, maxNativeZoom: 17, attribution: "© OpenTopoMap (CC-BY-SA), © OpenStreetMap contributors" }),
+  osm: () => L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 19, attribution: "© OpenStreetMap contributors" }),
+};
+let base = null;
+function setLayer(v) {
+  if (base) map.removeLayer(base);
+  base = LAYERS[v]().addTo(map).bringToBack();
+  store.set("layer", v);
+  $("layers").querySelectorAll("button").forEach((b) => b.classList.toggle("on", b.dataset.v === v));
+}
+$("layers").onclick = (e) => { if (e.target.dataset.v) setLayer(e.target.dataset.v); };
+setLayer(LAYERS[store.get("layer")] ? store.get("layer") : "topo");
+const outline = L.polygon([], { color: "#f0a63a", weight: 2.5, fillOpacity: .06, interactive: false }).addTo(map);
+const spots = L.layerGroup().addTo(map);
+let colors = null;
+
+// ------------------------------------------------------------------ marking the area
+let mode = null, corners = [], from = null;
+function draw(m) {
+  mode = mode === m ? null : m;
+  corners = []; from = null;
+  $("draw-box").setAttribute("aria-pressed", mode === "box");
+  $("draw-line").setAttribute("aria-pressed", mode === "line");
+  document.querySelector(".area-map-wrap").classList.toggle("drawing", !!mode);
+  map.dragging[mode === "box" ? "disable" : "enable"]();
+  map.doubleClickZoom[mode ? "disable" : "enable"]();
+  $("draw-hint").textContent = mode === "box" ? "Press on one corner, drag to the opposite corner and let go."
+    : mode === "line" ? "Click each corner of the area. Double-click the last one to finish."
+      : S.ring ? "Draw again to change it." : "Move the map to your area first, then press Draw a box and drag across it.";
+}
+function setRing(ring) {
+  S.ring = ring.map((p) => [p.lat, p.lng]);
+  outline.setLatLngs(ring);
+  if (mode) draw(mode);
+  plan();
+}
+$("draw-box").onclick = () => draw("box");
+$("draw-line").onclick = () => draw("line");
+const square = (a, b) => [L.latLng(a.lat, a.lng), L.latLng(a.lat, b.lng), L.latLng(b.lat, b.lng), L.latLng(b.lat, a.lng)];
+const box = map.getContainer();
+box.addEventListener("pointerdown", (e) => {
+  if (mode !== "box" || e.button || e.target.closest(".leaflet-control")) return;
+  e.preventDefault();
+  from = map.mouseEventToLatLng(e);
+  box.setPointerCapture(e.pointerId);
+});
+box.addEventListener("pointermove", (e) => { if (mode === "box" && from) outline.setLatLngs(square(from, map.mouseEventToLatLng(e))); });
+box.addEventListener("pointerup", (e) => {
+  if (mode !== "box" || !from) return;
+  const to = map.mouseEventToLatLng(e), a = map.latLngToContainerPoint(from), b = map.latLngToContainerPoint(to);
+  if (Math.abs(a.x - b.x) < 5 || Math.abs(a.y - b.y) < 5) { from = null; outline.setLatLngs(S.ring || []); return; }
+  setRing(square(from, to));
+});
+map.on("click", (e) => { if (mode === "line") { corners.push(e.latlng); outline.setLatLngs(corners); } });
+map.on("dblclick", () => {
+  if (mode !== "line") return;
+  const c = corners.filter((p, i) => !i || map.latLngToContainerPoint(p).distanceTo(map.latLngToContainerPoint(corners[i - 1])) > 4);
+  if (c.length >= 3) setRing(c);
+});
+document.addEventListener("keydown", (e) => { if (e.key === "Escape" && mode) { draw(mode); outline.setLatLngs(S.ring || []); } });
+
+$("find").onsubmit = async (e) => {
+  e.preventDefault();
+  const q = $("q").value.trim();
+  if (!q) return;
+  fail();
+  try { const p = await api("/api/find?q=" + encodeURIComponent(q)); map.setView([p.lat, p.lon], 14); } catch (err) { $("setup").hidden ? alertLine(err.message) : fail(err); }
+};
+const alertLine = (t) => { $("res-sub").textContent = t; };
+
+// ------------------------------------------------------------------ settings
+const request = () => ({ ring: S.ring, band: S.band, height_ft: S.h, regions: S.regions, detail: S.detail });
+let planning = null, planNo = 0;
+function plan() {
+  store.set("setup", { band: S.band, h: S.h, regions: S.regions, detail: S.detail });
+  clearTimeout(planning);
+  const no = ++planNo;
+  $("go").disabled = true;
+  if (!S.ring) return;
+  planning = setTimeout(async () => {
+    try {
+      if (!S.regions.length) throw new Error("Pick at least one part of the world.");
+      if (!(S.h >= 6 && S.h <= 200)) throw new Error("The height has to be between 6 and 200 ft.");
+      const p = await api("/api/area/check", request());
+      if (no !== planNo) return;
+      const [a, b] = p.seconds.map(timeText);
+      $("plan").textContent = `${sizeText(p.km2)}, ${p.points.toLocaleString()} spots about ${Math.round(p.spacing_m * 3.281)} ft apart. `
+        + (a === b ? `About ${a}` : `About ${a} on gentle ground, up to ${b} in mountains`) + `, plus the first download of the elevation.`
+        + (p.missing.length ? ` Left out, because there's no signal data or you're already there: ${p.missing.join(", ")}.` : "");
+      fail();
+      $("go").disabled = false;
+    } catch (e) { if (no === planNo) { fail(e); $("plan").textContent = ""; } }
+  }, 200);
+}
+function chooser(id, get, set) {
+  const show = () => $(id).querySelectorAll("button").forEach((b) => b.classList.toggle("on", b.dataset.v === get()));
+  $(id).onclick = (e) => { if (e.target.dataset.v) { set(e.target.dataset.v); show(); plan(); } };
+  show();
+}
+chooser("detail", () => S.detail, (v) => { S.detail = v; });
+for (const [k, n] of REGIONS) {
+  const b = el("button", "", n);
+  b.type = "button";
+  const show = () => { b.classList.toggle("on", S.regions.includes(k)); b.setAttribute("aria-pressed", S.regions.includes(k)); };
+  b.onclick = () => { S.regions = S.regions.includes(k) ? S.regions.filter((r) => r !== k) : [...S.regions, k]; show(); plan(); };
+  show();
+  $("regions").append(b);
+}
+$("height").value = S.h;
+$("height").oninput = () => { S.h = Number($("height").value); plan(); };
+$("band").onchange = () => { S.band = $("band").value; plan(); };
+
+// ------------------------------------------------------------------ colors
+const RAMP = [[-6, 179, 64, 31], [-3, 233, 138, 85], [0, 233, 228, 216], [3, 83, 191, 168], [6, 13, 127, 119]];
+function color(v) {
+  const x = Math.max(-6, Math.min(6, v)), i = Math.min(3, Math.max(0, RAMP.findIndex((r) => r[0] >= x) - 1)), a = RAMP[i], b = RAMP[i + 1], t = (x - a[0]) / (b[0] - a[0]);
+  return [1, 2, 3].map((k) => Math.round(a[k] + (b[k] - a[k]) * t));
+}
+function paint(d) {
+  if (!d.cells) return;
+  const { nx, ny, cells } = d, c = document.createElement("canvas");
+  c.width = nx; c.height = ny;
+  const g = c.getContext("2d"), im = g.createImageData(nx, ny), running = d.status === "running";
+  for (let i = 0; i < cells.length; i++) {
+    let v = cells[i], a = 190;
+    if (v === null && running) {                          // not reached yet: show the nearest finished point of a coarser pass
+      const y = Math.floor(i / nx), x = i % nx;
+      for (const s of [2, 4, 8]) { const w = cells[(y - y % s) * nx + (x - x % s)]; if (w !== null) { v = w; a = 120; break; } }
+    }
+    if (v === null) continue;
+    const [r, gg, b] = color(v / 10);
+    im.data.set([r, gg, b, a], i * 4);
+  }
+  g.putImageData(im, 0, 0);
+  const [w, s, e, n] = d.bounds, at = [[s, w], [n, e]];
+  if (colors) colors.setUrl(c.toDataURL()); else colors = L.imageOverlay(c.toDataURL(), at, { interactive: false }).addTo(map);
+  $("key").hidden = false;
+}
+function clear() {
+  if (colors) { map.removeLayer(colors); colors = null; }
+  spots.clearLayers();
+  $("key").hidden = true;
+}
+
+// ------------------------------------------------------------------ running
+function show(part) { for (const k of ["setup", "run", "result"]) $(k).hidden = k !== part; }
+$("go").onclick = async () => {
+  $("go").disabled = true;
+  try { const { id } = await api("/api/area", request()); clear(); follow(id); } catch (e) { fail(e); $("go").disabled = false; }
+};
+$("stop").onclick = () => { if (polling) { $("stop").disabled = true; api(`/api/area/${polling}/stop`, null, "POST").catch(() => {}); } };
+async function follow(id) {
+  polling = id;
+  $("stop").disabled = false;
+  show("run");
+  let misses = 0, wait = 600;
+  while (polling === id) {
+    let d;
+    try { d = await api("/api/area/" + id); misses = 0; } catch (e) {
+      if (++misses > 5) { polling = null; show("setup"); fail(new TypeError()); plan(); return; }
+      await new Promise((r) => setTimeout(r, 1500)); continue;
+    }
+    outline.setLatLngs(d.ring);
+    paint(d);
+    if (d.status === "running") {
+      const part = d.done / Math.max(1, d.points);
+      $("bar").style.width = `${Math.round(part * 100)}%`;
+      const left = part > .05 && part < 1 ? ` About ${timeText(d.seconds / part - d.seconds)} left.` : "";
+      $("run-msg").textContent = `${d.message}.` + (d.done ? ` ${d.done.toLocaleString()} of ${d.points.toLocaleString()} spots.` : "") + left;
+      await new Promise((r) => setTimeout(r, wait));
+      wait = d.points > 20000 ? 2500 : 1000;
+      continue;
+    }
+    polling = null;
+    if (d.status === "done") { result(d); list(); return; }
+    show("setup");
+    S.ring = d.ring;
+    fail(d.status === "failed" ? new Error(d.error) : null);
+    plan();
+  }
+}
+
+// ------------------------------------------------------------------ results
+function labLink(d, s, t) {
+  const p = new URLSearchParams({ lat: s.lat, lon: s.lon, brg: t.deg, ant: "dipole", band: d.band, h: d.height_ft, region: t.id });
+  return "/#" + p;
+}
+const off = (s) => (s.off_db ? ` ±${s.off_db}` : "");
+function popup(d, s, title) {
+  const e = el("div");
+  e.append(el("b", "", `${title}: ${sign(s.db)} dB`), document.createTextNode(` vs flat ground`));
+  if (s.off_db) e.append(el("div", "", `Could be off by about ${s.off_db} dB, because of the elevation map.`));
+  const g = el("div", "pop-dirs");
+  for (const t of d.targets) {
+    const a = el("a", "", `${NAMES[t.id] || t.name}, ${t.deg}°`);
+    a.href = labLink(d, s, t); a.target = "_blank"; a.title = "Open this spot and direction in HF Terrain Lab";
+    g.append(a, el("span", "", `${sign(s.each[t.id])} dB`));
+  }
+  e.append(g, el("div", "", `${s.lat.toFixed(5)}, ${s.lon.toFixed(5)} · ${s.ground_ft.toLocaleString()} ft`), el("small", "", "Click a direction to see its full charts."));
+  return e;
+}
+function result(d) {
+  close3d();
+  current = d;
+  show("result");
+  spots.clearLayers();
+  $("res-title").textContent = d.name || sizeText(d.km2);
+  $("res-sub").textContent = `${d.band}, dipole at ${d.height_ft} ft. ${d.points.toLocaleString()} spots in ${timeText(d.seconds)}. The middle spot scores ${sign(d.spread.middle)} dB; most fall between ${sign(d.spread.low)} and ${sign(d.spread.high)}.`;
+  const w = d.warning, skipped = Object.keys(d.skipped || {}), box = $("warning");
+  box.hidden = !w;
+  box.replaceChildren();
+  if (w) {
+    const some = w.share < .95 ? `For ${Math.max(1, Math.round(w.share * 100))}% of this area, the` : "The";
+    box.append(el("b", "", `Scores here could be off by about ${w.off_db} dB`),
+      document.createTextNode((w.kind === "surface" ? `${some} only elevation we could get counts treetops and roofs as ground. `
+        : `${some} elevation is a worldwide estimate, with trees and buildings removed by a computer model. `)
+        + (w.trees === null ? "We couldn't check how much of it is woods or buildings, so this is the figure for wooded land. " : `About ${Math.round(w.trees * 100)}% of the land around these spots is trees or buildings. `)
+        + `In our tests in the US, 9 in 10 spots were within this much. In woods and towns the order of the best spots can change too.`
+        + (skipped.length ? ` Better maps couldn't be reached this time (${skipped.join(", ")}), so running it again later may help.` : "")));
+  }
+  for (const [id, L0, cls] of [["best", d.best, ""], ["worst", d.worst, " bad"]]) {
+    $(id).replaceChildren(...L0.map((s, i) => {
+      const title = id === "best" ? `Best spot ${i + 1}` : `Avoid ${i + 1}`;
+      const m = L.marker([s.lat, s.lon], { icon: L.divIcon({ className: "", html: `<div class="pin${cls}">${i + 1}</div>`, iconSize: [22, 22] }), title, zIndexOffset: id === "best" ? 500 - i : 0 }).addTo(spots);
+      m.bindPopup(() => popup(d, s, title), { minWidth: 230 });
+      const li = el("li"), b = el("button"), t = el("span");
+      const top = Object.entries(s.each).sort((a, b) => (id === "best" ? b[1] - a[1] : a[1] - b[1]))[0];
+      t.append(`${s.lat.toFixed(4)}, ${s.lon.toFixed(4)}`, el("small", "", d.targets.length > 1 ? `${id === "best" ? "Strongest" : "Weakest"} to ${NAMES[top[0]]}, ${sign(top[1])} dB` : `${s.ground_ft.toLocaleString()} ft above sea level`));
+      b.append(el("span", "pin" + cls, i + 1), t, el("span", "db", `${sign(s.db)}${off(s)} dB`));
+      b.onclick = () => {
+        if (view3d) { asking++; view3d.look(s.lat, s.lon); info3d(popup(d, s, title)); return; }
+        map.setView([s.lat, s.lon], Math.max(map.getZoom(), 14)); m.openPopup();
+      };
+      li.append(b);
+      return li;
+    }));
+  }
+  $("credit").textContent = "Scored with OpenHFTA. " + d.sources.map((s) => `${s.credit}.`).join(" ") + (d.cover ? " Land cover: © ESA WorldCover project 2021, contains modified Copernicus Sentinel data, CC BY 4.0." : "");
+}
+// ------------------------------------------------------------------ 3D
+let view3d = null, opening = 0, asking = 0;
+function info3d(e) { $("info3d").hidden = !e; $("info3d").replaceChildren(...(e ? [e] : [])); }
+function close3d() {
+  opening++; asking++;
+  if (view3d) view3d.free();
+  view3d = null;
+  $("view3d").hidden = true;
+  $("open3d").disabled = false;
+  info3d();
+}
+/** Score a place someone clicked and hand its details to show(element, spot), first a note that it's being worked out. */
+async function askSpot(d, lat, lon, show) {
+  const no = ++asking, wait = el("div");
+  wait.append(el("b", "", "Working out this spot…"), el("div", "", `${lat.toFixed(5)}, ${lon.toFixed(5)}`));
+  show(wait);
+  let e, s = null;
+  try { s = await api(`/api/area/${d.id}/spot?lat=${lat}&lon=${lon}`); e = popup(d, s, "This spot"); } catch (err) {
+    e = el("div"); e.append(el("b", "", "No score here"), el("div", "", err instanceof TypeError ? "The app isn't answering. Is it still running?" : err.message));
+  }
+  if (no === asking && current === d) show(e, s);
+}
+const ask3d = (d, q) => askSpot(d, q.lat, q.lon, (e, s) => { info3d(e); if (view3d && e.childNodes[0].textContent !== "Working out this spot…") view3d.say(s ? `This spot: ${sign(s.db)} dB` : "No score"); });
+map.on("click", (e) => {                                   // the same on the flat map, once an area is finished
+  const d = current;
+  if (!d || mode || !L.latLngBounds(d.ring).contains(e.latlng)) return;
+  const p = L.popup({ minWidth: 230 }).setLatLng(e.latlng).openOn(map);
+  askSpot(d, e.latlng.lat, e.latlng.lng, (c) => p.setContent(c));
+});
+$("open3d").onclick = async () => {
+  const d = current, no = ++opening;
+  $("open3d").disabled = true;
+  $("view3d").hidden = false;
+  $("note3d").textContent = "Building the 3D view…";
+  $("scores3d").checked = true; $("sat3d").checked = false;
+  try {
+    const m = await import("/static/area3d.js?v=2");
+    const pins = all(d).map(([n, s], i) => ({ lat: s.lat, lon: s.lon, bad: i >= d.best.length, text: `${n}: ${sign(s.db)} dB`, spot: s, title: i < d.best.length ? `Best spot ${i + 1}` : n }));
+    const v = await m.open($("view3d"), d, { color, pins, label: (q) => (q.db === null ? "Working…" : `About ${sign(q.db)} dB`), pick: (q) => { if (q.spot) { asking++; info3d(popup(d, q.spot, q.title)); } else ask3d(d, q); } });
+    if (no !== opening) { v.free(); return; }
+    view3d = v;
+    $("tall3d").value = v.auto;
+    $("note3d").textContent = "Drag to turn, scroll to zoom, right-drag to move. Click any spot to score it in every direction.";
+  } catch (e) {
+    if (no !== opening) return;
+    close3d();
+    alertLine(`The 3D view couldn't be opened. ${e.message}`);
+  }
+};
+$("close3d").onclick = close3d;
+$("north3d").onclick = () => { asking++; info3d(); view3d?.north(); };
+$("tall3d").oninput = () => view3d?.height(Number($("tall3d").value));
+$("scores3d").onchange = () => view3d?.scores($("scores3d").checked);
+$("sat3d").onchange = async () => {
+  if (!view3d) return;
+  $("note3d").textContent = "Getting the photo…";
+  try { await view3d.satellite($("sat3d").checked); $("note3d").textContent = $("sat3d").checked ? "Imagery © Esri, Maxar, Earthstar Geographics" : "Drag to turn, scroll to zoom, right-drag to move. Click any spot to score it in every direction."; }
+  catch { $("sat3d").checked = false; $("note3d").textContent = "The satellite photo couldn't be loaded."; }
+};
+document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !$("view3d").hidden) close3d(); });
+
+$("new").onclick = () => { close3d(); current = null; clear(); outline.setLatLngs([]); S.ring = null; show("setup"); draw(null); $("plan").textContent = "Draw an area to see how long it will take."; $("go").disabled = true; };
+
+function save(name, type, text) {
+  const a = el("a");
+  a.href = URL.createObjectURL(new Blob([text], { type }));
+  a.download = name; a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+}
+const all = (d) => [...d.best.map((s, i) => [`Best ${i + 1}`, s]), ...d.worst.map((s, i) => [`Avoid ${i + 1}`, s])];
+$("csv").onclick = () => {
+  const d = current, T = d.targets;
+  const rows = [["Spot", "Latitude", "Longitude", "Average dB vs flat", "Could be off by dB", ...T.map((t) => `${NAMES[t.id]} dB`), "Ground ft", "Elevation source"],
+    ...all(d).map(([n, s]) => [n, s.lat, s.lon, s.db, s.off_db ?? "", ...T.map((t) => s.each[t.id]), s.ground_ft, d.sources.find((x) => x.id === s.source)?.name ?? ""])];
+  save(`terrain-spots-${d.id}.csv`, "text/csv", rows.map((r) => r.join(",")).join("\n") + "\n");
+};
+$("gpx").onclick = () => {
+  const d = current;
+  save(`terrain-spots-${d.id}.gpx`, "application/gpx+xml", `<?xml version="1.0" encoding="UTF-8"?>\n<gpx version="1.1" creator="HF Terrain Lab" xmlns="http://www.topografix.com/GPX/1/1">\n`
+    + all(d).map(([n, s]) => `<wpt lat="${s.lat}" lon="${s.lon}"><name>${n} (${sign(s.db)} dB)</name></wpt>`).join("\n") + "\n</gpx>\n");
+};
+
+async function list() {
+  const j = await api("/api/area");
+  $("saved-card").hidden = !j.saved.length;
+  $("saved").replaceChildren(...j.saved.map((a) => {
+    const li = el("li"), b = el("button", "open"), x = el("button", "btn small", "Delete");
+    b.append(el("b", "", a.name || sizeText(a.km2)), el("small", "", `${new Date(a.made * 1000).toLocaleString([], { dateStyle: "medium", timeStyle: "short" })} · ${a.band}, ${a.height_ft} ft · best ${sign(a.best)} dB`));
+    b.onclick = async () => {
+      if (polling) return;
+      const d = await api("/api/area/" + a.id);
+      clear(); outline.setLatLngs(d.ring); S.ring = d.ring;
+      const [w, s, e, n] = d.bounds;
+      map.fitBounds([[s, w], [n, e]], { padding: [30, 30] });
+      paint(d); result(d);
+    };
+    x.onclick = async () => {                              // a second press deletes, so one slip doesn't
+      if (x.textContent === "Delete") { x.textContent = "Sure?"; setTimeout(() => { x.textContent = "Delete"; }, 4000); return; }
+      await api("/api/area/" + a.id, null, "DELETE"); list();
+    };
+    li.append(b, x);
+    return li;
+  }));
+  return j;
+}
+
+(async () => {
+  try {
+    const o = await api("/api/options");
+    if (!o.area) {
+      $("setup").replaceChildren(el("h2", "", "Not available here"), el("p", "caption", "Analyzing a whole area only works in the copy of HF Terrain Lab that runs on your own computer. If this is that copy, run setup.sh again."));
+      return;
+    }
+    $("band").replaceChildren(...o.bands.map((b) => new Option(b, b)));
+    $("band").value = S.band;
+    const j = await list();
+    if (j.running) follow(j.running);
+  } catch (e) { fail(e); }
+})();

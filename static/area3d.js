@@ -1,0 +1,206 @@
+// 3D view of a finished area: its elevation with the scores laid over it, and the best and worst spots.
+import * as T from "./vendor/three/three.module.min.js";
+import { OrbitControls } from "./vendor/three/OrbitControls.js";
+
+const PIC = 2048;                                          // width of the picture on the ground, in pixels
+const PLAIN = [[0, 74, 92, 84], [.35, 108, 116, 92], [.7, 142, 130, 108], [1, 186, 180, 168]];      // drawn land, low to high
+const SKY = "#0e151c";
+
+/** Elevation of the area and a margin around it, from the app: {bounds, nx, ny, h}. */
+async function heights(id) {
+  const r = await fetch(`/api/area/${id}/heights`);
+  if (!r.ok) throw new Error((await r.json().catch(() => ({}))).detail || "The elevation couldn't be read.");
+  return { bounds: r.headers.get("X-Bounds").split(",").map(Number), nx: Number(r.headers.get("X-Columns")), ny: Number(r.headers.get("X-Rows")), h: new Float32Array(await r.arrayBuffer()) };
+}
+
+/** Satellite photo of these bounds, put together from map tiles. */
+async function photo([W, S, E, N], width, height) {
+  const z = Math.max(1, Math.min(18, Math.round(Math.log2(360 / (E - W) * width / 256)))), n = 2 ** z * 256;
+  const px = (lo) => (lo + 180) / 360 * n, py = (la) => (1 - Math.asinh(Math.tan(la * Math.PI / 180)) / Math.PI) / 2 * n;
+  const x0 = Math.floor(px(W) / 256), x1 = Math.floor(px(E) / 256), y0 = Math.floor(py(N) / 256), y1 = Math.floor(py(S) / 256);
+  const all = document.createElement("canvas"), g = all.getContext("2d"), jobs = [];
+  all.width = (x1 - x0 + 1) * 256; all.height = (y1 - y0 + 1) * 256;
+  for (let x = x0; x <= x1; x++) for (let y = y0; y <= y1; y++) jobs.push((async () => {
+    const r = await fetch(`https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/${z}/${y}/${x}`);
+    if (!r.ok) throw new Error("no photo");
+    g.drawImage(await createImageBitmap(await r.blob()), (x - x0) * 256, (y - y0) * 256);
+  })());
+  await Promise.all(jobs);
+  const out = document.createElement("canvas"), q = out.getContext("2d");
+  out.width = width; out.height = height;
+  for (let j = 0; j < height; j += 8) {                     // map tiles stretch toward the poles; strips this thin are straight enough
+    const k = Math.min(8, height - j), a = py(N - (N - S) * j / height) - y0 * 256, b = py(N - (N - S) * (j + k) / height) - y0 * 256;
+    q.drawImage(all, px(W) - x0 * 256, a, px(E) - px(W), b - a, 0, j, width, k);
+  }
+  return out;
+}
+
+/**
+ * Draw area `d` into `box`. o: {color(dB) -> [r, g, b], pins: [{lat, lon, text, bad, spot}],
+ * pick(place): called with a pin, or with {lat, lon, m: elevation in meters, db: score or null} for a click on the ground}.
+ * Returns {auto, height(k), scores(on), satellite(on), say(text), north(), look(lat, lon), free()}.
+ */
+export async function open(box, d, o) {
+  const { bounds: B, nx: NX, ny: NY, h: H } = await heights(d.id);
+  const k = Math.cos((B[1] + B[3]) / 2 * Math.PI / 180), w = 100, dep = w * (B[3] - B[1]) / ((B[2] - B[0]) * k), unit = w / ((B[2] - B[0]) * 111320 * k);
+  let lo = Infinity, hi = -Infinity;
+  for (const v of H) { lo = Math.min(lo, v); hi = Math.max(hi, v); }
+  const span = Math.max(1, hi - lo), big = Math.max(w, dep), auto = Math.min(4, Math.max(1, .1 * big / (span * unit)));
+  const at = (x, y) => {                                    // height in scene units at a fraction of the block, before stretching
+    const u = Math.min(1, Math.max(0, x)) * (NX - 1), v = Math.min(1, Math.max(0, y)) * (NY - 1), i = Math.min(NX - 2, Math.floor(u)), j = Math.min(NY - 2, Math.floor(v)), a = u - i, b = v - j, q = j * NX + i;
+    return ((H[q] * (1 - a) + H[q + 1] * a) * (1 - b) + (H[q + NX] * (1 - a) + H[q + NX + 1] * a) * b - lo) * unit;
+  };
+  const frac = (lat, lon) => [(lon - B[0]) / (B[2] - B[0]), (B[3] - lat) / (B[3] - B[1])];
+
+  // ---------------------------------------------------------------- the picture on the ground
+  const pic = document.createElement("canvas"), g = pic.getContext("2d");
+  pic.width = dep > w ? Math.round(PIC * w / dep) : PIC;
+  pic.height = dep > w ? PIC : Math.round(PIC * dep / w);
+  const small = (nx, ny, rgba) => {
+    const c = document.createElement("canvas"); c.width = nx; c.height = ny;
+    const q = c.getContext("2d"), im = q.createImageData(nx, ny);
+    for (let i = 0; i < nx * ny; i++) { const v = rgba(i); if (v) im.data.set(v, 4 * i); }
+    q.putImageData(im, 0, 0); return c;
+  };
+  const land = small(NX, NY, (i) => {
+    const t = (H[i] - lo) / span, n = Math.max(1, PLAIN.findIndex((p) => p[0] >= t)), a = PLAIN[n - 1], b = PLAIN[n], f = (t - a[0]) / (b[0] - a[0]);
+    return [1, 2, 3].map((c) => a[c] + (b[c] - a[c]) * f).concat(255);
+  });
+  const tint = small(d.nx, d.ny, (i) => (d.cells[i] === null ? null : [...o.color(d.cells[i] / 10), 255]));
+  let sky = null, scored = true;
+  const paint = () => {
+    g.globalAlpha = 1; g.imageSmoothingEnabled = true; g.imageSmoothingQuality = "high";
+    g.drawImage(sky || land, 0, 0, pic.width, pic.height);
+    const [x0, y0] = frac(d.bounds[3], d.bounds[0]), [x1, y1] = frac(d.bounds[1], d.bounds[2]);
+    if (scored) { g.globalAlpha = sky ? .5 : .8; g.imageSmoothingEnabled = false; g.drawImage(tint, x0 * pic.width, y0 * pic.height, (x1 - x0) * pic.width, (y1 - y0) * pic.height); g.globalAlpha = 1; }
+    g.beginPath(); for (const [la, lon] of d.ring) { const [x, y] = frac(la, lon); g.lineTo(x * pic.width, y * pic.height); } g.closePath();
+    g.lineWidth = 5; g.strokeStyle = "#f0a63a"; g.stroke();
+  };
+  paint();
+
+  // ---------------------------------------------------------------- the scene
+  const R = new T.WebGLRenderer({ antialias: true, powerPreference: "high-performance" }), scene = new T.Scene(), cam = new T.PerspectiveCamera(42, 1, .3, 2000);
+  box.append(R.domElement);
+  const ctl = new OrbitControls(cam, R.domElement);
+  ctl.maxPolarAngle = 1.5; ctl.minDistance = 4; ctl.enableDamping = true;
+  scene.background = new T.Color(SKY);
+  scene.add(new T.HemisphereLight("#dfeaf2", "#39424a", 2.1));
+  const sun = new T.DirectionalLight("#fff1d8", 2.2); sun.position.set(-60, 70, -50); scene.add(sun);
+  const tex = new T.CanvasTexture(pic); tex.colorSpace = T.SRGBColorSpace; tex.anisotropy = Math.min(8, R.capabilities.getMaxAnisotropy());
+  const block = new T.Group(); scene.add(block);            // stretched in y by the height slider
+  const geo = new T.PlaneGeometry(w, dep, NX - 1, NY - 1); geo.rotateX(-Math.PI / 2);
+  const P = geo.attributes.position;
+  for (let i = 0; i < P.count; i++) P.setY(i, (H[i] - lo) * unit);
+  geo.computeVertexNormals();
+  const ground = new T.Mesh(geo, new T.MeshLambertMaterial({ map: tex })); block.add(ground);
+  const rim = [], side = [], ix = [], edge = (i, j) => { const q = j * NX + i; rim.push([P.getX(q), P.getY(q), P.getZ(q)]); };      // the cut edge of the block
+  for (let i = 0; i < NX; i++) edge(i, NY - 1);
+  for (let j = NY - 1; j >= 0; j--) edge(NX - 1, j);
+  for (let i = NX - 1; i >= 0; i--) edge(i, 0);
+  for (let j = 0; j < NY; j++) edge(0, j);
+  rim.forEach(([x, y, z], i) => { side.push(x, y, z, x, -1.5 / auto, z); if (i) ix.push(2 * i - 2, 2 * i - 1, 2 * i, 2 * i, 2 * i - 1, 2 * i + 1); });
+  const wall = new T.BufferGeometry(); wall.setAttribute("position", new T.Float32BufferAttribute(side, 3)); wall.setIndex(ix);
+  block.add(new T.Mesh(wall, new T.MeshBasicMaterial({ color: "#1d2a35", side: T.DoubleSide })));
+
+  let ex = auto, due = 3, live = true, here = null;
+  const redraw = () => { due = 3; };
+  const mark = (p, cls, color) => {
+    const [x, y] = frac(p.lat, p.lon), m = new T.Group(), y0 = at(x, y);
+    const ring = new T.Mesh(new T.RingGeometry(.9, 1.4, 36), new T.MeshBasicMaterial({ color, side: T.DoubleSide, transparent: true, opacity: .9, depthTest: false })); ring.rotation.x = -Math.PI / 2;
+    const pole = new T.Mesh(new T.CylinderGeometry(.11, .11, 7, 8), new T.MeshBasicMaterial({ color })); pole.position.y = 3.5;
+    m.add(ring, pole); m.position.set((x - .5) * w, y0 * ex + .15, (y - .5) * dep); scene.add(m);
+    const e = document.createElement(p.spot ? "button" : "b"); e.className = "tag3d " + cls; e.textContent = p.text; box.append(e);
+    if (p.spot) e.onclick = () => { drop(null); o.pick(p); };
+    return { p, m, e, y0 };
+  };
+  const erase = (q) => { scene.remove(q.m); q.m.traverse((c) => { c.geometry?.dispose(); c.material?.dispose(); }); q.e.remove(); };
+  const marks = o.pins.map((p) => mark(p, p.bad ? "bad" : "", p.bad ? "#ff9d6e" : "#7fe3c4"));
+  const drop = (p) => { if (here) { erase(here); marks.splice(marks.indexOf(here), 1); here = null; } if (p) marks.push(here = mark(p, "here", "#f0a63a")); redraw(); };
+  const height = (v) => { ex = v; block.scale.y = v; for (const q of marks) q.m.position.y = q.y0 * v + .15; redraw(); };
+  height(auto);
+  const sides = [["N", 0, -1], ["E", 1, 0], ["S", 0, 1], ["W", -1, 0]].map(([t, x, z]) => {
+    const e = document.createElement("b"); e.className = "side3d" + (t === "N" ? " n" : ""); e.textContent = t; box.append(e);
+    return { e, at: new T.Vector3(x * (w / 2 + 4), 0, z * (dep / 2 + 4)) };
+  });
+
+  const start = () => {                                     // the whole block in view, from the south
+    const tall = span * unit * auto, a = Math.max(.4, box.clientWidth / Math.max(1, box.clientHeight)), far = Math.max(w / 2 / a, dep * .42) / Math.tan(21 * Math.PI / 180) * 1.05 + dep * .2 + tall * .5;
+    ctl.target.set(0, tall * .4, 0); cam.position.set(0, tall * .4 + far * .57, far * .82); ctl.maxDistance = far * 2.2;
+    scene.fog = new T.Fog(SKY, far * 1.7, far * 4); ctl.update(); redraw();
+  };
+  let BW = 1, BH = 1;
+  const size = () => {
+    BW = Math.max(1, box.clientWidth); BH = Math.max(1, box.clientHeight);
+    R.setPixelRatio(Math.min(2, devicePixelRatio, Math.sqrt(4e6 / (BW * BH)))); R.setSize(BW, BH); cam.aspect = BW / BH; cam.updateProjectionMatrix();
+    R.render(scene, cam); redraw();                         // at once, because a new size empties the canvas
+  };
+  const watch = new ResizeObserver(size); watch.observe(box); size(); start();
+
+  const v = new T.Vector3(), seen = new T.Matrix4();
+  const place = (e, x, y, shift) => { e.style.transform = `translate(-50%,${shift}) translate(${x}px,${y}px)`; };
+  const frame = () => {
+    if (!live) return;
+    requestAnimationFrame(frame);
+    ctl.update();
+    const X = cam.position.x, Z = cam.position.z, out = Math.hypot(Math.max(0, Math.abs(X) - w / 2), Math.max(0, Math.abs(Z) - dep / 2));
+    const least = Math.max(...[-1, 0, 1].flatMap((a) => [-1, 0, 1].map((b) => at((X + a) / w + .5, (Z + b) / dep + .5)))) * ex + 1.2 - 1.5 * out;
+    if (cam.position.y < least) { cam.position.y = least; cam.lookAt(ctl.target); }      // never go through the ground
+    cam.updateMatrixWorld();
+    if (!cam.matrixWorld.equals(seen)) { seen.copy(cam.matrixWorld); redraw(); }
+    if (--due < 0) return;
+    for (const { m } of marks) { const t = Math.min(1, cam.position.distanceTo(m.position) / 45); m.scale.setScalar(t); }
+    R.render(scene, cam);
+    for (const s of sides) { v.copy(s.at).project(cam); s.e.hidden = v.z > 1; place(s.e, (v.x + 1) / 2 * BW, (1 - v.y) / 2 * BH, "-50%"); }
+    const put = [];
+    for (const q of marks) {
+      v.copy(q.m.position); v.y += 7 * q.m.scale.y; v.project(cam);
+      q.e.hidden = v.z > 1 || Math.abs(v.x) > 1.05 || Math.abs(v.y) > 1.1;
+      if (q.e.hidden) continue;
+      const x = (v.x + 1) / 2 * BW; let y = (1 - v.y) / 2 * BH; q.wide ||= q.e.offsetWidth;
+      for (const p of put) if (Math.abs(p.x - x) < (p.wide + q.wide) / 2 + 2 && Math.abs(p.y - y) < 25) y = p.y - 25;      // keep labels off each other
+      put.push({ x, y, wide: q.wide }); place(q.e, x, y, "-100%");
+    }
+  };
+  requestAnimationFrame(frame);
+
+  // ---------------------------------------------------------------- a click, not a drag, on the ground
+  let down = null;
+  const ray = new T.Raycaster();
+  R.domElement.addEventListener("pointerdown", (e) => { down = e.isPrimary && !e.button ? [e.clientX, e.clientY] : null; });
+  R.domElement.addEventListener("pointerup", (e) => {
+    if (!down || Math.hypot(e.clientX - down[0], e.clientY - down[1]) > 6) return;
+    const c = R.domElement.getBoundingClientRect();
+    ray.setFromCamera(new T.Vector2((e.clientX - c.left) / c.width * 2 - 1, 1 - (e.clientY - c.top) / c.height * 2), cam);
+    const hit = ray.intersectObject(ground)[0];
+    if (!hit) return;
+    const near = marks.find((q) => q !== here && Math.hypot(q.m.position.x - hit.point.x, q.m.position.z - hit.point.z) < 1.4 * q.m.scale.x);
+    if (near) { drop(null); o.pick(near.p); return; }
+    const x = hit.point.x / w + .5, y = hit.point.z / dep + .5, lat = B[3] - y * (B[3] - B[1]), lon = B[0] + x * (B[2] - B[0]);
+    const [bw, bs, be, bn] = d.bounds, i = Math.floor((lon - bw) / (be - bw) * d.nx), j = Math.floor((bn - lat) / (bn - bs) * d.ny);
+    const c10 = i >= 0 && j >= 0 && i < d.nx && j < d.ny ? d.cells[j * d.nx + i] : null, q = { lat, lon, m: at(x, y) / unit + lo, db: c10 === null ? null : c10 / 10 };
+    drop({ ...q, text: o.label(q) }); o.pick(q);
+  });
+
+  let asked = 0;
+  return {
+    auto, height,
+    scores(on) { scored = on; paint(); tex.needsUpdate = true; redraw(); },
+    async satellite(on) {
+      const n = ++asked, got = on ? await photo(B, pic.width, pic.height) : null;
+      if (!live || n !== asked) return;
+      sky = got; paint(); tex.needsUpdate = true; redraw();
+    },
+    say(text) { if (here) { here.e.textContent = text; here.wide = 0; redraw(); } },      // the label of the place last clicked
+    north: start,
+    look(lat, lon) {                                        // go close to a spot, keeping the direction of view
+      const [x, y] = frac(lat, lon), to = v.set((x - .5) * w, at(x, y) * ex, (y - .5) * dep).clone(), a = cam.position.clone().sub(ctl.target);
+      a.setLength(Math.min(a.length(), 38)); ctl.target.copy(to); cam.position.copy(to).add(a); drop(null);
+    },
+    free() {
+      live = false; watch.disconnect(); ctl.dispose();
+      for (const q of marks) erase(q);
+      for (const s of sides) s.e.remove();
+      geo.dispose(); wall.dispose(); tex.dispose(); ground.material.dispose(); R.dispose(); R.forceContextLoss(); R.domElement.remove();
+    },
+  };
+}
