@@ -299,7 +299,7 @@ async function print3d(on) {
       const name = d.name || sizeText(d.km2);
       $("stl").hidden = false;
       $("open-stl").setAttribute("aria-expanded", true);
-      const go = await m.panel($("stl").querySelector("div"), { ...v.land(), most: 5, stretched: (k) => { v.height(k); $("tall3d").value = k; }, name, credit: "K5OHY HF Terrain Lab", what: "area", cut: true, file: `${name.normalize("NFD").replace(/[^\w]+/g, "-").toLowerCase()}` });
+      const go = await m.panel($("stl").querySelector("div"), { ...v.land(), most: 5, stretched: (k) => { v.height(k); $("tall3d").value = k; }, name, credit: "K5OHY HF Terrain Lab", what: "area", file: `${name.normalize("NFD").replace(/[^\w]+/g, "-").toLowerCase()}` });
       if (v === view3d && !$("stl").hidden) followStretch = go;
       return;
     } catch (e) { console.error(e); on = false; }
