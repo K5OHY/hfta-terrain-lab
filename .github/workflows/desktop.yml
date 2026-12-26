@@ -57,11 +57,12 @@ jobs:
           APP=dist/HF-Terrain-Lab/HF-Terrain-Lab; [ -f "$APP.exe" ] && APP="$APP.exe"
           du -sh dist/HF-Terrain-Lab
           python tools/desktop/check.py "$APP"
-          tar -czf hf-terrain-lab.tar.gz -C dist HF-Terrain-Lab
+      - if: runner.os != 'Windows'                          # a tar keeps the program marked as runnable
+        run: tar -czf hf-terrain-lab.tar.gz -C dist HF-Terrain-Lab
       - uses: actions/upload-artifact@v4
         with:
           name: hf-terrain-lab-${{ matrix.name }}
-          path: hf-terrain-lab.tar.gz
+          path: ${{ runner.os == 'Windows' && 'dist' || 'hf-terrain-lab.tar.gz' }}
           retention-days: 14
   apple-chip:
     needs: build
@@ -81,3 +82,22 @@ jobs:
           pgrep -q oahd || softwareupdate --install-rosetta --agree-to-license
           tar -xzf hf-terrain-lab.tar.gz
           python tools/desktop/check.py HF-Terrain-Lab/HF-Terrain-Lab
+  # An engine built for the Apple chip itself can't use the Intel math unit the original relies on.
+  # This only reports how far its answers are from the recorded ones, so it doesn't fail the run.
+  apple-chip-native:
+    runs-on: macos-latest
+    timeout-minutes: 30
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+        with: {persist-credentials: false}
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.13"}
+      - name: Build
+        run: |
+          mkdir -p "$HOME/bin"; ln -sf "$(ls /opt/homebrew/bin/gfortran-* | sort -V | tail -1)" "$HOME/bin/gfortran"
+          echo "$HOME/bin" >> "$GITHUB_PATH"; export PATH="$HOME/bin:$PATH"
+          bash setup.sh
+      - name: How far off
+        env: {ENABLE_VERTICALS: "1"}
+        run: .venv/bin/python -m unittest -v test_area test_fixtures test_planning
