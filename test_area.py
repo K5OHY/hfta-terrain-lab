@@ -1,0 +1,136 @@
+"""Analyze an area: the parts that need no network. Run: python -m unittest test_area"""
+import os
+import tempfile
+import time
+import unittest
+from unittest import mock
+
+import numpy as np
+
+from terrain_lab import area, ground
+
+ALL = list(area.aoa.REGION_NAMES)
+
+
+def box(la, lo, d=.01):
+    return [[la - d, lo - d], [la - d, lo + d], [la + d, lo + d], [la + d, lo - d]]
+
+
+class Planning(unittest.TestCase):
+    def test_points_fall_inside_and_respect_the_limit(self):
+        for detail, most in area.DETAIL.items():
+            p = area.check(box(40, -100, .04), "20m", 30, ALL, detail, 14.2)
+            self.assertLessEqual(p["points"], most * 1.1)
+            self.assertGreater(p["points"], most / 5)
+
+    def test_triangle_is_half_a_box(self):
+        ring = [[40, -100], [40, -99.9], [40.1, -99.9]]
+        _, _, _, lat, lon = area.grid(ring, "normal")
+        self.assertAlmostEqual(area.inside(ring, lat, lon).mean(), .5, delta=.03)
+
+    def test_bad_areas_are_explained(self):
+        for ring in (box(40, -100, 1), box(85, 0), box(40, 179.95, .1), box(40, -100, 1e-5), [[1, 1], [2, 2]]):
+            with self.assertRaises(area.AreaError):
+                area.check(ring, "20m", 30, ALL, "quick", 14.2)
+
+    def test_home_region_is_left_out(self):
+        self.assertIn("USA", area.check(box(40, -100), "20m", 30, ALL, "quick", 14.2)["missing"])
+
+    def test_order_is_complete_and_coarse_first(self):
+        o = area.order(20, 17)
+        self.assertEqual(sorted(o), list(range(340)))
+        self.assertTrue(all(i % 20 % 8 == 0 and i // 20 % 8 == 0 for i in o[:9]))
+
+    def test_leaders_keep_apart(self):
+        _, _, _, lat, lon = area.grid(box(40, -100), "quick")
+        got = area.pick(np.arange(len(lat), dtype=float), lat, lon, 5, 300, 1)
+        self.assertEqual(got[0], len(lat) - 1)
+        for i in got:
+            for j in got:
+                if i != j:
+                    self.assertGreaterEqual(np.hypot((lat[i] - lat[j]) * 111320, (lon[i] - lon[j]) * 85270), 299)
+
+    def test_only_unmeasured_ground_has_an_error(self):
+        self.assertIsNone(area.error_db("bare", 1, False))
+        self.assertEqual(area.error_db("surface", 1.0, False), 1.9)
+        self.assertLess(area.error_db("surface", 0, True), area.error_db("surface", 1, True))
+
+    def test_saved_names_cannot_leave_the_folder(self):
+        with self.assertRaises(area.AreaError):
+            area.load("../speed")
+
+
+class Sources(unittest.TestCase):
+    def setUp(self):
+        self.dir = tempfile.TemporaryDirectory()
+        self.addCleanup(self.dir.cleanup)
+        for name, v in (("CACHE", ground.Path(self.dir.name)),):
+            p = mock.patch.object(ground, name, v)
+            p.start()
+            self.addCleanup(p.stop)
+
+    def read(self, **sources):
+        """A block from made-up sources: a number fills it, None is no coverage, an exception is a service that is down."""
+        def one(v):
+            def f(bx, by):
+                if isinstance(v, Exception):
+                    raise v
+                return v if v is None else np.array(np.broadcast_to(v, (ground.BLOCK, ground.BLOCK)), np.float32)
+            return f
+        with mock.patch.object(ground, "READ", {k: one(sources.get(k)) for k in ground.ORDER}):
+            return ground.block(5, 5)
+
+    def test_copernicus_comes_last(self):
+        z, src, _ = self.read(usgs=1, gedtm=2, cop30=3)
+        self.assertEqual((z.max(), src.max()), (1, ground.ORDER.index("usgs")))
+        self.assertGreater(ground.ORDER.index("cop30"), max(ground.ORDER.index(k) for k in ("usgs", "mrdem", "ign", "gedtm")))
+
+    def test_gaps_are_filled_by_the_next_source(self):
+        half = np.where(np.arange(ground.BLOCK) < 450, 7, np.nan)
+        z, src, _ = self.read(ign=half, cop30=3)
+        self.assertEqual((z[0, 0], z[0, -1]), (7, 3))
+        self.assertEqual(ground.ORDER[src[0, -1]], "cop30")
+
+    def test_sea_only_when_copernicus_answered(self):
+        _, src, _ = self.read()
+        self.assertEqual(src.min(), ground.SEA)
+        z, _, failed = self.read(cop30=RuntimeError("down"))        # nothing is known here, so it must not turn into sea
+        self.assertTrue(np.isnan(z).all())
+        self.assertIn("cop30", failed)
+
+    @unittest.skipIf(area.available(), "needs rasterio")
+    def test_canada_stops_at_the_border(self):
+        at = lambda lo, la: ground.in_canada(int((lo + 180) * 4), int((90 - la) * 4)).mean()
+        self.assertEqual(at(-110.1, 49.1), 1)
+        self.assertLess(at(-110.1, 48.9), .1)
+
+
+@unittest.skipIf(area.available(), "needs the area engine and rasterio")
+class WholeRun(unittest.TestCase):
+    def test_a_ridge_beats_the_valley(self):
+        ring = box(40, -100, .008)
+
+        class Fake(ground.Ground):
+            def __init__(self, w, s, e, n, progress=None):
+                self.x0, self.y0 = int((w + 180 - .07) * 3600), int((90 - n - .06) * 3600)
+                ny, nx = int((n - s + .12) * 3600), int((e - w + .14) * 3600)
+                x = np.linspace(-1, 1, nx)[None]
+                self.z = np.array(np.broadcast_to(300 * np.exp(-(x / .1) ** 2), (ny, nx)), np.float32)
+                self.src = np.full((ny, nx), ground.ORDER.index("cop30"), np.uint8)
+                self.cover, self.cover_ok, self.failed = np.full((ny, nx), 10, np.uint8), True, {}
+
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(ground, "Ground", Fake), \
+                mock.patch.object(area, "SAVED", ground.Path(d)), mock.patch.dict(os.environ, HFTA_AREA_CORES="2"):
+            job = area.Job(area.check(ring, "20m", 30, ["EU", "JA"], "quick", 14.2), "ridge").start()
+            t = time.time()
+            job.thread.join(120)
+            s = job.state()
+            self.assertEqual((s["status"], s["error"]), ("done", None), f"after {time.time() - t:.0f} s")
+            self.assertGreater(s["best"][0]["db"], s["worst"][0]["db"] + 1)
+            self.assertEqual(s["warning"]["off_db"], 3.2)
+            self.assertEqual(area.load(s["id"])["best"], s["best"])
+            self.assertEqual(area.saved()[0]["name"], "ridge")
+
+
+if __name__ == "__main__":
+    unittest.main()

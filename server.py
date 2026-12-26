@@ -19,7 +19,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 import terrain_lab
-from terrain_lab import model
+from terrain_lab import area, model
 from terrain_lab.model import Cancelled, InputError, TerrainUnavailable
 
 # Re-exported for tools and tests that used the old single-file server.
@@ -204,7 +204,87 @@ def elevation(lat: float, lon: float):
 
 @app.get("/api/options")
 def options():
-    return model.options()
+    return {**model.options(), "area": area.available() is None}
+
+
+# ------------------------------------------------------------------ Analyze an area (only on your own computer)
+class AreaSettings(BaseModel):
+    model_config = ConfigDict(allow_inf_nan=False)
+    ring: list[tuple[float, float]] = Field(..., min_length=3, max_length=500)   # the outline: latitude, longitude
+    band: str = "20m"
+    height_ft: float = Field(30, ge=6, le=200)
+    regions: list[str] = Field(..., min_length=1, max_length=7)
+    detail: str = "normal"
+    name: str = Field("", max_length=80)
+
+
+_jobs = {}
+_job_lock = threading.Lock()
+
+
+def _area(fn, *args):
+    try:
+        return fn(*args)
+    except area.AreaError as e:
+        raise HTTPException(400, str(e))
+
+
+def _area_plan(s: AreaSettings):
+    why = area.available()
+    if why:
+        raise HTTPException(503, why)
+    if s.band not in BANDS:
+        raise HTTPException(400, "Unknown band.")
+    return _area(area.check, [list(p) for p in s.ring], s.band, s.height_ft, s.regions, s.detail, BANDS[s.band])
+
+
+@app.post("/api/area/check")
+def area_check(s: AreaSettings):
+    """How many spots, how far apart and about how long, before anything runs."""
+    p = _area_plan(s)
+    return {k: p[k] for k in ("km2", "spacing_m", "points", "seconds", "missing", "cores")}
+
+
+@app.post("/api/area")
+def area_start(s: AreaSettings):
+    plan = _area_plan(s)
+    with _job_lock:
+        if any(j.status == "running" for j in _jobs.values()):
+            raise HTTPException(409, "Another area is still running. Stop it or let it finish first.")
+        _jobs.clear()                          # finished ones are on disk
+        job = area.Job(plan, s.name.strip())
+        _jobs[job.id] = job
+        job.start()
+    return {"id": job.id}
+
+
+@app.get("/api/area")
+def area_list():
+    return {"running": next((k for k, j in _jobs.items() if j.status == "running"), None), "saved": area.saved()}
+
+
+@app.get("/api/area/{key}")
+def area_state(key: str):
+    job = _jobs.get(key)
+    return job.state() if job else _area(area.load, key)
+
+
+@app.post("/api/area/{key}/stop")
+def area_stop(key: str):
+    if key in _jobs:
+        _jobs[key].stop.set()
+    return {"ok": True}
+
+
+@app.delete("/api/area/{key}")
+def area_delete(key: str):
+    _area(area.forget, key)
+    return {"ok": True}
+
+
+@app.get("/area")
+def area_page():
+    return FileResponse(STATIC / "area.html")
 
 
 app.mount("/static", StaticFiles(directory=STATIC), name="static")

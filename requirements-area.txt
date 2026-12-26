@@ -1,0 +1,2 @@
+# only for "Analyze an area", the local area search (not installed on the hosted site)
+rasterio

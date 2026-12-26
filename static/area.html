@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>Analyze an area · HF Terrain Lab</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 28 28'%3E%3Crect width='28' height='28' rx='6' fill='%230e151c'/%3E%3Cpath d='M3 22 L10 13 L14 17 L19 9 L25 22 Z' fill='none' stroke='%23f0a63a' stroke-width='2.4' stroke-linejoin='round'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="/static/vendor/leaflet/leaflet.css">
+  <link rel="stylesheet" href="/static/style.css?v=21">
+  <link rel="stylesheet" href="/static/workbench.css?v=15">
+  <link rel="stylesheet" href="/static/area.css?v=1">
+</head>
+<body class="area-page">
+<header class="wb-top">
+  <div class="brand"><svg class="logo" viewBox="0 0 28 28" aria-hidden="true"><path d="M3 22 L10 13 L14 17 L19 9 L25 22 Z"/><path class="mast" d="M14 4 V12"/></svg><span>HF <b>Terrain Lab</b><small>Analyze an area</small></span></div>
+  <form id="find" class="find"><input id="q" type="text" placeholder="Address, grid square, park number or lat, lon" aria-label="Find a place"><button class="btn small">Go</button></form>
+  <span class="grow"></span>
+  <div class="seg" id="layers" role="group" aria-label="Map style"><button data-v="topo" class="on">Topo</button><button data-v="sat">Satellite</button><button data-v="osm">Street</button></div>
+  <a class="btn small" href="/">One spot instead</a>
+</header>
+<main class="area-body">
+  <aside class="area-side">
+    <section id="setup" class="card">
+      <h2>1. Mark the area</h2>
+      <div class="row-inline"><button class="btn primary" id="draw-box" aria-pressed="false">Draw a box</button><button class="btn" id="draw-line" aria-pressed="false">Draw an outline</button></div>
+      <p class="caption" id="draw-hint">Move the map to your area first, then press Draw a box and drag across it.</p>
+      <h2>2. Your antenna</h2>
+      <div class="two"><label>Band<select id="band"></select></label><label>Height of the dipole<span class="unit-in"><input id="height" type="number" min="6" max="200" step="1" value="30"> ft</span></label></div>
+      <h2>3. Where you want to be heard</h2>
+      <div class="chips" id="regions" role="group" aria-label="Parts of the world"></div>
+      <h2>4. How closely to look</h2>
+      <div class="seg wide" id="detail" role="group" aria-label="Detail"><button data-v="quick">Quick</button><button data-v="normal" class="on">Normal</button><button data-v="fine">Fine</button></div>
+      <p class="caption" id="plan" role="status">Draw an area to see how long it will take.</p>
+      <button class="btn primary wide" id="go" disabled>Analyze this area</button>
+      <p class="error" id="error" role="alert" hidden></p>
+    </section>
+    <section id="run" class="card" hidden>
+      <h2 id="run-title">Working…</h2>
+      <div class="bar"><i id="bar"></i></div>
+      <p class="caption" id="run-msg" role="status"></p>
+      <button class="btn wide" id="stop">Stop</button>
+    </section>
+    <section id="result" class="card" hidden>
+      <div class="card-head"><h2 id="res-title"></h2><button class="btn small" id="new">New area</button></div>
+      <p class="caption" id="res-sub"></p>
+      <div class="tree-warning" id="warning" hidden></div>
+      <h3>Best spots</h3><ol class="spots" id="best"></ol>
+      <h3>Spots to avoid</h3><ol class="spots" id="worst"></ol>
+      <p class="caption">Numbers are dB compared with the same antenna over flat ground, averaged over the places you picked. This looks at the land only. A good spot may be private or have no road to it.</p>
+      <div class="row-inline wrap"><button class="btn small" id="csv">Download spots (spreadsheet)</button><button class="btn small" id="gpx">Download for GPS (GPX)</button></div>
+      <p class="caption" id="credit"></p>
+    </section>
+    <section class="card" id="saved-card" hidden><h2>Saved areas</h2><ul class="saved" id="saved"></ul></section>
+  </aside>
+  <div class="area-map-wrap">
+    <div id="map" aria-label="Map"></div>
+    <div class="ramp-key" id="key" hidden><span>Hurts</span><i></i><span>Helps</span><small><b>−6 dB</b><b>0</b><b>+6 dB</b></small></div>
+  </div>
+</main>
+<script src="/static/vendor/leaflet/leaflet.js"></script>
+<script src="/static/area.js?v=1"></script>
+</body>
+</html>

@@ -1,0 +1,451 @@
+"""Score every spot of an area: how much does the ground help or hurt there, compared with flat ground?
+
+A grid of points over the area runs on the quick C port of the engine (tools/areacore), toward each chosen part of
+the world with its own arrival angles. The leaders are then run again on the original engine at five points 20 m
+apart, and the score is the mean of the middle three, as on POTA Terrain. Horizontal dipole only.
+
+This is for the app on your own computer: it uses every core. The hosted site doesn't have the pieces it needs.
+"""
+
+import ctypes
+import json
+import math
+import multiprocessing
+import os
+import re
+import secrets
+import shutil
+import tempfile
+import threading
+import time
+from concurrent.futures import FIRST_COMPLETED, ProcessPoolExecutor, wait
+from pathlib import Path
+
+import numpy as np
+
+from . import aoa, engine, ground
+from .version import MODEL_VERSION
+
+R_EARTH = 6371008.8
+STEP_M = 30.0
+DIST = np.arange(0, 4411, STEP_M)       # the same 4.4 km slice of ground as the rest of the app
+BLOCKED = -12.0                         # a direction hidden behind a mountain counts as -12 dB, however deep the shadow
+SPACINGS = [10, 15, 20, 30, 45, 60, 90, 120, 180, 250, 400]     # meters between points
+DETAIL = {"quick": 4000, "normal": 15000, "fine": 60000}        # most points for each choice
+FINEST = {"quick": 20, "normal": 10, "fine": 10}
+MAX_KM2 = 2600.0                        # about 1,000 square miles
+LEADERS, SHOWN, ENDED = 14, 8, 5        # places run on the original engine, best and worst places shown
+CHUNK = 60
+SAVED = Path(os.environ.get("HFTA_AREA_SAVED", Path.home() / ".local" / "share" / "hf-terrain-lab" / "areas"))
+LIB = "libhfta_area.so"
+
+# How far the worldwide elevation maps move a score, from about 5,900 random spots at 20 US places scored with them and with
+# USGS bare ground (20 m, dipole at 30 ft, 2026-12-26). By the part of the ground within 500 m that is trees or buildings:
+# up to this share, 9 in 10 spots were within this many dB (mean of six regions, one region).
+OFF = {"surface": [(.02, .3, .7), (.1, .7, 1.5), (.3, 1.2, 2.2), (.6, 1.7, 2.8), (1.01, 1.9, 3.2)],
+       "estimate": [(.02, .4, .9), (.1, .7, 1.5), (.3, 1.0, 2.1), (.6, 1.4, 2.4), (1.01, 1.7, 2.9)]}
+TREES = (10, 50, 95)                    # WorldCover: trees, buildings, mangroves
+WATER = 80
+
+
+class AreaError(ValueError):
+    """A request that can't be run, with a message for the person."""
+
+
+def library():
+    for d in (Path(__file__).resolve().parent.parent / "openhfta", Path(__file__).resolve().parent):
+        if (d / LIB).exists():
+            return str(d / LIB)
+    return None
+
+
+def available():
+    """None if areas can be analyzed here, else why not."""
+    if library() is None:
+        return "The quick engine isn't built. Run setup.sh again."
+    try:
+        import rasterio  # noqa: F401
+    except ImportError:
+        return "The map reader (rasterio) isn't installed. Run setup.sh again."
+    return None
+
+
+# ------------------------------------------------------------------ the request
+def bounds(ring):
+    la, lo = [p[0] for p in ring], [p[1] for p in ring]
+    return min(lo), min(la), max(lo), max(la)
+
+
+def size_km2(ring):
+    """Area inside the outline."""
+    la0 = math.radians(sum(p[0] for p in ring) / len(ring))
+    xy = [(p[1] * 111.32 * math.cos(la0), p[0] * 111.32) for p in ring]
+    return abs(sum(a[0] * b[1] - b[0] * a[1] for a, b in zip(xy, xy[1:] + xy[:1]))) / 2
+
+
+def inside(ring, lat, lon):
+    """Which places are inside the outline (even-odd rule)."""
+    hit = np.zeros(len(lat), bool)
+    for (a, b), (c, d) in zip(ring, ring[1:] + ring[:1]):
+        if a == c:
+            continue
+        cross = (a > lat) != (c > lat)
+        hit ^= cross & (lon < (d - b) * (lat - a) / (c - a) + b)
+    return hit
+
+
+def grid(ring, detail):
+    """Points on an even grid over the area: spacing (m), columns, rows, latitudes and longitudes row by row from the north-west."""
+    w, s, e, n = bounds(ring)
+    k = 111320 * math.cos(math.radians((s + n) / 2))
+    want = size_km2(ring) * 1e6 / DETAIL[detail]
+    sp = next((x for x in SPACINGS if x >= FINEST[detail] and x * x >= want), SPACINGS[-1])
+    nx, ny = max(1, round((e - w) * k / sp)), max(1, round((n - s) * 111320 / sp))
+    lon, lat = np.meshgrid(w + (np.arange(nx) + .5) / nx * (e - w), n - (np.arange(ny) + .5) / ny * (n - s))
+    return sp, nx, ny, lat.ravel(), lon.ravel()
+
+
+def targets(lat, lon, band, wanted):
+    """The chosen regions that have arrival-angle data from here, with bearing and shares; and the names of those that don't."""
+    out, missing = [], []
+    for r in aoa.regions_from(lat, lon):
+        if r["id"] not in wanted:
+            continue
+        pct = None if r["near"] else aoa.distribution(lat, lon, r["id"], band)
+        if pct is None:
+            missing.append(r["name"])
+        else:
+            out.append({"id": r["id"], "name": r["name"], "deg": r["deg"], "pct": [float(v) for v in pct]})
+    return out, missing
+
+
+def check(ring, band, height_ft, wanted, detail, mhz):
+    """Everything about a run that is known before it starts."""
+    if len(ring) < 3 or not all(math.isfinite(v) for p in ring for v in p):
+        raise AreaError("Draw an area first.")
+    w, s, e, n = bounds(ring)
+    if s < -60 or n > 80:
+        raise AreaError("Areas have to be between 60° south and 80° north.")
+    if w < -179.9 or e > 179.9:
+        raise AreaError("Areas can't cross the 180° line.")
+    km2 = size_km2(ring)
+    if km2 > MAX_KM2:
+        raise AreaError(f"That's {km2 / 2.59:,.0f} square miles. The most at one time is about 1,000.")
+    if km2 < .0004:
+        raise AreaError("That area is too small. Draw a box at least 70 feet across.")
+    if detail not in DETAIL:
+        raise AreaError("Unknown detail setting.")
+    T, missing = targets((s + n) / 2, (w + e) / 2, band, wanted)
+    if not T:
+        raise AreaError("There's no signal data from here to the places you picked on this band. Pick another place or band.")
+    sp, nx, ny, lat, lon = grid(ring, detail)
+    k = int(inside(ring, lat, lon).sum())
+    if k == 0:
+        raise AreaError("That area is too thin to analyze. Draw a wider one.")
+    runs = k * len(T)
+    cores = workers()
+    return {"km2": km2, "spacing_m": sp, "nx": nx, "ny": ny, "points": k, "targets": T, "missing": missing, "cores": cores,
+            "mhz": mhz, "band": band, "height_ft": height_ft, "detail": detail, "ring": ring,
+            "seconds": [round(8 + runs * lo / 1000 / cores + 6) for lo in speed()]}
+
+
+def workers():
+    """Cores to use: HFTA_AREA_CORES if set, else all this program may use."""
+    n = int(os.environ.get("HFTA_AREA_CORES") or 0)
+    return n if n > 0 else len(os.sched_getaffinity(0)) if hasattr(os, "sched_getaffinity") else os.cpu_count() or 1
+
+
+def speed():
+    """Milliseconds for one engine run, on easy and on mountainous ground, from this computer's own runs once there are some."""
+    try:
+        v = sorted(json.loads((SAVED / "speed.json").read_text()))
+        return (v[0], v[-1]) if len(v) > 2 else (min(v[0], .5), max(v[-1], 2.2))
+    except (OSError, ValueError, IndexError):
+        return .5, 2.2
+
+
+def _learn(ms):
+    try:
+        v = json.loads((SAVED / "speed.json").read_text())
+    except (OSError, ValueError):
+        v = []
+    _write(SAVED / "speed.json", json.dumps([*v, round(ms, 3)][-20:]))
+
+
+def _write(path, text):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(f"{path.name}.{os.getpid()}.tmp")
+    tmp.write_text(text, encoding="utf-8")
+    os.replace(tmp, path)
+
+
+# ------------------------------------------------------------------ the work, in processes of its own
+_W = {}
+
+
+def _start(folder):
+    """Set up one worker. The heights are shared: every worker maps the same file."""
+    try:
+        os.nice(10)                                        # stay out of the way of whatever else the computer is doing
+    except (AttributeError, OSError):
+        pass
+    a = json.loads(Path(folder, "job.json").read_text())
+    lib = ctypes.CDLL(a["lib"])
+    lib.many.restype = None
+    _W.update(a, z=np.load(Path(folder, "z.npy"), mmap_mode="r"), clib=lib)
+    n = len(DIST)
+    flat = np.full((1, n), 100.0)
+    _W["flat"] = {e: [_fom(e(flat)[0], t["pct"]) for t in a["targets"]] for e in (_quick, _original)}
+
+
+def _profiles(lat, lon, deg):
+    """Heights (m) along the bearing for arrays of places."""
+    la, d, br = np.radians(lat)[:, None], DIST[None] / R_EARTH, math.radians(deg)
+    p2 = np.arcsin(np.sin(la) * np.cos(d) + np.cos(la) * np.sin(d) * math.cos(br))
+    l2 = np.radians(lon)[:, None] + np.arctan2(math.sin(br) * np.sin(d) * np.cos(la), np.cos(d) - np.sin(la) * np.sin(p2))
+    return ground.heights(_W["z"], _W["x0"], _W["y0"], np.degrees(p2), np.degrees(l2))
+
+
+def _quick(P):
+    """Gains (dB, 140 angles a row) from the C port."""
+    c, d = ctypes, ctypes.c_double
+    P = np.ascontiguousarray(np.float32(np.asarray(P) * engine.FT_PER_M), float)
+    out = np.zeros((len(P), 140))
+    p = lambda a: a.ctypes.data_as(c.c_void_p)
+    eps, sigma = engine.SOIL_TYPES["Average"]
+    _W["clib"].many(len(P), P.shape[1], p(P), d(STEP_M * engine.FT_PER_M), d(_W["height_ft"]), d(_W["mhz"]), d(eps), d(sigma), p(out))
+    with np.errstate(divide="ignore", invalid="ignore"):
+        return 10 * np.log10(out)
+
+
+def _original(P):
+    return np.array([engine.pattern(DIST * engine.FT_PER_M, p * engine.FT_PER_M, [_W["height_ft"]], [1], _W["mhz"]) for p in np.asarray(P)])
+
+
+def _fom(g, pct):
+    """Average strength over the arrival angles, 1 to 34°, as in aoa.figure_of_merit but for many patterns at once."""
+    n = min(aoa.FOM_MAX_DEG, len(pct))
+    v = 10 ** (np.nan_to_num(np.asarray(g)[..., np.arange(n) * 4 + 3], nan=-99, neginf=-99) / 10) * np.asarray(pct)[:n]
+    return 10 * np.log10(v.sum(-1) + 1e-12)
+
+
+def _score(lat, lon, run):
+    """dB over flat ground, one row per target."""
+    return np.array([np.maximum(_fom(run(_profiles(lat, lon, t["deg"])), t["pct"]) - f, BLOCKED)
+                     for t, f in zip(_W["targets"], _W["flat"][run])])
+
+
+def _chunk(k, lat, lon):
+    t = time.process_time()
+    v = _score(lat, lon, _quick)
+    return k, v.mean(0), v, time.process_time() - t
+
+
+def _final(k, lat, lon):
+    """A leader on the original engine: five points 20 m apart, highest and lowest dropped, for each target."""
+    dy = 20 / 111320
+    dx = dy / math.cos(math.radians(lat))
+    A = np.array([(lat + a * dy, lon + b * dx) for a, b in ((0, 0), (1, 0), (-1, 0), (0, 1), (0, -1))])
+    v = np.sort(_score(A[:, 0], A[:, 1], _original), 1)[:, 1:4].mean(1)
+    return k, v.tolist()
+
+
+# ------------------------------------------------------------------ jobs
+def order(nx, ny):
+    """Points in an order that fills the map evenly: every 8th point of every 8th row first, then the gaps."""
+    r, c = np.divmod(np.arange(nx * ny), nx)
+    level = np.full(nx * ny, 3)
+    for k, s in ((2, 2), (1, 4), (0, 8)):
+        level[(r % s == 0) & (c % s == 0)] = k
+    return np.argsort(level, kind="stable")
+
+
+def pick(score, lat, lon, n, apart, sign):
+    """The n highest (sign 1) or lowest (-1) places that are at least apart meters from each other."""
+    out = []
+    s = np.where(np.isnan(score), -np.inf, sign * score)
+    for i in np.argsort(-s):
+        if not np.isfinite(s[i]) or len(out) == n:
+            break
+        k = 111320 * math.cos(math.radians(lat[i]))
+        if all(math.hypot((lat[i] - lat[j]) * 111320, (lon[i] - lon[j]) * k) >= apart for j in out):
+            out.append(int(i))
+    return out
+
+
+def error_db(kind, share, one):
+    """dB that 9 in 10 spots were within on this kind of elevation, or None where it is measured bare ground."""
+    return next(e[2 if one else 1] for e in OFF[kind] if share < e[0]) if kind in OFF else None
+
+
+class Job:
+    """One area being worked on. state() is what the page shows, at any time."""
+
+    def __init__(self, plan, name=""):
+        self.id = time.strftime("%Y%m%d-%H%M%S-") + secrets.token_hex(3)
+        self.plan, self.name = plan, name
+        self.status, self.message, self.done, self.error = "running", "Getting the elevation", 0, None
+        self.score = None
+        self.stop, self.lock = threading.Event(), threading.Lock()
+        self.started, self.took, self.result = time.time(), None, {}
+        self.thread = threading.Thread(target=self._run, daemon=True)
+
+    def start(self):
+        self.thread.start()
+        return self
+
+    def _run(self):
+        try:
+            self._work()
+            self.status = "stopped" if self.stop.is_set() else "done"
+        except (AreaError, ground.NotReached) as e:
+            self.status, self.error = "failed", str(e)
+        except Exception as e:                             # the page must hear about it, whatever it was
+            self.status, self.error = "failed", f"Something went wrong: {type(e).__name__}: {str(e)[:300]}"
+        self.took = round(time.time() - self.started, 1)
+        if self.status == "done":
+            try:
+                save(self.state())
+            except OSError as e:
+                self.message = f"Finished, but it couldn't be saved: {e}"
+
+    def _work(self):
+        p, T = self.plan, self.plan["targets"]
+        w, s, e, n = bounds(p["ring"])
+        G = ground.Ground(w, s, e, n, progress=lambda a, b: setattr(self, "message", f"Getting the elevation, part {a} of {b}"))
+        if self.stop.is_set():
+            return
+        sp, nx, ny, lat, lon = grid(p["ring"], p["detail"])
+        use = inside(p["ring"], lat, lon) & (G.share((WATER,), lat, lon, 0) == 0)
+        r, c = G.index(lat, lon)
+        use &= G.src[r, c] != ground.SEA
+        if not use.any():
+            raise AreaError("That area is all water.")
+        kinds = {k: float((G.src[r, c][use] == i).mean()) for i, k in enumerate(ground.ORDER)}
+        kinds = {k: v for k, v in kinds.items() if v > 0}
+        with self.lock:
+            self.score = np.full(nx * ny, np.nan)
+            self.result["sources"] = [{"id": k, **ground.SOURCES[k], "share": round(v, 3)} for k, v in kinds.items()]
+            self.result["skipped"] = {ground.SOURCES[k]["name"]: v for k, v in G.failed.items()}
+        todo = order(nx, ny)
+        todo = todo[use[todo]]
+        self.plan["points"] = len(todo)
+        self.message = "Scoring spots"
+        each = np.full((len(T), nx * ny), np.nan, np.float32)
+        cpu = 0.0
+        folder = tempfile.mkdtemp(prefix="hfta-area-")
+        # fresh processes, not copies of this one: the web server's threads don't survive being copied
+        pool = ProcessPoolExecutor(p["cores"], mp_context=multiprocessing.get_context("spawn"), initializer=_start, initargs=(folder,))
+        try:
+            np.save(Path(folder, "z.npy"), G.z)
+            Path(folder, "job.json").write_text(json.dumps({"lib": library(), "x0": G.x0, "y0": G.y0, "targets": T,
+                                                            "height_ft": p["height_ft"], "mhz": p["mhz"]}))
+            parts = [todo[i:i + CHUNK] for i in range(0, len(todo), CHUNK)]
+            waiting, k = set(), 0
+            while (waiting or k < len(parts)) and not self.stop.is_set():
+                while k < len(parts) and len(waiting) < 3 * p["cores"]:
+                    waiting.add(pool.submit(_chunk, k, lat[parts[k]], lon[parts[k]]))
+                    k += 1
+                ready, waiting = wait(waiting, timeout=.5, return_when=FIRST_COMPLETED)
+                for f in ready:
+                    j, mean, v, t = f.result()
+                    cpu += t
+                    each[:, parts[j]] = v
+                    with self.lock:
+                        self.score[parts[j]] = mean
+                        self.done += len(parts[j])
+            if self.stop.is_set():
+                return
+            _learn(1000 * cpu / len(todo) / len(T))
+            self.message = "Checking the leaders on the original engine"
+            apart = max(60.0, 2.5 * sp)
+            picks = {1: pick(self.score, lat, lon, LEADERS, apart, 1), -1: pick(self.score, lat, lon, ENDED, apart, -1)}
+            jobs = [pool.submit(_final, i, float(lat[i]), float(lon[i])) for i in dict.fromkeys(picks[1] + picks[-1])]
+            final = {}
+            for f in jobs:
+                while not self.stop.is_set() and not f.done():
+                    wait([f], timeout=.5)
+                if self.stop.is_set():
+                    return
+                i, v = f.result()
+                final[i] = v
+        finally:
+            pool.shutdown(wait=True, cancel_futures=True)
+            shutil.rmtree(folder, ignore_errors=True)
+        trees = G.share(TREES, lat, lon, 500) if G.cover_ok else None
+        kind = [ground.SOURCES[ground.ORDER[k]]["kind"] if k < len(ground.ORDER) else "" for k in G.src[r, c]]
+
+        def off(i):
+            """dB this score could be off because of the elevation, or None for measured bare ground."""
+            return error_db(kind[i], 1.0 if trees is None else trees[i], len(T) < 3)
+
+        def spot(i):
+            return {"lat": round(float(lat[i]), 6), "lon": round(float(lon[i]), 6), "db": round(sum(final[i]) / len(T), 1),
+                    "each": {t["id"]: round(v, 1) for t, v in zip(T, final[i])}, "ground_ft": round(float(ground.heights(
+                        G.z, G.x0, G.y0, lat[i:i + 1], lon[i:i + 1])[0]) * engine.FT_PER_M),
+                    "source": ground.ORDER[G.src[r[i], c[i]]], "off_db": off(i)}
+        best = sorted(picks[1], key=lambda i: -sum(final[i]))[:SHOWN]
+        worst = [i for i in sorted(picks[-1], key=lambda i: sum(final[i])) if i not in best]
+        v = self.score[use]
+        with self.lock:
+            self.result.update(best=[spot(i) for i in best], worst=[spot(i) for i in worst], cover=G.cover_ok,
+                               spread={"low": round(float(np.percentile(v, 5)), 1), "middle": round(float(np.median(v)), 1),
+                                       "high": round(float(np.percentile(v, 95)), 1)})
+            for k in OFF:                                  # the worse kind first; the page shows one warning
+                at = [i for i in todo if kind[i] == k]
+                if at:
+                    self.result["warning"] = {"kind": k, "share": round(len(at) / len(todo), 3),
+                                              "off_db": round(float(np.percentile([off(i) for i in at], 90)), 1),
+                                              "trees": None if trees is None else round(float(trees[at].mean()), 2)}
+                    break
+
+    def state(self, cells=True):
+        with self.lock:
+            p = self.plan
+            out = {"id": self.id, "name": self.name, "status": self.status, "message": self.message, "error": self.error,
+                   "done": self.done, "points": p["points"], "seconds": self.took or round(time.time() - self.started, 1),
+                   "made": int(self.started), "version": MODEL_VERSION, "bounds": bounds(p["ring"]),
+                   **{k: p[k] for k in ("ring", "km2", "spacing_m", "nx", "ny", "band", "mhz", "height_ft", "detail", "missing", "cores")},
+                   "targets": [{k: t[k] for k in ("id", "name", "deg")} for t in p["targets"]], **self.result}
+            if cells and self.score is not None:           # tenths of a dB, null where nothing is scored
+                out["cells"] = [None if math.isnan(v) else round(v * 10) for v in self.score.tolist()]
+            return out
+
+
+# ------------------------------------------------------------------ finished areas on disk
+ID = re.compile(r"\d{8}-\d{6}-[0-9a-f]{6}")
+
+
+def _file(key):
+    if not ID.fullmatch(key):
+        raise AreaError("No such area.")
+    return SAVED / f"{key}.json"
+
+
+def save(state):
+    _write(_file(state["id"]), json.dumps(state, separators=(",", ":")))
+
+
+def load(key):
+    try:
+        return json.loads(_file(key).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        raise AreaError("No such area.")
+
+
+def forget(key):
+    _file(key).unlink(missing_ok=True)
+
+
+def saved():
+    """The finished areas, newest first, without their maps."""
+    out = []
+    for f in sorted(SAVED.glob("*.json"), reverse=True):
+        if not ID.fullmatch(f.stem):
+            continue
+        try:
+            d = json.loads(f.read_text(encoding="utf-8"))
+            out.append({k: d[k] for k in ("id", "name", "made", "km2", "band", "height_ft", "bounds")} | {"best": d["best"][0]["db"]})
+        except (OSError, ValueError, KeyError, IndexError):
+            continue
+    return out
