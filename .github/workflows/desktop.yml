@@ -1,8 +1,17 @@
 # Builds the copy people run on their own computer and tries it on Windows, Mac and Linux machines.
-# The packed folders are attached to the run; nothing is published.
+# The packed folders are attached to the run. They are only published as a GitHub release when the run is started
+# by hand with a version.
 name: Desktop app
 on:
   workflow_dispatch:
+    inputs:
+      publish:
+        description: Version to publish as a release, like v0.9.0 (leave empty to only build and test)
+        default: ""
+      native:
+        description: Also measure an engine built for Apple chips
+        type: boolean
+        default: false
   pull_request:
     paths: [desktop.py, setup.sh, "requirements*.txt", server.py, "terrain_lab/**", "tools/**", .github/workflows/desktop.yml]
 permissions:
@@ -82,10 +91,31 @@ jobs:
           pgrep -q oahd || softwareupdate --install-rosetta --agree-to-license
           tar -xzf hf-terrain-lab.tar.gz
           python tools/desktop/check.py HF-Terrain-Lab/HF-Terrain-Lab
+  release:
+    if: inputs.publish != ''
+    needs: [build, apple-chip]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with: {path: got}
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          VERSION: ${{ inputs.publish }}
+        run: |
+          (cd got/hf-terrain-lab-windows && zip -qr ../../HF-Terrain-Lab-Windows.zip HF-Terrain-Lab)
+          mv got/hf-terrain-lab-mac/hf-terrain-lab.tar.gz HF-Terrain-Lab-Mac.tar.gz
+          mv got/hf-terrain-lab-linux/hf-terrain-lab.tar.gz HF-Terrain-Lab-Linux.tar.gz
+          ls -l HF-*
+          gh release create "$VERSION" HF-* --target "$GITHUB_SHA" --title "HF Terrain Lab ${VERSION#v}" \
+            --notes "Ready to run on Windows, Mac and Linux. The steps are on the [front page](https://github.com/$GH_REPO#run-it-on-your-own-computer)."
   # An engine built for the Apple chip itself can't use the Intel math unit the original relies on.
   # This only reports how far its answers are from the recorded ones, so it doesn't fail the run.
   apple-chip-native:
-    if: github.event_name == 'workflow_dispatch'       # GitHub is often short of these machines, so only when asked for
+    if: inputs.native       # GitHub is often short of these machines, so only when asked for
     runs-on: macos-latest
     timeout-minutes: 30
     continue-on-error: true

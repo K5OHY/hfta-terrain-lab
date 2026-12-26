@@ -13,3 +13,19 @@ for f in openhfta/*.so openhfta/*.dll openhfta/*.dylib; do [ -f "$f" ] && ADD+=(
   --collect-submodules terrain_lab --collect-submodules uvicorn --collect-all rasterio desktop.py
 cp LICENSE THIRD_PARTY_NOTICES.md dist/HF-Terrain-Lab/
 cp openhfta/LICENSE dist/HF-Terrain-Lab/OpenHFTA-LICENSE
+# the license texts of everything packed in
+"$PY" - dist/HF-Terrain-Lab/licenses <<'PYEOF'
+import importlib.metadata as md, pathlib, shutil, sys, sysconfig
+out = pathlib.Path(sys.argv[1])
+for d in md.distributions():
+    for f in d.files or []:
+        if ".dist-info" in str(f) and any(w in f.name.upper() for w in ("LICEN", "COPYING", "NOTICE")) and f.locate().is_file():
+            to = out / d.metadata["Name"] / f.name
+            to.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy(f.locate(), to)
+for p in (pathlib.Path(sysconfig.get_path("stdlib")) / "LICENSE.txt", pathlib.Path(sys.base_prefix) / "LICENSE.txt"):
+    if p.is_file():
+        (out / "Python").mkdir(parents=True, exist_ok=True)
+        shutil.copy(p, out / "Python" / "LICENSE.txt")
+PYEOF
+cp -R tools/desktop/licenses/GEOS dist/HF-Terrain-Lab/licenses/

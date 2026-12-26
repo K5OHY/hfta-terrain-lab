@@ -21,6 +21,10 @@ HF Terrain Lab's own code is under the MIT License ([LICENSE](LICENSE)). These p
 | Python packages in `requirements*.txt` (FastAPI, NumPy, etc.) | Installed by pip | Their own open-source licenses |
 | `tools/areacore/hfta.c`, a C port of the OpenHFTA core | In this repository, built by `setup.sh` | Port by K5OHY (MIT) of 0BSD code |
 
+## In the ready-to-run downloads
+
+The downloads also hold what the app needs to run: Python, the packages above, OpenHFTA, GCC's Fortran and C runtime libraries (GPL with the GCC Runtime Library Exception), and the map-reading libraries that come with rasterio, such as GDAL and PROJ (MIT) and GEOS (LGPL-2.1, a separate library file that can be replaced). License texts are in the `licenses` folder of the download, and GDAL's full list is in `_internal/rasterio/gdal_data/LICENSE.TXT`. They are packed with PyInstaller (GPL-2.0 with an exception for the programs it packs).
+
 ## Data and services
 
 - **Elevation:** USGS 3D Elevation Program (public domain); Canada's MRDEM, Natural Resources Canada (contains information licensed under the Open Government Licence – Canada); AWS Terrain Tiles (Mapzen/Tilezen, see their attribution terms).
