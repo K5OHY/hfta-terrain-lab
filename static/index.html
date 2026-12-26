@@ -8,7 +8,7 @@
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 28 28'%3E%3Crect width='28' height='28' rx='6' fill='%230e151c'/%3E%3Cpath d='M3 22 L10 13 L14 17 L19 9 L25 22 Z' fill='none' stroke='%23f0a63a' stroke-width='2.4' stroke-linejoin='round'/%3E%3C/svg%3E">
   <link rel="stylesheet" href="/static/vendor/leaflet/leaflet.css">
   <link rel="stylesheet" href="/static/style.css?v=21">
-  <link rel="stylesheet" href="/static/workbench.css?v=18">
+  <link rel="stylesheet" href="/static/workbench.css?v=19">
 </head>
 <body>
 <a class="skip-link" href="#results">Skip to results</a>
@@ -39,7 +39,7 @@
     <div class="bands" id="band"></div>
   </div>
   <div class="grp grp-ant">
-    <span class="lbl"><label for="ant">Antenna</label> <button class="info" data-help="antenna"></button></span>
+    <span class="lbl"><label for="ant">Antenna</label> <span class="only" title="Wires strung level, and beams with level elements. The results don't apply to verticals.">Horizontal only</span> <button class="info" data-help="antenna"></button></span>
     <select id="ant"></select>
       <p class="hint simple-only" id="ant-hint"></p>
       <div id="pat-field" hidden>
@@ -277,6 +277,7 @@
   <button class="iconbtn" id="intro-x" aria-label="Close"><svg viewBox="0 0 24 24" class="ico"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
   <h2 id="intro-title">What is HF Terrain Lab?</h2>
   <p class="intro-lead">The land around your antenna changes where your radio signal goes. This free tool shows whether your hills, valleys and slopes help or hurt, before you put anything up.</p>
+  <p class="intro-eg"><b>For horizontal antennas only.</b> The results fit dipoles, other wires strung level, and Yagis. They don’t apply to verticals.</p>
   <h3>How the ground helps your signal</h3>
   <p class="intro-how">Part of your signal goes straight out from the antenna. Part of it hits the ground in front of you and bounces. The two mix, and the shape of the land decides whether they help each other or cancel out. The antenna and its aim are the same in all three drawings, and the dashed line is level.</p>
   <p class="intro-how">The plot under each one shows how strong your signal is from the horizon (0°) to straight up (90°), worked out by the model for a 20 m dipole 30 ft up. Farther out is stronger. The dashed orange curve is flat ground, and blue is a real park with that kind of land. The green wedge is the low angles that distant stations usually need. Dotted parts are estimates. The big number is that spot’s score on POTA Terrain, where −12 is the lowest.</p>
@@ -422,7 +423,7 @@
 
 <script src="/static/vendor/leaflet/leaflet.js"></script>
 <script src="/static/vendor/plotly.min.js"></script>
-<script src="/static/help.js?v=10"></script>
+<script src="/static/help.js?v=11"></script>
 <script src="/static/app.js?v=46"></script>
 </body>
 </html>
