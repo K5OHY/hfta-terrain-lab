@@ -436,9 +436,6 @@ details.more .chev { color: var(--muted); }
 .intro-pics .pt .fl { stroke: #f0a63a; stroke-width: 2; stroke-dasharray: 6 4; }
 .intro-pics .pt .yl { stroke: #5ec8d8; stroke-width: 2.6; stroke-linejoin: round; }
 .intro-pics .pt .yl.hi { stroke-dasharray: 2 4; }
-.intro-pics .pt .df { stroke-width: 4; stroke-linecap: round; }
-.intro-pics .pt .df.up { stroke: #5fd08f; }
-.intro-pics .pt .df.dn { stroke: #ff6b5a; }
 .intro-pics .pt .db { font-size: 19px; font-weight: 700; }
 .intro-pics .pt .db.up { fill: #5fd08f; }
 .intro-pics .pt .db.dn { fill: #ff6b5a; }
