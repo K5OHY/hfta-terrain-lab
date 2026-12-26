@@ -3,11 +3,13 @@
 In the US: USGS 3DEP elevation on a 1 arc-second grid, in 0.2° blocks cached on
 disk. Blocks come from the files USGS publishes on Amazon S3 (usgs_files.py), or
 from the National Map's live elevation service where there is no file.
+In Canada: its own bare-ground map, MRDEM (canada_files.py), on the same grid. The USGS
+files reach over the border, but with much older data there.
 Elsewhere, or if both fail or run out of time: AWS Terrain Tiles (Terrarium
 PNG encoding), free and worldwide: https://registry.opendata.aws/terrain-tiles/
 
 Network work is bounded: a profile gets one overall deadline (default 12 s)
-for USGS, after which it falls back to AWS and says why. Cache files are written
+for these, after which it falls back to AWS and says why. Cache files are written
 atomically and checked when read.
 """
 
@@ -31,7 +33,7 @@ ZOOM = 14  # ~9.5 m per pixel at the equator, finer toward the poles
 CACHE_DIR = Path.home() / ".cache" / "hfta-web" / "tiles"
 EARTH_R = 6371008.8
 
-from . import usgs_files  # noqa: E402
+from . import canada_files, usgs_files  # noqa: E402
 from .places import HEADERS  # noqa: E402  (same User-Agent for every outside service)
 
 DEP_URL = ("https://elevation.nationalmap.gov/arcgis/rest/services/"
@@ -42,6 +44,7 @@ DEP_N = 720     # pixels per block side: 0.2°
 DEP_INTERP = "RSP_BilinearInterpolation"
 CACHE_VERSION = 1
 SOURCE_3DEP = "USGS 3DEP 1″"
+SOURCE_CANADA = "Canada MRDEM 30 m"
 SOURCE_AWS = "AWS Terrain Tiles"
 DEADLINE_S = 12.0          # total time a profile may spend waiting on USGS before falling back
 BREAKER_S = 120.0          # after a USGS timeout, skip it for this long (keeps sweeps bounded)
@@ -49,6 +52,8 @@ _dep_locks = {}
 _dep_lock = threading.Lock()
 _dep_down_until = 0.0
 _dep_down_reason = ""
+_canada_down_until = 0.0    # the same, for Canada's map
+_canada_down_reason = ""
 
 
 class DeadlineExceeded(TimeoutError):
@@ -136,6 +141,41 @@ def in_us(lat, lon):
            (17.5 <= lat <= 18.7 and -68 <= lon <= -64.5)
 
 
+def in_canada(lats, lons):
+    """Which of these places are in Canada (its outline is good to about a kilometer)."""
+    x = np.floor((np.atleast_1d(lons) + 180.0) * DEP_PX).astype(int)
+    y = np.floor((90.0 - np.atleast_1d(lats)) * DEP_PX).astype(int)
+    out = np.zeros(len(x), dtype=bool)
+    for tx, ty in set(zip((x // DEP_N).tolist(), (y // DEP_N).tolist())):
+        m = (x // DEP_N == tx) & (y // DEP_N == ty)
+        out[m] = _canada_mask(tx, ty)[y[m] % DEP_N, x[m] % DEP_N]
+    return out
+
+
+def _canada_mask(tx, ty):
+    return canada_files.mask(tx * DEP_N, ty * DEP_N, DEP_N)
+
+
+def covered(lat, lon):
+    """True where a national bare-ground map is used."""
+    return in_us(lat, lon) or bool(in_canada(lat, lon)[0])
+
+
+def _down(canada):
+    """Why this country's map is being skipped just now, or None."""
+    until, reason = (_canada_down_until, _canada_down_reason) if canada else (_dep_down_until, _dep_down_reason)
+    return reason if time.monotonic() < until else None
+
+
+def _trip(canada, reason):
+    """Skip this country's map for a while after a timeout."""
+    global _dep_down_until, _dep_down_reason, _canada_down_until, _canada_down_reason
+    if canada:
+        _canada_down_until, _canada_down_reason = time.monotonic() + BREAKER_S, reason
+    else:
+        _dep_down_until, _dep_down_reason = time.monotonic() + BREAKER_S, reason
+
+
 def _block_bbox(tx, ty):
     w = tx * DEP_N / DEP_PX - 180
     n = 90 - ty * DEP_N / DEP_PX
@@ -143,7 +183,8 @@ def _block_bbox(tx, ty):
 
 
 def _block_paths(tx, ty):
-    return DEP_CACHE / f"{tx}_{ty}.npy", DEP_CACHE / f"{tx}_{ty}.json"
+    name = f"{tx}_{ty}" + ("_ca" if _canada_mask(tx, ty).any() else "")      # blocks saved before Canada's map was used don't count
+    return DEP_CACHE / f"{name}.npy", DEP_CACHE / f"{name}.json"
 
 
 def _load_block(tx, ty):
@@ -181,7 +222,7 @@ def _cached_block(tx, ty):
 
 
 def _dep_block(tx, ty, deadline=None):
-    """One 0.2° block of 3DEP heights (meters, NaN where there is no data)."""
+    """One 0.2° block of heights (meters, NaN where there is no data)."""
     try:
         return _cached_block(tx, ty)
     except KeyError:
@@ -213,12 +254,28 @@ def _fetch_block(tx, ty, deadline):
             raise DeadlineExceeded("no answer within the time limit")
         return min(6.0, left)
 
+    canada = _canada_mask(tx, ty)
+    if canada.any():
+        return _fetch_block_canada(tx, ty, canada, timeout)
     try:
         a = usgs_files.read(tx * DEP_N, ty * DEP_N, DEP_N, timeout)
         return _store_block(tx, ty, a, {"service": usgs_files.URL, "via": "file", "interpolation": "none"})
     except Exception:
         pass                      # no file here, or S3 trouble: ask the live service
     return _fetch_block_live(tx, ty, deadline)
+
+
+def _fetch_block_canada(tx, ty, canada, timeout):
+    """A block with ground in Canada: Canada's map there, USGS across the border. Off the coast, where USGS may
+    have no file, Canada's map is used too."""
+    a = canada_files.read(tx * DEP_N, ty * DEP_N, DEP_N, timeout)
+    if not canada.all():
+        try:
+            u = usgs_files.read(tx * DEP_N, ty * DEP_N, DEP_N, timeout)
+            a = np.where(canada | np.isnan(u), a, u)
+        except usgs_files.NoFile:
+            pass
+    return _store_block(tx, ty, a.astype(np.float32), {"service": canada_files.URL, "via": "canada", "interpolation": "bilinear"})
 
 
 def _fetch_block_live(tx, ty, deadline):
@@ -301,8 +358,8 @@ def elevations_3dep(lats, lons, deadline=None):
 
 def prefetch_area(lat, lon, radius_m, deadline_s=20.0):
     """Fetch every 3DEP block within radius_m of a point (for an all-around sweep), within a deadline."""
-    global _dep_down_until, _dep_down_reason
-    if not in_us(lat, lon) or time.monotonic() < _dep_down_until:
+    canada = bool(in_canada(lat, lon)[0])
+    if not (canada or in_us(lat, lon)) or _down(canada) is not None:
         return
     dlat = radius_m / 111_320 + 0.002
     dlon = dlat / max(0.1, math.cos(math.radians(lat)))
@@ -315,7 +372,7 @@ def prefetch_area(lat, lon, radius_m, deadline_s=20.0):
         _prefetch([(x, y) for x in range(min(xs), max(xs) + 1) for y in range(min(ys), max(ys) + 1)],
                   time.monotonic() + deadline_s)
     except DeadlineExceeded as e:
-        _dep_down_until, _dep_down_reason = time.monotonic() + BREAKER_S, str(e)
+        _trip(canada, str(e))
     except Exception:
         pass  # each heading falls back to AWS tiles with its own reason
 
@@ -339,16 +396,18 @@ def _meters_per_arcsec(lat):
 def profile_with_provenance(lat, lon, bearing_deg, length_m=4410, step_m=30, source="auto",
                             deadline_s=DEADLINE_S):
     """(distances m, heights m, provenance dict) along a bearing, starting at the tower."""
-    global _dep_down_until, _dep_down_reason
     dist = np.arange(0, length_m + step_m / 2, step_m, dtype=float)
     pts = [destination(lat, lon, bearing_deg, d) for d in dist]
     prov = {"tower_wgs84": [lat, lon], "bearing_deg": bearing_deg, "path": "great circle from the tower",
             "sampling_step_m": float(step_m), "length_m": float(dist[-1]), "points": int(len(dist)),
             "fallback_reason": None}
     reason = None
-    if source in ("auto", "3dep") and in_us(lat, lon):
-        if time.monotonic() < _dep_down_until:
-            reason = f"USGS 3DEP timed out in the last {BREAKER_S / 60:.0f} minutes ({_dep_down_reason})"
+    canada = bool(in_canada(lat, lon)[0])
+    name = "Canada's elevation map" if canada else "USGS 3DEP"
+    if source in ("auto", "3dep") and (canada or in_us(lat, lon)):
+        down = _down(canada)
+        if down is not None:
+            reason = f"{name} timed out in the last {BREAKER_S / 60:.0f} minutes ({down})"
         else:
             try:
                 hgt, blocks = elevations_3dep([p[0] for p in pts], [p[1] for p in pts],
@@ -374,13 +433,25 @@ def profile_with_provenance(lat, lon, bearing_deg, length_m=4410, step_m=30, sou
                                       f"{times[0]} to {times[-1]}" if times else "unknown"),
                         "cache_blocks": len(blocks),
                     })
+                    here = in_canada([p[0] for p in pts], [p[1] for p in pts])
+                    if here.any():
+                        whole = bool(here.all())
+                        prov.update({
+                            "source": SOURCE_CANADA if canada else SOURCE_3DEP,
+                            "product": "Medium Resolution Digital Elevation Model (MRDEM), bare ground"
+                                       + ("" if whole else ", with USGS 3D Elevation Program heights outside Canada"),
+                            "service": canada_files.URL if whole else f"{canada_files.URL} and {usgs_files.URL}",
+                            "native_resolution": "30 m" if whole else "30 m in Canada, varies in the US",
+                            "interpolation": "bilinear from the 30 m map grid to the 1″ grid, then bilinear between grid cells",
+                            "vertical_datum": "CGVD2013 in Canada" + ("" if whole else ", NAVD88 in the US") + "; meters",
+                        })
                     return dist, hgt, prov
-                reason = "USGS 3DEP has no data for part of this path"
+                reason = f"{name} has no data for part of this path"
             except DeadlineExceeded as e:
-                reason = f"USGS 3DEP didn't answer within {deadline_s:.0f} s ({e})"
-                _dep_down_until, _dep_down_reason = time.monotonic() + BREAKER_S, str(e)
+                reason = f"{name} didn't answer within {deadline_s:.0f} s ({e})"
+                _trip(canada, str(e))
             except Exception as e:
-                reason = f"USGS 3DEP failed ({e})"
+                reason = f"{name} failed ({e})"
     hgt = np.array([elevation(*p) for p in pts])
     tiles = _aws_tiles_used(pts)
     times = sorted(_utc((CACHE_DIR / f"{ZOOM}_{x}_{y}.png").stat().st_mtime)
