@@ -151,6 +151,44 @@ class OneSpot(unittest.TestCase):
             area.spot(self.area(), 41, -100)
 
 
+class SaltWater(unittest.TestCase):
+    """The estimate for a vertical near salt water (terrain_lab/salt.py), without the network."""
+    def near(self, m, high=5, band="20m"):
+        T, _ = area.targets(28, -97, "20m", ["EU", "AF"])
+        with mock.patch.object(area.salt, "salt_map", lambda lat, lon, half: m(round(half / 10))):
+            return area.salt.near(28, -97, high, band, 14.2, T, np.zeros(34))
+
+    @staticmethod
+    def shore(cells):
+        """Salt water everywhere from this many 10 m cells to the east on."""
+        def make(n):
+            m = np.zeros((2 * n + 1, 2 * n + 1), bool)
+            m[:, n + cells:] = True
+            return m
+        return make
+
+    def test_all_salt_water_matches_the_reflection_formula(self):
+        """Over one kind of ground the step-by-step sum has a known answer: 1 + the reflection coefficient."""
+        g, lam = area.salt.gain(np.ones((1, area.salt.N)), 299.792458 / 14.2)[0], 299.792458 / 14.2
+        th = np.radians(area.salt.ELEV)
+        field = lambda soil: abs(2 * np.sin(th) / (np.sin(th) + area.salt._impedance(area.engine.SOIL_TYPES[soil], lam, th)))
+        self.assertLess(abs(g - 20 * np.log10(field("Salt water") / field("Average")))[:9].max(), .3)
+        self.assertLess(abs(area.salt.gain(np.zeros((1, area.salt.N)), lam)).max(), .01)
+
+    def test_only_toward_the_water_and_less_farther_back(self):
+        close, back = self.near(self.shore(1)), self.near(self.shore(10))
+        self.assertEqual((close["ft"], back["ft"]), (30, 330))
+        self.assertGreater(close["gain"][9], back["gain"][9] + 3)
+        self.assertAlmostEqual(close["gain"][27], 0, places=1)
+        self.assertGreater(close["each"]["AF"][0], 3)
+
+    def test_says_nothing_or_too_high(self):
+        self.assertIsNone(self.near(lambda n: None))
+        self.assertIsNone(self.near(self.shore(60)))
+        self.assertIsNone(self.near(self.shore(1), band="80m"))
+        self.assertEqual(self.near(self.shore(1), high=100), {"high": True})
+
+
 class WholeRun(unittest.TestCase):
     def test_a_ridge_beats_the_valley(self):
         ring = box(40, -100, .008)

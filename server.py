@@ -303,6 +303,19 @@ def area_spot(key: str, lat: float = Query(..., ge=-90, le=90), lon: float = Que
         raise HTTPException(502, str(e))
 
 
+@app.get("/api/area/{key}/salt")
+def area_salt(key: str, lat: float = Query(..., ge=-90, le=90), lon: float = Query(..., ge=-180, le=180)):
+    """What salt water close to one place in a finished area does for a vertical, or null."""
+    why = area.available()
+    if why:
+        raise HTTPException(503, why)
+    d = _area(area.load, key)
+    try:
+        return area.salt_near(d, lat, lon)
+    except Exception as e:                                  # an extra: the scores must not depend on the water map being reachable
+        raise HTTPException(502, f"The water map couldn't be read: {e}")
+
+
 @app.post("/api/area/{key}/stop")
 def area_stop(key: str):
     if key in _jobs:
