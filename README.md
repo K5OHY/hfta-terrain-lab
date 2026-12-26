@@ -18,7 +18,7 @@ Check all 72 directions at once. Bars pointing outward mean the land helps that 
 
 ## Where should you set up?
 
-**Analyze an area** scores every spot in an area you draw, anywhere in the world, and marks the best and worst places. It uses all of your computer's processor cores, so this part runs on [your own computer](#run-it-on-your-own-computer).
+**Analyze an area** scores every spot in an area you draw, anywhere in the world, and marks the best and worst places. It uses all of your computer's processor cores, so this part runs on [your own computer](#run-it-on-your-own-computer): Windows, Mac or Linux.
 
 ![84 square miles of the Guadalupe Mountains, 27,048 spots scored in Fine mode in about 3 minutes](docs/area-map.jpg)
 
@@ -57,7 +57,37 @@ See [ACCURACY.md](ACCURACY.md) for what has and hasn't been verified, and [BASEL
 
 ## Run it on your own computer
 
-This gets you everything above, including **Analyze an area**. It needs an Intel or AMD processor and an internet connection for the maps.
+This gets you everything above, including **Analyze an area**. There is nothing else to install. You need an internet connection for the maps.
+
+**Windows**
+
+1. [Download HF Terrain Lab for Windows](https://github.com/K5OHY/hfta-terrain-lab/releases/latest/download/HF-Terrain-Lab-Windows.zip).
+2. Right-click the zip file, choose **Extract All**, and open the `HF-Terrain-Lab` folder.
+3. Double-click **HF-Terrain-Lab**. If Windows says it protected your PC, click **More info**, then **Run anyway**. It says that because the app isn't signed with a paid certificate.
+
+**Mac** (macOS 15 or newer)
+
+Open **Terminal**, paste this line and press Return. It downloads the app into your home folder and starts it:
+
+```bash
+cd ~ && curl -L https://github.com/K5OHY/hfta-terrain-lab/releases/latest/download/HF-Terrain-Lab-Mac.tar.gz | tar xz && ./HF-Terrain-Lab/HF-Terrain-Lab
+```
+
+If it says "Bad CPU type", your Mac has an Apple chip and needs Apple's free Rosetta first. Run `softwareupdate --install-rosetta`, then paste the line again. Apple chips take longer to score an area than Intel ones, and the first start can take half a minute.
+
+**Linux** (Intel or AMD, Ubuntu 22.04 or newer, or similar)
+
+```bash
+cd ~ && curl -L https://github.com/K5OHY/hfta-terrain-lab/releases/latest/download/HF-Terrain-Lab-Linux.tar.gz | tar xz && ./HF-Terrain-Lab/HF-Terrain-Lab
+```
+
+Your browser opens the app by itself. Click **Analyze an area** at the top to score a whole area. Leave the black window open while you use it, and close it to stop. Next time, on a Mac or Linux, run `~/HF-Terrain-Lab/HF-Terrain-Lab`. Finished areas are saved, so you can open them again later.
+
+The elevation comes from the best map that covers the area: Canada's MRDEM, USGS in the United States, IGN in France, then worldwide estimates. The estimates carry a warning that says how far off a score could be.
+
+## Set it up from the code
+
+For people who want to change it, or keep it up to date with `git pull`.
 
 **Linux** (Debian or Ubuntu):
 
@@ -79,9 +109,7 @@ bash setup.sh
 
 After that, double-click `Open HFTA.cmd` to start it.
 
-Then open http://localhost:8502, or http://localhost:8502/area to analyze an area. Finished areas are saved, so you can open them again later.
-
-The elevation comes from the best map that covers the area: Canada's MRDEM, USGS in the United States, IGN in France, then worldwide estimates. The estimates carry a warning that says how far off a score could be.
+Then open http://localhost:8502.
 
 ## Credits
 
