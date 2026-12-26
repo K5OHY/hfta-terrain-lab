@@ -14,6 +14,7 @@ case "$(uname -s)" in
     # Link the Fortran runtime in, so Python can load the DLL without
     # needing the compiler's bin folder on its DLL search path.
     EXTRA=(NATIVE_LDFLAGS="-shared -static")
+    export HFTA_LDFLAGS="-static" PYTHON=python
     ;;
 esac
 
@@ -32,20 +33,15 @@ fi
 [ -d .venv ] || "$PY" -m venv .venv
 "$VENV_BIN/python" -m pip install -q -r requirements.txt
 
-# "Analyze an area" (Linux and macOS for now): the quick engines and the map reader.
+# "Analyze an area": the quick engines and the map reader.
 # If any of this fails the rest of the app still works, without that page.
-case "$(uname -s)" in
-  MINGW*|MSYS*|CYGWIN*) ;;
-  *)
-    if sh tools/areacore/build.sh openhfta && "$VENV_BIN/python" -m pip install -q -r requirements-area.txt; then
-      echo "\"Analyze an area\" is ready."
-    else
-      echo "Note: \"Analyze an area\" couldn't be set up; the rest of the app will work."
-    fi
-    if [ "$(uname -m)" = "x86_64" ]; then
-      sh tools/fastcore/build.sh openhfta openhfta || echo "Note: using the standard engine, which is slower."
-    fi
-    ;;
-esac
+if sh tools/areacore/build.sh openhfta && "$VENV_BIN/python" -m pip install -q -r requirements-area.txt; then
+  echo "\"Analyze an area\" is ready."
+else
+  echo "Note: \"Analyze an area\" couldn't be set up; the rest of the app will work."
+fi
+if [ "$(uname -m)" = "x86_64" ]; then
+  sh tools/fastcore/build.sh openhfta openhfta || echo "Note: using the standard engine, which is slower."
+fi
 echo
 echo "Done. Start the app with:  ./run.sh"

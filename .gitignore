@@ -13,3 +13,7 @@ openhfta/
 audit-2026-11-01/
 master-plan/
 /public/
+# the packed desktop copy (tools/desktop/build.sh)
+/build/
+/dist/
+/HF-Terrain-Lab.spec

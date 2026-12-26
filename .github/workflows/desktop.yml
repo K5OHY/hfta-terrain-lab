@@ -1,0 +1,78 @@
+# Builds the copy people run on their own computer and tries it on Windows, Mac and Linux machines.
+# The packed folders are attached to the run; nothing is published.
+name: Desktop app
+on:
+  workflow_dispatch:
+  pull_request:
+    paths: [desktop.py, setup.sh, "requirements*.txt", server.py, "terrain_lab/**", "tools/**", .github/workflows/desktop.yml]
+permissions:
+  contents: read
+concurrency:
+  group: desktop-${{ github.ref }}
+  cancel-in-progress: true
+defaults:
+  run:
+    shell: bash
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {os: windows-latest, name: windows}
+          - {os: macos-15-intel, name: mac}
+          - {os: ubuntu-22.04, name: linux}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    env:
+      HFTA_PORTABLE: "1"
+      PYTHONUTF8: "1"
+    steps:
+      - uses: actions/checkout@v4
+        with: {persist-credentials: false}
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.13"}
+      - name: Compiler
+        run: |
+          case "$RUNNER_OS" in
+            Linux) sudo apt-get update -q && sudo apt-get install -yq gfortran ;;
+            macOS) command -v gfortran || brew install gcc ;;
+          esac
+          gfortran --version | head -1
+      - run: bash setup.sh
+      - name: Engine and area tests
+        run: |
+          PY=.venv/bin/python; [ -x .venv/Scripts/python.exe ] && PY=.venv/Scripts/python.exe
+          ls -l openhfta
+          $PY -m unittest test_area test_fixtures test_patterns test_planning
+      - name: Pack it
+        run: bash tools/desktop/build.sh
+      - name: Try the packed copy
+        run: |
+          APP=dist/HF-Terrain-Lab/HF-Terrain-Lab; [ -f "$APP.exe" ] && APP="$APP.exe"
+          du -sh dist/HF-Terrain-Lab
+          python tools/desktop/check.py "$APP"
+          tar -czf hf-terrain-lab.tar.gz -C dist HF-Terrain-Lab
+      - uses: actions/upload-artifact@v4
+        with:
+          name: hf-terrain-lab-${{ matrix.name }}
+          path: hf-terrain-lab.tar.gz
+          retention-days: 14
+  apple-chip:
+    needs: build
+    if: ${{ !cancelled() }}
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with: {persist-credentials: false}
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.13"}
+      - uses: actions/download-artifact@v4
+        with: {name: hf-terrain-lab-mac}
+      - name: The Intel copy on an Apple chip
+        run: |
+          uname -m; sysctl -n machdep.cpu.brand_string
+          pgrep -q oahd || softwareupdate --install-rosetta --agree-to-license
+          tar -xzf hf-terrain-lab.tar.gz
+          python tools/desktop/check.py HF-Terrain-Lab/HF-Terrain-Lab
