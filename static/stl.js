@@ -1,29 +1,27 @@
 // Turns a piece of land into a solid block for a 3D printer (STL, in millimeters), and the little panel that asks how.
 // The same file is used by POTA Terrain (stl.js) and HF Terrain Lab (static/stl.js).
 
-// Every file is a square block with land out to its edges; a raised line shows the park.
+// Every file is a square block with land out to its edges.
 
 const CELL = .35, MOST = 600;                    // step between height points in mm, and the most of them along a side
-const BASE = 3, LINE = .8, EDGE = .06;           // floor under the lowest point, height and width of the outline's ridge (mm); ground around the park, as a share of its size
+const BASE = 3, EDGE = .06;                      // floor under the lowest point (mm); ground around the park, as a share of its size
 
-/** How much of each cell of an nx x ny picture lies inside the outline, 0 to 1, or under its line. [x0, y0, x1, y1]: the part of the view to draw, as fractions. */
-function draw(land, nx, ny, [x0, y0, x1, y1], line) {
-  const c = document.createElement('canvas'); c.width = nx; c.height = ny;
-  const g = c.getContext('2d', {willReadFrequently: true}), w = nx / (x1 - x0), h = ny / (y1 - y0);
-  g.translate(-x0 * w, -y0 * h);
-  if (line) { g.lineWidth = line; g.lineJoin = 'round'; g.stroke(land.outline(w, h)); } else g.fill(land.outline(w, h), 'evenodd');
-  const d = g.getImageData(0, 0, nx, ny).data, out = new Float32Array(nx * ny);
-  for (let i = 0; i < out.length; i++) out[i] = d[4 * i + 3] / 255;
-  return out;
+/** The part of the view that the outline takes up, [x0, y0, x1, y1] as fractions, or null. */
+function extent(land) {
+  const n = 400, c = document.createElement('canvas'); c.width = c.height = n;
+  const g = c.getContext('2d', {willReadFrequently: true}); g.fill(land.outline(n, n), 'evenodd');
+  const d = g.getImageData(0, 0, n, n).data; let x0 = n, y0 = n, x1 = -1, y1 = -1;
+  for (let q = 0; q < n * n; q++) if (d[4 * q + 3] > 127) { const i = q % n, j = (q - i) / n; x0 = Math.min(x0, i); y0 = Math.min(y0, j); x1 = Math.max(x1, i); y1 = Math.max(y1, j); }
+  return x1 < 0 ? null : [x0 / n, y0 / n, (x1 + 1) / n, (y1 + 1) / n];
 }
 
 /**
- * The closed surface of a square block, `size` mm a side, of n x n cells. top(x, y, corner): its height in mm at a fraction of the block,
+ * The closed surface of a square block, `size` mm a side, of n x n cells. top(x, y): its height in mm at a fraction of the block,
  * from the north-west. Returns the bytes of an STL file.
  */
 export function solid(n, size, top, title) {
   const row = n + 1, X = q => q % row / n * size, Y = q => (1 - Math.floor(q / row) / n) * size, Z = new Float32Array(row * row);
-  for (let q = 0; q < Z.length; q++) Z[q] = top(q % row / n, Math.floor(q / row) / n, q);
+  for (let q = 0; q < Z.length; q++) Z[q] = top(q % row / n, Math.floor(q / row) / n);
   const count = 2 * n * n + 12 * n, bytes = new ArrayBuffer(84 + 50 * count), v = new DataView(bytes);
   new Uint8Array(bytes).set(new TextEncoder().encode(title).subarray(0, 80)); v.setUint32(80, count, true);
   let at = 84;
@@ -44,13 +42,8 @@ export function solid(n, size, top, title) {
 
 /** The square of land to print, as fractions of the view, which it can reach beyond: the park with some ground around it, or the middle of the view. */
 function frame(land) {
-  let x0 = .5, x1 = .5, y0 = .5, y1 = .5, side = Math.min(land.wide, land.deep);
-  if (land.outline) {
-    const n = 400, m = draw(land, n, n, [0, 0, 1, 1]); let a = n, b = n, c = -1, d = -1;
-    for (let q = 0; q < m.length; q++) if (m[q] >= .5) { const i = q % n, j = (q - i) / n; a = Math.min(a, i); b = Math.min(b, j); c = Math.max(c, i); d = Math.max(d, j); }
-    if (c < 0) return null;
-    x0 = a / n; x1 = (c + 1) / n; y0 = b / n; y1 = (d + 1) / n; side = Math.max((x1 - x0) * land.wide, (y1 - y0) * land.deep) * (1 + 2 * EDGE);
-  }
+  const e = land.outline && extent(land), [x0, y0, x1, y1] = e || [.5, .5, .5, .5];
+  const side = e ? Math.max((x1 - x0) * land.wide, (y1 - y0) * land.deep) * (1 + 2 * EDGE) : Math.min(land.wide, land.deep);
   const x = (x0 + x1) / 2, y = (y0 + y1) / 2, w = side / land.wide / 2, h = side / land.deep / 2;
   return {part: [x - w, y - h, x + w, y + h], side};
 }
@@ -66,28 +59,21 @@ function plan(f, size) {
   const k = size / f.side; return {size, n, m, lo, k, rise: (hi - lo) * k};
 }
 
-/** The file for a plan, with the hills stretched `stretch` times. */
-function build(land, f, p, outlined, stretch) {
-  const line = outlined && draw(land, p.n + 1, p.n + 1, f.part, LINE * p.n / p.size);
-  return solid(p.n, p.size, (x, y, q) => BASE + (p.m(x, y) - p.lo) * p.k * stretch + (line ? line[q] * LINE : 0), `${land.name}, ${land.credit}`.replace(/[^ -~]/g, ''));
-}
-
 /**
  * Fill `box` with the choices and the download button.
- * land: {wide, deep: the sides of the view in meters, outline(w, h): a Path2D of the edge with the view drawn w x h, or null,
+ * land: {wide, deep: the sides of the view in meters, outline(w, h): a Path2D of the park or area with the view drawn w x h, or null,
  * heights([x0, y0, x1, y1], n): a promise of n x n heights in meters over a part of the view or beyond it, from the north-west,
- * stretch(): how much the view stretches the hills now, most: the end of its slider, stretched(k): called when it is changed here, name, credit, file: start of the file's name, what: 'park' or 'area'}
+ * stretch(): how much the view stretches the hills now, most: the end of its slider, stretched(k): called when it is changed here, name, credit, file: start of the file's name}
  * Returns a function to call when the view's own slider moves, so that the two always agree and the print looks like the screen.
  */
 export async function panel(box, land) {
   const el = (tag, set, ...kids) => { const e = Object.assign(document.createElement(tag), set); e.append(...kids); return e; };
-  const shape = el('select', {}, ...(land.outline ? [new Option(`Block, ${land.what} outlined`, 'line')] : []), new Option('Plain block', 'block'));
   const size = el('select', {}, ...[100, 150, 200, 250].map(n => new Option(`${n} mm (${Math.round(n / 25.4)} in) square`, n, n === 150, n === 150)));
   const hills = el('input', {type: 'range', min: 1, max: land.most, step: .1, value: land.stretch()}), much = el('span', {textContent: land.stretch().toFixed(1) + '×'}), note = el('p', {textContent: 'Getting the land…'}), get = el('button', {type: 'button', className: 'get', textContent: 'Download STL', disabled: true});
-  const all = [shape, size, hills]; for (const e of all) e.disabled = true;
-  box.replaceChildren(el('label', {}, 'Shape', shape), el('label', {}, 'Size', size), el('label', {}, 'Stretch hills', hills, much), note, get);
+  const all = [size, hills]; for (const e of all) e.disabled = true;
+  box.replaceChildren(el('label', {}, 'Size', size), el('label', {}, 'Stretch hills', hills, much), note, get);
   const f = frame(land); let p = null;
-  try { if (!f) throw new Error('no outline'); f.n = MOST + 1; f.h = await land.heights(f.part, f.n); }
+  try { f.n = MOST + 1; f.h = await land.heights(f.part, f.n); }
   catch (e) { console.error(e); note.textContent = e.say || 'The land didn\'t load. Close this and try again.'; return () => {}; }
   for (const e of all) e.disabled = false;
   const tell = () => {
@@ -105,7 +91,7 @@ export async function panel(box, land) {
     get.disabled = true; get.textContent = 'Making the file…';
     setTimeout(() => {                           // let the button's new words show first
       try {
-        const a = el('a', {href: URL.createObjectURL(new Blob([build(land, f, p, shape.value === 'line', +hills.value)], {type: 'model/stl'})), download: `${land.file}-${size.value}mm.stl`});
+        const a = el('a', {href: URL.createObjectURL(new Blob([solid(p.n, p.size, (x, y) => BASE + (p.m(x, y) - p.lo) * p.k * hills.value, `${land.name}, ${land.credit}`.replace(/[^ -~]/g, ''))], {type: 'model/stl'})), download: `${land.file}-${size.value}mm.stl`});
         document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 60000);
       } catch (e) { console.error(e); note.textContent = 'The file couldn\'t be made. Try a smaller size.'; }
       get.disabled = false; get.textContent = 'Download STL';
