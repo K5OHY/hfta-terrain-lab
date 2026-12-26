@@ -92,11 +92,11 @@ class Sources(unittest.TestCase):
         self.assertEqual(ground.ORDER[src[0, -1]], "cop30")
 
     def test_sea_only_when_copernicus_answered(self):
-        _, src, _ = self.read()
-        self.assertEqual(src.min(), ground.SEA)
         z, _, failed = self.read(cop30=RuntimeError("down"))        # nothing is known here, so it must not turn into sea
         self.assertTrue(np.isnan(z).all())
         self.assertIn("cop30", failed)
+        _, src, _ = self.read()                                      # answered, with nothing there (a failure isn't remembered)
+        self.assertEqual(src.min(), ground.SEA)
 
     @unittest.skipIf(area.available(), "needs rasterio")
     def test_canada_stops_at_the_border(self):
