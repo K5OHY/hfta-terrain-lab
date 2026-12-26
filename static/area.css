@@ -81,3 +81,14 @@ button.tag3d { cursor: pointer; }
 .side3d { color: var(--muted); font-size: 15px; pointer-events: none; }
 .side3d.n { color: #f0a63a; }
 @media (max-width: 820px) { .info3d { top: auto; bottom: 44px; width: auto; left: 12px; } .note3d { max-width: calc(100% - 24px); } }
+
+/* The 3D print panel */
+.stl { position: absolute; right: 12px; top: 72px; z-index: 6; width: 300px; max-width: calc(100% - 24px); box-sizing: border-box; padding: 12px 14px; background: var(--card); border: 1px solid var(--line); border-radius: 8px; font-size: 13px; line-height: 1.5; }
+.stl h3 { margin: 0 0 6px; }
+.stl label { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 38px; }
+.stl select { width: 190px; }
+.stl input { flex: 1; min-width: 0; }
+.stl p { margin: 6px 0 10px; color: var(--muted); }
+.stl .get { width: 100%; min-height: 40px; border: 0; border-radius: 8px; background: var(--accent); color: #06151a; font-size: 14px; font-weight: 600; cursor: pointer; }
+.stl .get:disabled { opacity: .6; }
+@media (max-width: 820px) { .stl { top: auto; bottom: 12px; } }

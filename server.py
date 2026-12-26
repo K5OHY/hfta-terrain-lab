@@ -7,6 +7,7 @@ Run with:  python server.py        (then open http://localhost:8502)
 """
 
 import asyncio
+import math
 import os
 import threading
 from pathlib import Path
@@ -270,14 +271,20 @@ def area_state(key: str):
 
 
 @app.get("/api/area/{key}/heights")
-def area_heights(key: str):
-    """Elevation for the 3D view, as plain 32-bit numbers row by row from the north-west."""
+def area_heights(key: str, box: str | None = Query(None, max_length=120)):
+    """Elevation for the 3D view, or for a box "west,south,east,north" around the area (a 3D print), as plain 32-bit numbers row by row from the north-west."""
     why = area.available()
     if why:
         raise HTTPException(503, why)
     d = _area(area.load, key)
     try:
-        edges, nx, ny, z = area.heights(d)
+        edge = tuple(map(float, box.split(","))) if box else None
+        if edge and (len(edge) != 4 or not all(map(math.isfinite, edge))):
+            raise ValueError
+    except ValueError:
+        raise HTTPException(422, "The box has to be four numbers: west, south, east, north.")
+    try:
+        edges, nx, ny, z = _area(area.heights, d, 1000, edge)
     except area.ground.NotReached as e:
         raise HTTPException(502, str(e))
     return Response(z.tobytes(), media_type="application/octet-stream",

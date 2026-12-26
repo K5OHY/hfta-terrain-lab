@@ -275,15 +275,40 @@ function result(d) {
 }
 // ------------------------------------------------------------------ 3D
 let view3d = null, opening = 0, asking = 0;
-function info3d(e) { $("info3d").hidden = !e; $("info3d").replaceChildren(...(e ? [e] : [])); }
+function info3d(e) { if (e) print3d(false); $("info3d").hidden = !e; $("info3d").replaceChildren(...(e ? [e] : [])); }
 function close3d() {
   opening++; asking++;
   if (view3d) view3d.free();
   view3d = null;
   $("view3d").hidden = true;
   $("open3d").disabled = false;
+  $("open-stl").disabled = true;
+  print3d(false);
   info3d();
 }
+/** The panel that makes an STL file of the land for a 3D printer. */
+let followStretch = null;                                  // moves the panel's slider along with the view's
+async function print3d(on) {
+  followStretch = null;
+  const v = view3d, d = current;
+  if (on && v) {
+    try {
+      const m = await import("/static/stl.js?v=1");
+      if (v !== view3d) return;
+      asking++; info3d();
+      const name = d.name || sizeText(d.km2);
+      $("stl").hidden = false;
+      $("open-stl").setAttribute("aria-expanded", true);
+      const go = await m.panel($("stl").querySelector("div"), { ...v.land(), most: 5, stretched: (k) => { v.height(k); $("tall3d").value = k; }, name, credit: "K5OHY HF Terrain Lab", what: "area", file: `${name.normalize("NFD").replace(/[^\w]+/g, "-").toLowerCase()}` });
+      if (v === view3d && !$("stl").hidden) followStretch = go;
+      return;
+    } catch (e) { console.error(e); on = false; }
+  } else on = false;
+  $("stl").hidden = !on;
+  $("open-stl").setAttribute("aria-expanded", on);
+}
+$("open-stl").onclick = () => print3d($("stl").hidden);
+$("get-stl").onclick = async () => { if (!view3d) await $("open3d").onclick(); print3d(true); };
 /** Score a place someone clicked and hand its details to show(element, spot), first a note that it's being worked out. */
 async function askSpot(d, lat, lon, show) {
   const no = ++asking, wait = el("div");
@@ -309,11 +334,12 @@ $("open3d").onclick = async () => {
   $("note3d").textContent = "Building the 3D view…";
   $("scores3d").checked = true; $("sat3d").checked = false;
   try {
-    const m = await import("/static/area3d.js?v=2");
+    const m = await import("/static/area3d.js?v=3");
     const pins = all(d).map(([n, s], i) => ({ lat: s.lat, lon: s.lon, bad: i >= d.best.length, text: `${n}: ${sign(s.db)} dB`, spot: s, title: i < d.best.length ? `Best spot ${i + 1}` : n }));
     const v = await m.open($("view3d"), d, { color, pins, label: (q) => (q.db === null ? "Working…" : `About ${sign(q.db)} dB`), pick: (q) => { if (q.spot) { asking++; info3d(popup(d, q.spot, q.title)); } else ask3d(d, q); } });
     if (no !== opening) { v.free(); return; }
     view3d = v;
+    $("open-stl").disabled = false;
     $("tall3d").value = v.auto;
     $("note3d").textContent = "Drag to turn, scroll to zoom, right-drag to move. Click any spot to score it in every direction.";
   } catch (e) {
@@ -324,7 +350,7 @@ $("open3d").onclick = async () => {
 };
 $("close3d").onclick = close3d;
 $("north3d").onclick = () => { asking++; info3d(); view3d?.north(); };
-$("tall3d").oninput = () => view3d?.height(Number($("tall3d").value));
+$("tall3d").oninput = () => { view3d?.height(Number($("tall3d").value)); followStretch?.(); };
 $("scores3d").onchange = () => view3d?.scores($("scores3d").checked);
 $("sat3d").onchange = async () => {
   if (!view3d) return;
