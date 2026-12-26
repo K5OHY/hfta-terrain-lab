@@ -36,15 +36,20 @@ jobs:
         run: |
           case "$RUNNER_OS" in
             Linux) sudo apt-get update -q && sudo apt-get install -yq gfortran ;;
-            macOS) command -v gfortran || brew install gcc ;;
+            macOS)                                          # the machine has gfortran, under a name with its version
+              f=$(ls /usr/local/bin/gfortran-* /opt/homebrew/bin/gfortran-* 2>/dev/null | sort -V | tail -1)
+              echo "found: $f"
+              if [ -n "$f" ]; then mkdir -p "$HOME/bin"; ln -sf "$f" "$HOME/bin/gfortran"; echo "$HOME/bin" >> "$GITHUB_PATH"; export PATH="$HOME/bin:$PATH"
+              else brew install gcc; fi ;;
           esac
           gfortran --version | head -1
       - run: bash setup.sh
       - name: Engine and area tests
+        env: {ENABLE_VERTICALS: "1"}      # test_planning also covers the antennas the app hides
         run: |
           PY=.venv/bin/python; [ -x .venv/Scripts/python.exe ] && PY=.venv/Scripts/python.exe
           ls -l openhfta
-          $PY -m unittest test_area test_fixtures test_patterns test_planning
+          $PY -m unittest -v test_area test_fixtures test_patterns test_planning
       - name: Pack it
         run: bash tools/desktop/build.sh
       - name: Try the packed copy
