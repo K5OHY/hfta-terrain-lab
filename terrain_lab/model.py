@@ -132,13 +132,13 @@ _profiles = {}
 
 
 def _profile(lat, lon, brg, length_m):
-    """(dist m, height m, source, provenance); a 3DEP miss that fell back to AWS isn't cached."""
+    """(dist m, height m, source, provenance); a miss that fell back to AWS isn't cached."""
     key = (lat, lon, brg, length_m)
     if key in _profiles:
         return _profiles[key]
     d, h, prov = terrain.profile_with_provenance(lat, lon, brg, length_m, DENSE_STEP_M)
     res = (d, h, prov["source"], prov)
-    if not (res[2] == terrain.SOURCE_AWS and terrain.in_us(lat, lon)):
+    if not (res[2] == terrain.SOURCE_AWS and terrain.covered(lat, lon)):
         if len(_profiles) > 4000:
             _profiles.clear()
         _profiles[key] = res
@@ -434,7 +434,7 @@ def analyze(r: Request):
     if len(heights) > 1:
         warnings.append("Stack model omits mutual coupling and feed-system losses.")
     if prov.get("fallback_reason"):
-        warnings.append(f"AWS Terrain Tiles used instead of USGS: {prov['fallback_reason']}.")
+        warnings.append(f"AWS Terrain Tiles used instead of the national map: {prov['fallback_reason']}.")
     if red["reduced"] and red["max_error_m"] > REDUCTION_WARN_M:
         warnings.append(f"The engine takes {red['max_points']} terrain points; the reduced profile misses the "
                         f"detailed one by up to {red['max_error_m']:.1f} m.")
