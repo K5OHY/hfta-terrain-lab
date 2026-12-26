@@ -76,10 +76,10 @@ def parse_index(b):
             "offsets": offsets, "sizes": sizes}
 
 
-def decode_tile(data):
+def decode_tile(data, predictor=3):
     """Heights in one compressed tile, decoded by wrapping it as a one-tile TIFF for Pillow."""
     tags = [(256, 4, TILE), (257, 4, TILE), (258, 3, 32), (259, 3, 5), (262, 3, 1), (277, 3, 1), (284, 3, 1),
-            (317, 3, 3), (322, 3, TILE), (323, 3, TILE), (324, 4, 0), (325, 4, len(data)), (339, 3, 3)]
+            (317, 3, predictor), (322, 3, TILE), (323, 3, TILE), (324, 4, 0), (325, 4, len(data)), (339, 3, 3)]
     start = 8 + 2 + 12 * len(tags) + 4
     head = b"II*\0" + struct.pack("<IH", 8, len(tags)) + b"".join(
         struct.pack("<HHII", t, typ, 1, start if t == 324 else v) for t, typ, v in tags) + b"\0" * 4

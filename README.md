@@ -36,7 +36,8 @@ See [ACCURACY.md](ACCURACY.md) for what has and hasn't been verified, and [BASEL
 ## Terrain data
 
 - **United States:** USGS 3DEP elevation on a 1 arc-second (~30 m) grid, read from the files USGS publishes on Amazon S3, or from its live elevation service where there is no file.
-- **Elsewhere:** AWS Terrain Tiles, a free worldwide blend of sources such as SRTM, EU-DEM and national datasets. The US also falls back to these if neither responds.
+- **Canada:** the Medium Resolution Digital Elevation Model (MRDEM), Canada's own 30 m bare-ground map, read from the file Canada publishes on Amazon S3.
+- **Elsewhere:** AWS Terrain Tiles, a free worldwide blend of sources such as SRTM, EU-DEM and national datasets. The US and Canada also fall back to these if their own maps don't respond.
 - **Profile sampling:** each profile runs 4.4 km from the tower at 30 m spacing (148 points, the most the core takes). You can change the distance under More settings.
 
 ## Hosted version
@@ -76,7 +77,7 @@ Tests: `python -m unittest test_planning test_fixtures test_terrain_pipeline tes
 
 - **HFTA:** HFTA (High Frequency Terrain Assessment) was written by Dean Straw, N6BV, and is distributed with the ARRL Antenna Book. This app follows HFTA's method and is checked against it, but it contains no HFTA code or ARRL files. It's an independent project, not affiliated with or endorsed by ARRL or N6BV.
 - **OpenHFTA core:** RioDXGroup, [github.com/RioDXGroup/openhfta](https://github.com/RioDXGroup/openhfta), BSD Zero Clause License.
-- **Elevation:** USGS 3D Elevation Program; AWS Terrain Tiles (Mapzen/Tilezen).
+- **Elevation:** USGS 3D Elevation Program; Canada's MRDEM (contains information licensed under the Open Government Licence – Canada); AWS Terrain Tiles (Mapzen/Tilezen).
 - **Maps:** Esri World Imagery, USGS The National Map, OpenStreetMap, OpenTopoMap. Geocoding by OpenStreetMap Nominatim.
 - **Arrival-angle statistics:** our own, computed with VOACAP using the method N6BV described for HFTA ([AOA_STATS.md](AOA_STATS.md)).
 - **Hex beam model:** JN1GLB's 6-band broadband hex design (MMANA-GAL).

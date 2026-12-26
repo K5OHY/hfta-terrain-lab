@@ -14,7 +14,7 @@ from unittest.mock import patch
 import numpy as np
 from PIL import Image
 
-from terrain_lab import engine, model, terrain, usgs_files
+from terrain_lab import canada_files, engine, model, terrain, usgs_files
 
 
 class FailingUSGS:
@@ -37,12 +37,12 @@ class TerrainPipeline(unittest.TestCase):
         self.p_cache = patch.object(terrain, "DEP_CACHE", Path(self.tmp.name))
         self.p_cache.start()
         terrain._cached_block.cache_clear()
-        terrain._dep_down_until = 0.0
+        terrain._dep_down_until = terrain._canada_down_until = 0.0
 
     def tearDown(self):
         self.p_cache.stop()
         terrain._cached_block.cache_clear()
-        terrain._dep_down_until = 0.0
+        terrain._dep_down_until = terrain._canada_down_until = 0.0
         self.tmp.cleanup()
 
     def test_usgs_failure_falls_back_within_deadline_with_reason(self):
@@ -103,6 +103,49 @@ class TerrainPipeline(unittest.TestCase):
         # pixel centres sit half a pixel in; the file starts 6 pixels outside its degree square
         self.assertAlmostEqual(h[0], (1800 + 6 - 0.5) * 0.25 + (1800 + 6 - 0.5) * 0.5, delta=0.01)
         self.assertAlmostEqual(h[-1] - h[0], -900 / 30.887 * 0.5, delta=0.05)
+
+    def _heights(self, canada, usgs):
+        """Reads that return one height everywhere, or raise what they're given."""
+        def one(v):
+            def read(gx, gy, n, timeout):
+                if isinstance(v, Exception):
+                    raise v
+                return np.full((n, n), v, np.float32)
+            return read
+        return patch.multiple(canada_files, read=one(canada)), patch.multiple(usgs_files, read=one(usgs))
+
+    def test_canada_uses_its_own_map_and_the_us_keeps_usgs(self):
+        c, u = self._heights(5, 7)
+        with c, u:
+            _, h, prov = terrain.profile_with_provenance(51.17, -115.57, 45, 900, 30)      # Banff
+            self.assertEqual((set(h), prov["source"]), ({5}, terrain.SOURCE_CANADA))
+            _, h, prov = terrain.profile_with_provenance(43.7, -79.4, 45, 900, 30)         # Toronto, inside the old US box
+            self.assertEqual((set(h), prov["source"]), ({5}, terrain.SOURCE_CANADA))
+            _, h, prov = terrain.profile_with_provenance(44.5, -110.5, 45, 900, 30)        # Yellowstone
+            self.assertEqual((set(h), prov["source"]), ({7}, terrain.SOURCE_3DEP))
+            _, h, prov = terrain.profile_with_provenance(49.02, -110.0, 180, 4400, 30)     # Alberta, looking into Montana
+            self.assertEqual((h[0], h[-1], prov["source"]), (5, 7, terrain.SOURCE_CANADA))
+            self.assertIn("USGS", prov["product"])
+
+    def test_canada_off_the_coast_without_usgs(self):
+        c, u = self._heights(0, usgs_files.NoFile("none"))
+        with c, u:
+            _, h, prov = terrain.profile_with_provenance(47.57, -52.7, 90, 4400, 30)       # St. John's, out to sea
+        self.assertEqual((set(h), prov["source"]), ({0}, terrain.SOURCE_CANADA))
+
+    def test_canada_failing_does_not_stop_usgs(self):
+        c, u = self._heights(terrain.DeadlineExceeded("slow"), 7)
+        with c, u, patch.object(terrain, "elevation", lambda lat, lon: 1.0):
+            _, _, prov = terrain.profile_with_provenance(51.17, -115.57, 45, 900, 30)
+            self.assertEqual(prov["source"], terrain.SOURCE_AWS)
+            self.assertIn("Canada's elevation map didn't answer", prov["fallback_reason"])
+            _, _, prov = terrain.profile_with_provenance(44.5, -110.5, 45, 900, 30)
+        self.assertEqual(prov["source"], terrain.SOURCE_3DEP)
+
+    def test_lambert_grid(self):
+        e, n = canada_files._lambert(np.array([49.0, 51.3]), np.array([-95.0, -115.6]))
+        np.testing.assert_allclose((e[0], n[0]), (0, 0), atol=1e-6)
+        np.testing.assert_allclose((e[1], n[1]), (-1400056.057, 483466.944), atol=0.01)       # from PROJ, EPSG:4617 to EPSG:3979
 
     def test_damaged_cache_block_is_discarded(self):
         path, _ = terrain._block_paths(1, 2)

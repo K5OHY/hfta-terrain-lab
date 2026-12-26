@@ -21,7 +21,7 @@ HF Terrain Lab's own code is under the MIT License ([LICENSE](LICENSE)). These p
 
 ## Data and services
 
-- **Elevation:** USGS 3D Elevation Program (public domain); AWS Terrain Tiles (Mapzen/Tilezen, see their attribution terms).
+- **Elevation:** USGS 3D Elevation Program (public domain); Canada's MRDEM, Natural Resources Canada (contains information licensed under the Open Government Licence – Canada); AWS Terrain Tiles (Mapzen/Tilezen, see their attribution terms).
 - **Map tiles:** Esri World Imagery, USGS The National Map, OpenStreetMap contributors (ODbL), OpenTopoMap (CC-BY-SA). Shown with attribution on the map.
 - **Geocoding:** OpenStreetMap Nominatim.
 - **World map outline** (`static/vendor/world.json`, drawn by `static/azimap.js` beside Aim at): simplified from Natural Earth (public domain).

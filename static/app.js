@@ -617,7 +617,7 @@ function render() {
   $("result-location").textContent = `${htxt} · ${where}` + (R.src === "map" ? ` · ${R.lat.toFixed(4)}, ${R.lon.toFixed(4)}` : "");
   $("model-note").textContent = [d.model.note, ...d.warnings].join(" ");
   $("result-warnings").replaceChildren(...d.warnings.map(plainWarning).map(t => { const li = document.createElement("li"); li.textContent = t; return li; }));
-  const srcCls = d.source.startsWith("USGS") ? "badge src dep" : "badge src";
+  const srcCls = /^(USGS|Canada)/.test(d.source) ? "badge src dep" : "badge src";
   $("badges").innerHTML = `<span class="badge">${R.band.toUpperCase()} · ${d.freq} MHz</span>` +
     `<span class="${srcCls}" title="Terrain data source">${d.source}</span>` +
     `<span class="badge">${d.soil} ground</span>` +
