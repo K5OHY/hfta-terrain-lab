@@ -23,7 +23,7 @@ from pathlib import Path
 
 import numpy as np
 
-from . import aoa, engine, ground
+from . import aoa, engine, ground, salt
 from .version import MODEL_VERSION
 
 R_EARTH = 6371008.8
@@ -278,6 +278,16 @@ def spot(d, lat, lon):
     return {"lat": round(lat, 6), "lon": round(lon, 6), "db": round(sum(v) / len(T), 1), "each": {i: round(x, 1) for i, x in zip(ids, v)},
             "ground_ft": round(float(ground.heights(G.z, G.x0, G.y0, *at)[0]) * engine.FT_PER_M),
             "source": source, "off_db": error_db(ground.SOURCES[source]["kind"], trees, len(T) < 3)}
+
+
+def salt_near(d, lat, lon):
+    """What salt water does for a vertical at a place in a finished area (salt.py), or None. Not part of any score."""
+    w, s, e, n = d["bounds"]
+    T, _ = targets((s + n) / 2, (w + e) / 2, d["band"], [t["id"] for t in d["targets"]])
+    G = ground.Ground(lon, lat, lon, lat, pad=100)
+    high = float(ground.heights(G.z, G.x0, G.y0, np.array([lat]), np.array([lon]))[0]) * engine.FT_PER_M
+    flat = engine.pattern(DIST * engine.FT_PER_M, np.full(len(DIST), 100.0), [d["height_ft"]], [1], d["mhz"])
+    return salt.near(lat, lon, high, d["band"], d["mhz"], T, np.asarray(flat)[np.arange(34) * 4 + 3])
 
 
 # ------------------------------------------------------------------ jobs

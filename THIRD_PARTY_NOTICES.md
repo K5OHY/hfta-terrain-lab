@@ -30,6 +30,7 @@ The downloads also hold what the app needs to run: Python, the packages above, O
 - **Elevation:** USGS 3D Elevation Program (public domain); Canada's MRDEM, Natural Resources Canada (contains information licensed under the Open Government Licence – Canada); AWS Terrain Tiles (Mapzen/Tilezen, see their attribution terms).
 - **Elevation for "Analyze an area"** (downloaded on your computer, not stored here): MRDEM, Natural Resources Canada (Open Government Licence – Canada); RGE ALTI, IGN (Licence Ouverte 2.0); GEDTM30, OpenGeoHub (CC BY 4.0); Copernicus DEM GLO-30 and GLO-90 (© DLR e.V. and © Airbus Defence and Space GmbH, provided under COPERNICUS by the European Union and ESA). Land cover: ESA WorldCover 2021 (CC BY 4.0).
 - **Outline of Canada** (`terrain_lab/data/canada.json`): simplified from Natural Earth (public domain).
+- **Where the sea is** (`terrain_lab/data/sea.npz`, made by `tools/make_sea.py`): Natural Earth 1:10m ocean (public domain). The shoreline itself comes from ESA WorldCover, above.
 - **Map tiles:** Esri World Imagery, USGS The National Map, OpenStreetMap contributors (ODbL), OpenTopoMap (CC-BY-SA). Shown with attribution on the map.
 - **Geocoding:** OpenStreetMap Nominatim.
 - **World map outline** (`static/vendor/world.json`, drawn by `static/azimap.js` beside Aim at): simplified from Natural Earth (public domain).

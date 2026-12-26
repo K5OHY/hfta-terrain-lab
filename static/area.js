@@ -222,6 +222,33 @@ function labLink(d, s, t) {
   return "/#" + p;
 }
 const off = (s) => (s.off_db ? ` ±${s.off_db}` : "");
+/** What salt water close to a spot does for a vertical, asked once for each spot. */
+const salts = new Map();
+function saltAt(d, s) {
+  const k = `/api/area/${d.id}/salt?lat=${s.lat}&lon=${s.lon}`;
+  if (!salts.has(k)) { const p = api(k); p.catch(() => salts.delete(k)); salts.set(k, p); }
+  return salts.get(k);
+}
+/** Headings where the water adds at least 3 dB at 5 degrees, in words. */
+function saltWay(gain) {
+  const on = gain.map((v) => v >= 3), W = ["north", "northeast", "east", "southeast", "south", "southwest", "west", "northwest"], w = (i) => W[Math.round(i * 10 / 45) % 8], out = [];
+  if (on.every(Boolean)) return "every direction";
+  on.forEach((v, i) => { if (v && !on[(i + 35) % 36]) { let j = i; while (on[(j + 1) % 36]) j++; out.push(w(i) === w(j) && j - i < 9 ? w(i) : `${w(i)}${j - i > 18 ? " clockwise" : ""} to ${w(j)}`); } });
+  return out.join(", and ");
+}
+function saltNote(box, d, q) {
+  if (!q) return;
+  box.hidden = false;
+  if (q.high) { box.append(el("b", "", "Salt water is close"), el("div", "", "This spot is too high above it to estimate what it does for a vertical.")); return; }
+  box.append(el("b", "", q.ft ? `Salt water about ${q.ft} ft away` : "At the edge of salt water"), el("div", "", `It helps a vertical's low angles toward: ${saltWay(q.gain)}.`));
+  const T = d.targets.filter((t) => q.each[t.id][0] >= 1), g = el("div", "salt-dirs");
+  if (T.length) {
+    g.append(el("i", "", "A vertical here"), el("i", "", "from water"), el("i", "", `vs dipole at ${d.height_ft} ft`));
+    for (const t of T) { const [up, lead] = q.each[t.id]; g.append(el("span", "", NAMES[t.id] || t.name), el("span", "", `${sign(up)} dB`), el("span", lead >= 1 ? "good" : "", `${sign(lead)} dB`)); }
+    box.append(g);
+  } else box.append(el("div", "", "It does little toward the parts of the world you picked."));
+  box.append(el("small", "", `Estimate for a quarter-wave vertical on ${d.band} over flat, average soil, not checked on the air. It isn't part of the score.`));
+}
 function popup(d, s, title) {
   const e = el("div");
   e.append(el("b", "", `${title}: ${sign(s.db)} dB`), document.createTextNode(` vs flat ground`));
@@ -232,7 +259,10 @@ function popup(d, s, title) {
     a.href = labLink(d, s, t); a.target = "_blank"; a.title = "Open this spot and direction in HF Terrain Lab";
     g.append(a, el("span", "", `${sign(s.each[t.id])} dB`));
   }
-  e.append(g, el("div", "", `${s.lat.toFixed(5)}, ${s.lon.toFixed(5)} · ${s.ground_ft.toLocaleString()} ft`), el("small", "", "Click a direction to see its full charts."));
+  const water = el("div", "salt");
+  water.hidden = true;
+  saltAt(d, s).then((q) => saltNote(water, d, q), () => { /* the scores stand without it */ });
+  e.append(g, water, el("div", "", `${s.lat.toFixed(5)}, ${s.lon.toFixed(5)} · ${s.ground_ft.toLocaleString()} ft`), el("small", "", "Click a direction to see its full charts."));
   return e;
 }
 function result(d) {
