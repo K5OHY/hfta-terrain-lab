@@ -426,11 +426,17 @@ details.more .chev { color: var(--muted); }
 .intro-pics figcaption b { display: block; font-size: 14px; color: var(--text); }
 .intro-pics .land { fill: #33475a; }
 .intro-pics .level { fill: none; stroke: var(--muted); stroke-width: 1.5; stroke-dasharray: 6 5; }
-.intro-pics .graph { margin-top: 6px; }
-.intro-pics .axis { fill: none; stroke: var(--line-strong); stroke-width: 1.5; }
-.intro-pics .up { fill: #98cba8; opacity: .45; }
-.intro-pics .down { fill: #c22f4e; opacity: .55; }
-.intro-pics .tick { fill: var(--muted); font-weight: 500; }
+.intro-pics .pt { margin-top: 6px; }
+.intro-pics .pt path { fill: none; }
+.intro-pics .pt .wd { fill: #5fd08f; opacity: .16; }
+.intro-pics .pt .gr { stroke: #2b3b49; }
+.intro-pics .pt .fr { stroke: #54687a; stroke-width: 1.5; }
+.intro-pics .pt .ff { fill: #f0a63a; opacity: .12; }
+.intro-pics .pt .yf { fill: #5ec8d8; opacity: .16; }
+.intro-pics .pt .fl { stroke: #f0a63a; stroke-width: 2; stroke-dasharray: 6 4; }
+.intro-pics .pt .yl { stroke: #5ec8d8; stroke-width: 2.6; stroke-linejoin: round; }
+.intro-pics .pt .yl.hi { stroke-dasharray: 2 4; }
+.intro-pics .pt .tk { fill: #a9b8c5; font-weight: 500; }
 .intro-pics .ray { fill: none; stroke: var(--accent); stroke-width: 3; }
 .intro-pics .ray.bounce { stroke: var(--navy); }
 .intro-pics .ray.weak { stroke-width: 2; stroke-dasharray: 3 6; }
