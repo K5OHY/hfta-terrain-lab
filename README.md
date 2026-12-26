@@ -20,9 +20,9 @@ Check all 72 directions at once. Bars pointing outward mean the land helps that 
 
 **Analyze an area** scores every spot in an area you draw, anywhere in the world, and marks the best and worst places. It uses all of your computer's processor cores, so this part runs on [your own computer](#run-it-on-your-own-computer).
 
-![84 square miles of the Guadalupe Mountains, 3,480 spots scored in 35 seconds](docs/area-map.jpg)
+![84 square miles of the Guadalupe Mountains, 27,048 spots scored in Fine mode in about 3 minutes](docs/area-map.jpg)
 
-See it in 3D, turn it around, and click any spot to score it toward each part of the world.
+See it in 3D, turn it around, and click any spot to score it toward each part of the world. You can also download the land as an STL file for a 3D printer.
 
 ![The same area in 3D, with the best spots and the ones to avoid marked](docs/area-3d.jpg)
 
