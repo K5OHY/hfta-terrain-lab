@@ -433,6 +433,20 @@ def load(key):
         raise AreaError("No such area.")
 
 
+def heights(d, most=1000):
+    """Elevation (m) for the 3D view of a finished area: edges with a margin, columns, rows and the heights from the north-west."""
+    w, s, e, n = d["bounds"]
+    mx, my = .08 * (e - w), .08 * (n - s)
+    w, s, e, n = w - mx, s - my, e + mx, n + my
+    k = math.cos(math.radians((s + n) / 2))
+    wide, high = (e - w) * 111320 * k, (n - s) * 111320
+    step = max(max(wide, high) / most, min(30.0, min(wide, high) / 60))      # as fine as the source, though a small area gets a smooth surface
+    nx, ny = max(2, round(wide / step) + 1), max(2, round(high / step) + 1)
+    G = ground.Ground(w, s, e, n, pad=200)
+    lon, lat = np.meshgrid(np.linspace(w, e, nx), np.linspace(n, s, ny))
+    return (w, s, e, n), nx, ny, ground.heights(G.z, G.x0, G.y0, lat, lon).astype("<f4")
+
+
 def forget(key):
     _file(key).unlink(missing_ok=True)
 

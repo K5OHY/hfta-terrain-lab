@@ -106,6 +106,23 @@ class Sources(unittest.TestCase):
 
 
 @unittest.skipIf(area.available(), "needs the area engine and rasterio")
+class View3D(unittest.TestCase):
+    def test_heights_cover_the_area_and_a_margin(self):
+        """North rises 1 m each arc-second: the rows come from the north, evenly, and stay within the size limit."""
+        class Slope:
+            def __init__(self, w, s, e, n, pad):
+                self.x0, self.y0 = int((w + 180) * 3600) - 5, int((90 - n) * 3600) - 5
+                ny, nx = int((n - s) * 3600) + 12, int((e - w) * 3600) + 12
+                self.z = np.repeat(1000 - np.arange(ny, dtype=np.float32)[:, None], nx, 1)
+        for half in (.0006, .01, .4):                                # about 3 acres to 1,900 square miles
+            with mock.patch.object(ground, "Ground", Slope):
+                (w, s, e, n), nx, ny, z = area.heights({"bounds": [-100 - half, 40 - half, -100 + half, 40 + half]})
+            self.assertEqual((z.shape, z.dtype), ((ny, nx), np.dtype("<f4")))
+            self.assertTrue(60 <= min(nx, ny) and max(nx, ny) <= 1001)
+            self.assertAlmostEqual(n - 40, half * 1.16, places=9)
+            self.assertAlmostEqual(float(z[0, 0] - z[-1, 0]), (n - s) * 3600, delta=.1)
+
+
 class WholeRun(unittest.TestCase):
     def test_a_ridge_beats_the_valley(self):
         ring = box(40, -100, .008)

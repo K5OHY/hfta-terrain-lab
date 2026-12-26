@@ -14,7 +14,7 @@ from pathlib import Path
 import uvicorn
 from fastapi import FastAPI, HTTPException, Query, Request as HTTPRequest
 from fastapi.concurrency import run_in_threadpool
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
@@ -267,6 +267,21 @@ def area_list():
 def area_state(key: str):
     job = _jobs.get(key)
     return job.state() if job else _area(area.load, key)
+
+
+@app.get("/api/area/{key}/heights")
+def area_heights(key: str):
+    """Elevation for the 3D view, as plain 32-bit numbers row by row from the north-west."""
+    why = area.available()
+    if why:
+        raise HTTPException(503, why)
+    d = _area(area.load, key)
+    try:
+        edges, nx, ny, z = area.heights(d)
+    except area.ground.NotReached as e:
+        raise HTTPException(502, str(e))
+    return Response(z.tobytes(), media_type="application/octet-stream",
+                    headers={"X-Bounds": ",".join(map(str, edges)), "X-Columns": str(nx), "X-Rows": str(ny)})
 
 
 @app.post("/api/area/{key}/stop")
