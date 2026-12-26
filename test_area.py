@@ -123,6 +123,28 @@ class View3D(unittest.TestCase):
             self.assertAlmostEqual(float(z[0, 0] - z[-1, 0]), (n - s) * 3600, delta=.1)
 
 
+class OneSpot(unittest.TestCase):
+    def area(self):
+        T, _ = area.targets(40, -100, "20m", ["EU", "JA"])
+        return {"bounds": [-100.05, 39.95, -99.95, 40.05], "targets": T, "band": "20m", "height_ft": 30, "mhz": 14.2}
+
+    def test_flat_ground_is_zero_in_every_direction(self):
+        flat = np.full((ground.BLOCK, ground.BLOCK), 300, np.float32)
+        with mock.patch.object(ground, "block", lambda bx, by, order=None: (flat, np.full(flat.shape, ground.ORDER.index("usgs"), np.uint8), {})), \
+                mock.patch.object(ground, "cover", lambda bx, by: np.zeros(flat.shape, np.uint8)):
+            s = area.spot(self.area(), 40.01, -100.01)
+        self.assertEqual((s["db"], s["each"], s["ground_ft"], s["off_db"]), (0, {"EU": 0, "JA": 0}, 984, None))
+
+    def test_water_and_places_outside_are_explained(self):
+        sea = np.zeros((ground.BLOCK, ground.BLOCK), np.float32)
+        with mock.patch.object(ground, "block", lambda bx, by, order=None: (sea, np.full(sea.shape, ground.SEA, np.uint8), {})), \
+                mock.patch.object(ground, "cover", lambda bx, by: np.zeros(sea.shape, np.uint8)):
+            with self.assertRaisesRegex(area.AreaError, "water"):
+                area.spot(self.area(), 40, -100)
+        with self.assertRaisesRegex(area.AreaError, "outside"):
+            area.spot(self.area(), 41, -100)
+
+
 class WholeRun(unittest.TestCase):
     def test_a_ridge_beats_the_valley(self):
         ring = box(40, -100, .008)

@@ -38,7 +38,7 @@ async function photo([W, S, E, N], width, height) {
 /**
  * Draw area `d` into `box`. o: {color(dB) -> [r, g, b], pins: [{lat, lon, text, bad, spot}],
  * pick(place): called with a pin, or with {lat, lon, m: elevation in meters, db: score or null} for a click on the ground}.
- * Returns {auto, height(k), scores(on), satellite(on), north(), look(lat, lon), free()}.
+ * Returns {auto, height(k), scores(on), satellite(on), say(text), north(), look(lat, lon), free()}.
  */
 export async function open(box, d, o) {
   const { bounds: B, nx: NX, ny: NY, h: H } = await heights(d.id);
@@ -190,6 +190,7 @@ export async function open(box, d, o) {
       if (!live || n !== asked) return;
       sky = got; paint(); tex.needsUpdate = true; redraw();
     },
+    say(text) { if (here) { here.e.textContent = text; here.wide = 0; redraw(); } },      // the label of the place last clicked
     north: start,
     look(lat, lon) {                                        // go close to a spot, keeping the direction of view
       const [x, y] = frac(lat, lon), to = v.set((x - .5) * w, at(x, y) * ex, (y - .5) * dep).clone(), a = cam.position.clone().sub(ctl.target);

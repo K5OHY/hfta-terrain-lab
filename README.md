@@ -70,7 +70,7 @@ On Linux, `setup.sh` also sets up a page that scores every spot in an area you d
 sudo apt install git make gcc gfortran python3-venv
 ```
 
-Elevation comes from the best map that covers the area: Canada's MRDEM, USGS, France's IGN, then the worldwide GEDTM30 estimate, and Copernicus only where nothing else has data. The last two carry a warning with how far off a score could be; the numbers are explained in `terrain_lab/area.py`. **See it in 3D** on a finished area lays the scores or a satellite photo over the land, with the best and worst spots marked. Downloaded ground is kept in `~/.cache/hf-terrain-lab`, finished areas in `~/.local/share/hf-terrain-lab`.
+Elevation comes from the best map that covers the area: Canada's MRDEM, USGS, France's IGN, then the worldwide GEDTM30 estimate, and Copernicus only where nothing else has data. The last two carry a warning with how far off a score could be; the numbers are explained in `terrain_lab/area.py`. **See it in 3D** on a finished area lays the scores or a satellite photo over the land, with the best and worst spots marked. Click any spot, in 3D or on the map, to score it toward each part of the world. Downloaded ground is kept in `~/.cache/hf-terrain-lab`, finished areas in `~/.local/share/hf-terrain-lab`.
 
 With Docker (any OS):
 

@@ -250,6 +250,35 @@ def _final(k, lat, lon):
     return k, v.tolist()
 
 
+_spot_lock = threading.Lock()
+
+
+def spot(d, lat, lon):
+    """Any place in or beside a finished area, scored the way its best and worst spots were. Runs in this process, one at a time."""
+    w, s, e, n = d["bounds"]
+    if not (s - .1 * (n - s) <= lat <= n + .1 * (n - s) and w - .1 * (e - w) <= lon <= e + .1 * (e - w)):
+        raise AreaError("That place is outside this area.")
+    ids = [t["id"] for t in d["targets"]]
+    T, _ = targets((s + n) / 2, (w + e) / 2, d["band"], ids)
+    if [t["id"] for t in T] != ids:
+        raise AreaError("This area was made with an older version. Run it again to score more spots.")
+    G = ground.Ground(lon, lat, lon, lat)
+    at = np.array([lat]), np.array([lon])
+    r, c = G.index(*at)
+    if G.src[r, c][0] == ground.SEA or G.share((WATER,), *at, 0)[0] > 0:
+        raise AreaError("That's water.")
+    with _spot_lock:
+        _W.update(targets=T, height_ft=d["height_ft"], mhz=d["mhz"], x0=G.x0, y0=G.y0, z=G.z)
+        flat = np.full((1, len(DIST)), 100.0)
+        _W["flat"] = {_original: [_fom(_original(flat)[0], t["pct"]) for t in T]}
+        _, v = _final(0, lat, lon)
+    source = ground.ORDER[G.src[r, c][0]]
+    trees = float(G.share(TREES, *at, 500)[0]) if G.cover_ok else 1.0
+    return {"lat": round(lat, 6), "lon": round(lon, 6), "db": round(sum(v) / len(T), 1), "each": {i: round(x, 1) for i, x in zip(ids, v)},
+            "ground_ft": round(float(ground.heights(G.z, G.x0, G.y0, *at)[0]) * engine.FT_PER_M),
+            "source": source, "off_db": error_db(ground.SOURCES[source]["kind"], trees, len(T) < 3)}
+
+
 # ------------------------------------------------------------------ jobs
 def order(nx, ny):
     """Points in an order that fills the map evenly: every 8th point of every 8th row first, then the gaps."""

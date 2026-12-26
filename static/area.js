@@ -264,7 +264,7 @@ function result(d) {
       t.append(`${s.lat.toFixed(4)}, ${s.lon.toFixed(4)}`, el("small", "", d.targets.length > 1 ? `${id === "best" ? "Strongest" : "Weakest"} to ${NAMES[top[0]]}, ${sign(top[1])} dB` : `${s.ground_ft.toLocaleString()} ft above sea level`));
       b.append(el("span", "pin" + cls, i + 1), t, el("span", "db", `${sign(s.db)}${off(s)} dB`));
       b.onclick = () => {
-        if (view3d) { view3d.look(s.lat, s.lon); info3d(popup(d, s, title)); return; }
+        if (view3d) { asking++; view3d.look(s.lat, s.lon); info3d(popup(d, s, title)); return; }
         map.setView([s.lat, s.lon], Math.max(map.getZoom(), 14)); m.openPopup();
       };
       li.append(b);
@@ -274,25 +274,34 @@ function result(d) {
   $("credit").textContent = "Scored with OpenHFTA. " + d.sources.map((s) => `${s.credit}.`).join(" ") + (d.cover ? " Land cover: © ESA WorldCover project 2021, contains modified Copernicus Sentinel data, CC BY 4.0." : "");
 }
 // ------------------------------------------------------------------ 3D
-let view3d = null, opening = 0;
+let view3d = null, opening = 0, asking = 0;
 function info3d(e) { $("info3d").hidden = !e; $("info3d").replaceChildren(...(e ? [e] : [])); }
 function close3d() {
-  opening++;
+  opening++; asking++;
   if (view3d) view3d.free();
   view3d = null;
   $("view3d").hidden = true;
   $("open3d").disabled = false;
   info3d();
 }
-function place3d(d, q) {                                   // a click on the ground: its score comes from the colors
-  const e = el("div"), t = d.targets[0];
-  e.append(q.db === null ? el("b", "", "Not scored here") : el("b", "", `About ${sign(q.db)} dB`), document.createTextNode(q.db === null ? "" : " vs flat ground"),
-    el("div", "", `${q.lat.toFixed(5)}, ${q.lon.toFixed(5)} · ${Math.round(q.m * 3.28084).toLocaleString()} ft`));
-  const a = el("a", "", "See this spot's full charts");
-  a.href = labLink(d, { lat: q.lat.toFixed(6), lon: q.lon.toFixed(6) }, t); a.target = "_blank";
-  e.append(a);
-  return e;
+/** Score a place someone clicked and hand its details to show(element, spot), first a note that it's being worked out. */
+async function askSpot(d, lat, lon, show) {
+  const no = ++asking, wait = el("div");
+  wait.append(el("b", "", "Working out this spot…"), el("div", "", `${lat.toFixed(5)}, ${lon.toFixed(5)}`));
+  show(wait);
+  let e, s = null;
+  try { s = await api(`/api/area/${d.id}/spot?lat=${lat}&lon=${lon}`); e = popup(d, s, "This spot"); } catch (err) {
+    e = el("div"); e.append(el("b", "", "No score here"), el("div", "", err instanceof TypeError ? "The app isn't answering. Is it still running?" : err.message));
+  }
+  if (no === asking && current === d) show(e, s);
 }
+const ask3d = (d, q) => askSpot(d, q.lat, q.lon, (e, s) => { info3d(e); if (view3d && e.childNodes[0].textContent !== "Working out this spot…") view3d.say(s ? `This spot: ${sign(s.db)} dB` : "No score"); });
+map.on("click", (e) => {                                   // the same on the flat map, once an area is finished
+  const d = current;
+  if (!d || mode || !L.latLngBounds(d.ring).contains(e.latlng)) return;
+  const p = L.popup({ minWidth: 230 }).setLatLng(e.latlng).openOn(map);
+  askSpot(d, e.latlng.lat, e.latlng.lng, (c) => p.setContent(c));
+});
 $("open3d").onclick = async () => {
   const d = current, no = ++opening;
   $("open3d").disabled = true;
@@ -300,13 +309,13 @@ $("open3d").onclick = async () => {
   $("note3d").textContent = "Building the 3D view…";
   $("scores3d").checked = true; $("sat3d").checked = false;
   try {
-    const m = await import("/static/area3d.js?v=1");
+    const m = await import("/static/area3d.js?v=2");
     const pins = all(d).map(([n, s], i) => ({ lat: s.lat, lon: s.lon, bad: i >= d.best.length, text: `${n}: ${sign(s.db)} dB`, spot: s, title: i < d.best.length ? `Best spot ${i + 1}` : n }));
-    const v = await m.open($("view3d"), d, { color, pins, label: (q) => (q.db === null ? "Not scored" : `About ${sign(q.db)} dB`), pick: (q) => info3d(q.spot ? popup(d, q.spot, q.title) : place3d(d, q)) });
+    const v = await m.open($("view3d"), d, { color, pins, label: (q) => (q.db === null ? "Working…" : `About ${sign(q.db)} dB`), pick: (q) => { if (q.spot) { asking++; info3d(popup(d, q.spot, q.title)); } else ask3d(d, q); } });
     if (no !== opening) { v.free(); return; }
     view3d = v;
     $("tall3d").value = v.auto;
-    $("note3d").textContent = "Drag to turn, scroll to zoom, right-drag to move. Click any spot for its score.";
+    $("note3d").textContent = "Drag to turn, scroll to zoom, right-drag to move. Click any spot to score it in every direction.";
   } catch (e) {
     if (no !== opening) return;
     close3d();
@@ -314,13 +323,13 @@ $("open3d").onclick = async () => {
   }
 };
 $("close3d").onclick = close3d;
-$("north3d").onclick = () => { info3d(); view3d?.north(); };
+$("north3d").onclick = () => { asking++; info3d(); view3d?.north(); };
 $("tall3d").oninput = () => view3d?.height(Number($("tall3d").value));
 $("scores3d").onchange = () => view3d?.scores($("scores3d").checked);
 $("sat3d").onchange = async () => {
   if (!view3d) return;
   $("note3d").textContent = "Getting the photo…";
-  try { await view3d.satellite($("sat3d").checked); $("note3d").textContent = $("sat3d").checked ? "Imagery © Esri, Maxar, Earthstar Geographics" : "Drag to turn, scroll to zoom, right-drag to move. Click any spot for its score."; }
+  try { await view3d.satellite($("sat3d").checked); $("note3d").textContent = $("sat3d").checked ? "Imagery © Esri, Maxar, Earthstar Geographics" : "Drag to turn, scroll to zoom, right-drag to move. Click any spot to score it in every direction."; }
   catch { $("sat3d").checked = false; $("note3d").textContent = "The satellite photo couldn't be loaded."; }
 };
 document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !$("view3d").hidden) close3d(); });
