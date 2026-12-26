@@ -287,7 +287,9 @@ function close3d() {
   info3d();
 }
 /** The panel that makes an STL file of the land for a 3D printer. */
+let followStretch = null;                                  // moves the panel's slider along with the view's
 async function print3d(on) {
+  followStretch = null;
   const v = view3d, d = current;
   if (on && v) {
     try {
@@ -295,7 +297,11 @@ async function print3d(on) {
       if (v !== view3d) return;
       asking++; info3d();
       const name = d.name || sizeText(d.km2);
-      m.panel($("stl").querySelector("div"), { ...v.land(), name, credit: "K5OHY HF Terrain Lab", what: "area", cut: true, file: `${name.normalize("NFD").replace(/[^\w]+/g, "-").toLowerCase()}` });
+      $("stl").hidden = false;
+      $("open-stl").setAttribute("aria-expanded", true);
+      const go = await m.panel($("stl").querySelector("div"), { ...v.land(), most: 5, stretched: (k) => { v.height(k); $("tall3d").value = k; }, name, credit: "K5OHY HF Terrain Lab", what: "area", cut: true, file: `${name.normalize("NFD").replace(/[^\w]+/g, "-").toLowerCase()}` });
+      if (v === view3d && !$("stl").hidden) followStretch = go;
+      return;
     } catch (e) { console.error(e); on = false; }
   } else on = false;
   $("stl").hidden = !on;
@@ -344,7 +350,7 @@ $("open3d").onclick = async () => {
 };
 $("close3d").onclick = close3d;
 $("north3d").onclick = () => { asking++; info3d(); view3d?.north(); };
-$("tall3d").oninput = () => view3d?.height(Number($("tall3d").value));
+$("tall3d").oninput = () => { view3d?.height(Number($("tall3d").value)); followStretch?.(); };
 $("scores3d").onchange = () => view3d?.scores($("scores3d").checked);
 $("sat3d").onchange = async () => {
   if (!view3d) return;

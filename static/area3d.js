@@ -6,9 +6,9 @@ const PIC = 2048;                                          // width of the pictu
 const PLAIN = [[0, 74, 92, 84], [.35, 108, 116, 92], [.7, 142, 130, 108], [1, 186, 180, 168]];      // drawn land, low to high
 const SKY = "#0e151c";
 
-/** Elevation of the area and a margin around it, from the app: {bounds, nx, ny, h}. */
-async function heights(id) {
-  const r = await fetch(`/api/area/${id}/heights`);
+/** Elevation of the area and a margin around it, or of the box [west, south, east, north], from the app: {bounds, nx, ny, h}. */
+async function heights(id, box) {
+  const r = await fetch(`/api/area/${id}/heights` + (box ? `?box=${box}` : ""));
   if (!r.ok) throw new Error((await r.json().catch(() => ({}))).detail || "The elevation couldn't be read.");
   return { bounds: r.headers.get("X-Bounds").split(",").map(Number), nx: Number(r.headers.get("X-Columns")), ny: Number(r.headers.get("X-Rows")), h: new Float32Array(await r.arrayBuffer()) };
 }
@@ -184,7 +184,17 @@ export async function open(box, d, o) {
   let asked = 0;
   return {
     land: () => ({
-      at: (x, y) => at(x, y) / unit + lo, wide: w / unit, deep: dep / unit, stretch: ex,
+      wide: w / unit, deep: dep / unit, stretch: () => ex,
+      async heights([x0, y0, x1, y1], n) {
+        const lon = (x) => B[0] + x * (B[2] - B[0]), lat = (y) => B[3] - y * (B[3] - B[1]);
+        const q = await heights(d.id, [lon(x0), lat(y1), lon(x1), lat(y0)]).catch((e) => { throw Object.assign(e, { say: e.message }); });
+        const out = new Float32Array(n * n);                // the app picks its own number of points
+        for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
+          const u = i / (n - 1) * (q.nx - 1), v = j / (n - 1) * (q.ny - 1), a = Math.min(q.nx - 2, Math.floor(u)), b = Math.min(q.ny - 2, Math.floor(v)), s = u - a, t = v - b, k = b * q.nx + a;
+          out[j * n + i] = (q.h[k] * (1 - s) + q.h[k + 1] * s) * (1 - t) + (q.h[k + q.nx] * (1 - s) + q.h[k + q.nx + 1] * s) * t;
+        }
+        return out;
+      },
       outline(width, high) {
         const p = new Path2D();
         d.ring.forEach(([la, lon], i) => { const [x, y] = frac(la, lon); p[i ? "lineTo" : "moveTo"](x * width, y * high); });
