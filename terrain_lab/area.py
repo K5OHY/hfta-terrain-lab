@@ -36,6 +36,7 @@ FINEST = {"quick": 20, "normal": 10, "fine": 10}
 MAX_KM2 = 2600.0                        # about 1,000 square miles
 LEADERS, SHOWN, ENDED = 14, 8, 5        # places run on the original engine, best and worst places shown
 CHUNK = 60
+BLOCK_KM = 150.0                        # longest side of the square block for a 3D print
 SAVED = Path(os.environ.get("HFTA_AREA_SAVED", Path.home() / ".local" / "share" / "hf-terrain-lab" / "areas"))
 LIB = "libhfta_area.so"
 
@@ -462,11 +463,22 @@ def load(key):
         raise AreaError("No such area.")
 
 
-def heights(d, most=1000):
-    """Elevation (m) for the 3D view of a finished area: edges with a margin, columns, rows and the heights from the north-west."""
+def heights(d, most=1000, box=None):
+    """Elevation (m) for the 3D view of a finished area: edges with a margin, columns, rows and the heights from the north-west.
+
+    box: other edges, for the square block of a 3D print. They have to go around the middle of the area.
+    """
     w, s, e, n = d["bounds"]
-    mx, my = .08 * (e - w), .08 * (n - s)
-    w, s, e, n = w - mx, s - my, e + mx, n + my
+    if box:
+        x, y = (w + e) / 2, (s + n) / 2
+        w, s, e, n = box
+        if not (-180 <= w < x < e <= 180 and -85 <= s < y < n <= 85):
+            raise AreaError("That's not around this area.")
+        if max((e - w) * math.cos(math.radians(y)), n - s) * 111.32 > BLOCK_KM:
+            raise AreaError("This area is too long and thin for a square 3D print.")
+    else:
+        mx, my = .08 * (e - w), .08 * (n - s)
+        w, s, e, n = w - mx, s - my, e + mx, n + my
     k = math.cos(math.radians((s + n) / 2))
     wide, high = (e - w) * 111320 * k, (n - s) * 111320
     step = max(max(wide, high) / most, min(30.0, min(wide, high) / 60))      # as fine as the source, though a small area gets a smooth surface

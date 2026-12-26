@@ -121,6 +121,12 @@ class View3D(unittest.TestCase):
             self.assertTrue(60 <= min(nx, ny) and max(nx, ny) <= 1001)
             self.assertAlmostEqual(n - 40, half * 1.16, places=9)
             self.assertAlmostEqual(float(z[0, 0] - z[-1, 0]), (n - s) * 3600, delta=.1)
+        d = {"bounds": [-100.01, 39.99, -99.99, 40.01]}
+        with mock.patch.object(ground, "Ground", Slope):
+            self.assertEqual(area.heights(d, box=(-100.02, 39.98, -99.98, 40.02))[0], (-100.02, 39.98, -99.98, 40.02))
+        for box in ((-99.9, 39.9, -99.8, 40.1), (-101, 39, -99, 41)):      # somewhere else, too big
+            with self.assertRaises(area.AreaError):
+                area.heights(d, box=box)
 
 
 class OneSpot(unittest.TestCase):
