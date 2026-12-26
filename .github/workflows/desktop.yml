@@ -85,6 +85,7 @@ jobs:
   # An engine built for the Apple chip itself can't use the Intel math unit the original relies on.
   # This only reports how far its answers are from the recorded ones, so it doesn't fail the run.
   apple-chip-native:
+    if: github.event_name == 'workflow_dispatch'       # GitHub is often short of these machines, so only when asked for
     runs-on: macos-latest
     timeout-minutes: 30
     continue-on-error: true
