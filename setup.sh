@@ -37,7 +37,7 @@ fi
 case "$(uname -s)" in
   MINGW*|MSYS*|CYGWIN*) ;;
   *)
-    if tools/areacore/build.sh openhfta && "$VENV_BIN/python" -m pip install -q -r requirements-area.txt; then
+    if sh tools/areacore/build.sh openhfta && "$VENV_BIN/python" -m pip install -q -r requirements-area.txt; then
       echo "\"Analyze an area\" is ready."
     else
       echo "Note: \"Analyze an area\" couldn't be set up; the rest of the app will work."
