@@ -8,7 +8,7 @@
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 28 28'%3E%3Crect width='28' height='28' rx='6' fill='%230e151c'/%3E%3Cpath d='M3 22 L10 13 L14 17 L19 9 L25 22 Z' fill='none' stroke='%23f0a63a' stroke-width='2.4' stroke-linejoin='round'/%3E%3C/svg%3E">
   <link rel="stylesheet" href="/static/vendor/leaflet/leaflet.css">
   <link rel="stylesheet" href="/static/style.css?v=21">
-  <link rel="stylesheet" href="/static/workbench.css?v=15">
+  <link rel="stylesheet" href="/static/workbench.css?v=17">
 </head>
 <body>
 <a class="skip-link" href="#results">Skip to results</a>
@@ -277,27 +277,36 @@
   <button class="iconbtn" id="intro-x" aria-label="Close"><svg viewBox="0 0 24 24" class="ico"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
   <h2 id="intro-title">What is HF Terrain Lab?</h2>
   <p class="intro-lead">The land around your antenna changes where your radio signal goes. This free tool shows whether your hills, valleys and slopes help or hurt, before you put anything up.</p>
+  <h3>How the ground helps your signal</h3>
+  <p class="intro-how">Part of your signal goes straight out from the antenna. Part of it hits the ground in front of you and bounces. The two mix, and the shape of the land decides whether they help each other or cancel out. The antenna and its aim are the same in all three drawings, and the dashed line is level.</p>
   <div class="intro-pics">
     <figure>
-      <svg viewBox="0 0 300 130" role="img" aria-label="Antenna on flat ground. The strongest signal leaves at a higher angle.">
-        <path class="land" d="M0 104 H300 V130 H0 Z"/>
-        <path class="beam flatb" d="M44 70 L262 6 L276 40 Z"/>
-        <path class="mast" d="M44 104 V70 M34 70 H54"/>
+      <svg viewBox="0 0 300 160" role="img" aria-label="Flat ground: the bounce heads up at the same angle as the straight part.">
+        <path class="level" d="M44 76H292"/><path class="land" d="M0 106H300V160H0Z"/><path class="ray" d="M44 76L290 15"/><path class="ray bounce" d="M44 76L164 106L290 75"/><path class="mast" d="M44 106V76M34 76H54"/><text x="106" y="38">straight out</text><text x="146" y="126" class="bounce">bounce</text>
       </svg>
-      <figcaption><b>Flat ground.</b> The strongest signal leaves at a higher angle and comes back down sooner.</figcaption>
+      <figcaption><b>Flat ground: 0 dB</b>At low angles, the bounce cancels much of your signal. At higher angles, it adds. This is what your spot is compared with.</figcaption>
     </figure>
     <figure>
-      <svg viewBox="0 0 300 130" role="img" aria-label="Antenna at the top of a slope. The strongest signal leaves lower, toward the horizon.">
-        <path class="land" d="M0 78 H62 C120 80 150 118 300 120 V130 H0 Z"/>
-        <path class="beam" d="M44 44 L282 26 L282 62 Z"/>
-        <path class="mast" d="M44 78 V44 M34 44 H54"/>
+      <svg viewBox="0 0 300 160" role="img" aria-label="A downhill slope: the bounce hits the slope closer in and leaves at the same low angle.">
+        <path class="level" d="M44 76H292"/><path class="land" d="M0 106H52L300 150V160H0Z"/><path class="ray" d="M44 76L290 15"/><path class="ray bounce" d="M44 76L101 115L290 68"/><path class="mast" d="M44 106V76M34 76H54"/><text x="106" y="38">straight out</text><text x="196" y="112" class="bounce">bounce</text>
       </svg>
-      <figcaption><b>Ground that falls away.</b> The signal usually leaves lower, toward the horizon, and goes farther.</figcaption>
+      <figcaption><b>A downhill slope: often plus</b>It can strengthen your signal at the low angles that reach distant stations.</figcaption>
+    </figure>
+    <figure>
+      <svg viewBox="0 0 300 160" role="img" aria-label="A hill in the way: the straight part runs into the hill, and a weak signal bends over the top.">
+        <path class="level" d="M44 76H292"/><path class="land" d="M0 106H90C140 104 160 26 200 26S260 104 300 106V160H0Z"/><path class="ray weak" d="M44 76L196 21L292 10"/><path class="ray" d="M44 76L166 46"/><path class="stop" d="M158 38L174 54M174 38L158 54"/><path class="mast" d="M44 106V76M34 76H54"/><text x="152" y="92">a little gets over</text>
+      </svg>
+      <figcaption><b>A hill in the way: often minus</b>It can block those low angles. Only a little of your signal bends over the top.</figcaption>
     </figure>
   </div>
+  <p class="intro-eg"><b>A short move can matter.</b> At Big Spring State Park in Texas, two spots less than half a mile apart come out about +7 and −2 dB toward Europe, with a 20 m dipole 30 ft up. That’s about a 9 dB difference.</p>
   <div class="intro-cols">
-    <section><h3>What does it do?</h3>
-      <p>You give it a place, an antenna and a height. It looks up the real shape of the land, then works out how strong your signal is at each angle above the horizon. It compares that with the same antenna over flat ground.</p></section>
+    <section><h3>How does it get the answer?</h3>
+      <ol><li>It takes a slice of the real land from your antenna outward, in the direction you aim.</li><li>It works out how strong your signal is at each angle: straight out, bounced and bent over hills.</li><li>Angles that signals really arrive at count the most.</li><li>It compares that with the same antenna over flat ground.</li></ol></section>
+    <section><h3>What do the numbers mean?</h3>
+      <p>A decibel (dB) compares two signal strengths. Say you’re running 100 watts:</p>
+      <table class="intro-db"><tr><th>+6 dB</th><td>Like running 400 watts over flat ground</td></tr><tr><th>+3 dB</th><td>Like running 200 watts</td></tr><tr><th>0 dB</th><td>Same as flat ground</td></tr><tr><th>−3 dB</th><td>Like running 50 watts</td></tr></table>
+      <p>The land can help signals coming in, too, but local noise affects how well you hear them. Under about 1 dB is too small to matter.</p></section>
     <section><h3>Why use it?</h3>
       <ul><li>Choose a height before you buy or build.</li><li>See which parts of the world your land favors.</li><li>Compare spots for portable operating, or before you buy a house.</li></ul></section>
     <section><h3>How do I use it?</h3>
@@ -305,13 +314,14 @@
       <p>Stuck on a word? Tap the <span class="info demo" aria-hidden="true">i</span> beside it. Know your way around antennas? Switch to <b>Advanced</b> at the top for all the numbers.</p></section>
     <section><h3>What can't it tell me?</h3>
       <p>Whether a band is open today. It also doesn't know about trees, buildings or wiring. Treat the numbers as good estimates, not promises.</p></section>
+    <section><h3>What is HFTA?</h3>
+      <p>HF Terrain Assessment, the program Dean Straw, N6BV, wrote so hams could see what their land does to their signal. This site runs on OpenHFTA, a free, open-source rebuild of it.</p></section>
   </div>
   <details class="tech"><summary>Why aren't vertical antennas included?</summary>
     <p>This tool works with horizontal antennas: wires strung sideways, and beams with sideways elements. A horizontal signal bounces off almost any ground about equally well, so the shape of the land decides most of the result.</p>
     <p>A vertical is different. How well it works depends heavily on the soil around it and the radial wires under it, and those are hard to know for a given spot. We'd rather leave verticals out than show numbers we haven't been able to check.</p></details>
   <details class="tech"><summary>Words used on this page</summary>
     <dl class="gloss">
-      <dt>HFTA</dt><dd>HF Terrain Assessment, the name of the original program that did this job. HF means shortwave radio. Contest stations have long used it to choose tower heights. This site uses an open-source rebuild of its engine.</dd>
       <dt>Angle above the horizon</dt><dd>How steeply your signal leaves. 0° is level with the horizon and 90° is straight up. Also called the takeoff angle or elevation angle. Low angles usually reach farther.</dd>
       <dt>dB</dt><dd>A way to compare strength. 3 dB is about twice the power, 10 dB is ten times. Under 1 dB is hard to notice.</dd>
       <dt>dBi, or gain</dt><dd>How strong the signal is in one direction, compared with an imaginary antenna that radiates equally in all directions.</dd>
