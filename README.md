@@ -1,8 +1,30 @@
 # HF Terrain Lab
 
-A browser-based HF terrain analysis tool for horizontally polarized antennas. Click your tower on a map, pick an antenna, band and height, and see how the ground along the beam heading changes the elevation pattern compared with flat ground. Up to 34.5° elevation it gives the same numbers as N6BV's HFTA (High Frequency Terrain Assessment): checked side by side against the original HFTA engine on 1,508 cases, the largest difference was 0.09 dB ([VALIDATION.md](VALIDATION.md)). You don't need to build a terrain profile by hand. It fetches the elevation data for you.
+See how the land around you helps or hurts your HF signal. Click a spot on a map, pick an antenna, band and height, and HF Terrain Lab shows what the ground does to your signal in the direction you aim, compared with flat ground.
+
+**Try it now: https://hfta-lab.web.app** (nothing to install)
+
+![One spot in the Guadalupe Mountains of Texas, aimed at the Pacific: the land adds 9.8 dB over flat ground](docs/one-spot.jpg)
+
+Up to 34.5° elevation it gives the same numbers as N6BV's HFTA (High Frequency Terrain Assessment): checked side by side against the original HFTA engine on 1,508 cases, the largest difference was 0.09 dB ([VALIDATION.md](VALIDATION.md)). You don't need to build a terrain profile by hand. It gets the elevation data for you, anywhere in the world.
 
 By Tim, K5OHY.
+
+## Which way does your land favor?
+
+Check all 72 directions at once. Bars pointing outward mean the land helps that way.
+
+![Every direction around the same spot, with the best and weakest directions listed](docs/every-direction.jpg)
+
+## Where should you set up?
+
+**Analyze an area** scores every spot in an area you draw, anywhere in the world, and marks the best and worst places. It uses all of your computer's processor cores, so this part runs on [your own computer](#run-it-on-your-own-computer).
+
+![84 square miles of the Guadalupe Mountains, 27,048 spots scored in Fine mode in about 3 minutes](docs/area-map.jpg)
+
+See it in 3D, turn it around, and click any spot to score it toward each part of the world. You can also download the land as an STL file for a 3D printer.
+
+![The same area in 3D, with the best spots and the ones to avoid marked](docs/area-3d.jpg)
 
 ## What it does
 
@@ -17,7 +39,7 @@ By Tim, K5OHY.
 - **Terrain profile chart:** the ground slice along the heading.
 - **All around the tower:** a sweep every 5° (72 headings) that shows where your terrain helps or hurts at each elevation angle.
 - **More antennas:** besides HFTA's dipole and 2- to 8-element Yagis, the list has an inverted V, a delta loop fed at the bottom, Moxon, 2- and 3-element quads, a log-periodic, and 7- and 10-element long-boom Yagis. Each is our own NEC model in free space, shown with its gain ([ANTENNAS.md](ANTENNAS.md), which also compares HFTA's built-in shapes with NEC models).
-- **Your own antenna:** pick "Your antenna (import a pattern)" and load its free-space elevation pattern from EZNEC (far-field table), 4nec2 or any NEC program (the `.out` file), or a two-column table. The terrain engine then uses that pattern instead of HFTA's built-in Yagi shape. Patterns modeled over ground are refused, since the engine adds the ground itself. This runs on a patched copy of the OpenHFTA core (`tools/userpat/`): the validated core is untouched and still serves every built-in antenna, and when the patched core is fed HFTA's own built-in shape it reproduces HFTA's result within 0.001 dB (`test_patterns.py`). On a local install, run `tools/userpat/build.sh openhfta openhfta` to enable it.
+- **Your own antenna:** pick "Your antenna (import a pattern)" and load its free-space elevation pattern from EZNEC (far-field table), 4nec2 or any NEC program (the `.out` file), or a two-column table. The terrain engine then uses that pattern instead of HFTA's built-in Yagi shape. Patterns modeled over ground are refused, since the engine adds the ground itself. This runs on a patched copy of the OpenHFTA core (`tools/userpat/`): the validated core is untouched and still serves every built-in antenna, and when the patched core is fed HFTA's own built-in shape it reproduces HFTA's result within 0.001 dB (`test_patterns.py`).
 - **HFTA `.PRO` upload:** analyze a profile file instead of a map location. The page shows the units, size, spacing and height range it read, flags likely problems (no units line, very short, uneven spacing, more points than the engine takes), and gives you a cleaned copy in meters to load into HFTA.
 - **How solid is this result?** A data quality summary (elevation source, fallback, spacing, points used, largest change from reducing the profile) and a sensitivity check that re-runs the result with the heading 1° either side, the tower 15 m forward or back, the antenna 1 ft lower or higher (N6BV's own check for a height that reads wrong), and the engine given half the points. It tells you whether the terrain data supports the result or whether to read it as a range.
 - **Exports:** the pattern as CSV and the terrain profile as an HFTA `.PRO` file, so you can load the same profile into the original HFTA. You can also share a link to any result.
@@ -33,55 +55,33 @@ Calculations up to 34.5° elevation use the **[OpenHFTA](https://github.com/RioD
 
 See [ACCURACY.md](ACCURACY.md) for what has and hasn't been verified, and [BASELINE.md](BASELINE.md) for the recorded reference results.
 
-## Terrain data
+## Run it on your own computer
 
-- **United States:** USGS 3DEP elevation on a 1 arc-second (~30 m) grid, read from the files USGS publishes on Amazon S3, or from its live elevation service where there is no file.
-- **Canada:** the Medium Resolution Digital Elevation Model (MRDEM), Canada's own 30 m bare-ground map, read from the file Canada publishes on Amazon S3.
-- **Elsewhere:** AWS Terrain Tiles, a free worldwide blend of sources such as SRTM, EU-DEM and national datasets. The US and Canada also fall back to these if their own maps don't respond.
-- **Profile sampling:** each profile runs 4.4 km from the tower at 30 m spacing (148 points, the most the core takes). You can change the distance under More settings.
+This gets you everything above, including **Analyze an area**. It needs an Intel or AMD processor and an internet connection for the maps.
 
-## Hosted version
-
-The app runs on [Google Cloud Run](https://cloud.google.com/run) at **https://hfta-lab.web.app**. Firebase Hosting serves the page's files there and passes calculations on to the Cloud Run service (`firebase.json`). Every push to `main` goes live there through the **Deploy to Google** GitHub action (`.github/workflows/deploy-google.yml`). After about 15 minutes without visitors it goes to sleep, and the next visit takes several seconds longer to load.
-
-The earlier copy on [Render](https://render.com) (free plan, `render.yaml`) still updates from `main` too.
-
-The Docker build compiles OpenHFTA for Linux from the pinned upstream commit. The build fails unless that engine reproduces the recorded test fixtures exactly. The **Linux build** GitHub check runs the same build on every push.
-
-## Run it locally
-
-Windows, with Python 3.12+ and a gfortran compiler (e.g. WinLibs):
-
-```powershell
-git clone https://github.com/RioDXGroup/openhfta openhfta
-cd openhfta; git checkout 7d62e863f1d27372c97df3ac6ef53092fb58bd50; mingw32-make; cd ..
-python -m venv .venv
-.venv\Scripts\pip install -r requirements-deploy.txt
-.venv\Scripts\python server.py
-```
-
-Then open http://localhost:8502. Once it's set up, `Open HFTA.cmd` starts the server and opens the browser.
-
-### Analyze an area (your own computer only)
-
-On Linux, `setup.sh` also sets up a page that scores every spot in an area you draw, anywhere in the world: open http://localhost:8502/area. It uses all your processor cores, so the hosted site doesn't have it. On Debian or Ubuntu, install what it needs first:
+**Linux** (Debian or Ubuntu):
 
 ```bash
 sudo apt install git make gcc gfortran python3-venv
+git clone https://github.com/K5OHY/hfta-terrain-lab
+cd hfta-terrain-lab
+bash setup.sh
+bash run.sh
 ```
 
-Elevation comes from the best map that covers the area: Canada's MRDEM, USGS, France's IGN, then the worldwide GEDTM30 estimate, and Copernicus only where nothing else has data. The last two carry a warning with how far off a score could be; the numbers are explained in `terrain_lab/area.py`. **See it in 3D** on a finished area lays the scores or a satellite photo over the land, with the best and worst spots marked. Click any spot, in 3D or on the map, to score it toward each part of the world. Downloaded ground is kept in `~/.cache/hf-terrain-lab`, finished areas in `~/.local/share/hf-terrain-lab`.
-
-With Docker (any OS):
+**Windows:** install [Git](https://git-scm.com/download/win), [Python](https://www.python.org/downloads/) 3.12 or newer, and a gfortran compiler such as [WinLibs](https://winlibs.com). Then open Git Bash and run:
 
 ```bash
-docker build -t hfta-terrain-lab .
-docker run -p 10000:10000 hfta-terrain-lab
+git clone https://github.com/K5OHY/hfta-terrain-lab
+cd hfta-terrain-lab
+bash setup.sh
 ```
 
-Then open http://localhost:10000.
+After that, double-click `Open HFTA.cmd` to start it.
 
-Tests: `python -m unittest test_planning test_fixtures test_terrain_pipeline test_aoa test_aoa_tools test_station_plan test_area`
+Then open http://localhost:8502, or http://localhost:8502/area to analyze an area. Finished areas are saved, so you can open them again later.
+
+The elevation comes from the best map that covers the area: Canada's MRDEM, USGS in the United States, IGN in France, then worldwide estimates. The estimates carry a warning that says how far off a score could be.
 
 ## Credits
 

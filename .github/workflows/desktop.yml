@@ -1,0 +1,134 @@
+# Builds the copy people run on their own computer and tries it on Windows, Mac and Linux machines.
+# The packed folders are attached to the run. They are only published as a GitHub release when the run is started
+# by hand with a version.
+name: Desktop app
+on:
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: Version to publish as a release, like v0.9.0 (leave empty to only build and test)
+        default: ""
+      native:
+        description: Also measure an engine built for Apple chips
+        type: boolean
+        default: false
+  pull_request:
+    paths: [desktop.py, setup.sh, "requirements*.txt", server.py, "terrain_lab/**", "tools/**", .github/workflows/desktop.yml]
+permissions:
+  contents: read
+concurrency:
+  group: desktop-${{ github.ref }}
+  cancel-in-progress: true
+defaults:
+  run:
+    shell: bash
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {os: windows-latest, name: windows}
+          - {os: macos-15-intel, name: mac}
+          - {os: ubuntu-22.04, name: linux}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    env:
+      HFTA_PORTABLE: "1"
+      PYTHONUTF8: "1"
+    steps:
+      - uses: actions/checkout@v4
+        with: {persist-credentials: false}
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.13"}
+      - name: Compiler
+        run: |
+          case "$RUNNER_OS" in
+            Linux) sudo apt-get update -q && sudo apt-get install -yq gfortran ;;
+            macOS)                                          # the machine has gfortran, under a name with its version
+              f=$(ls /usr/local/bin/gfortran-* /opt/homebrew/bin/gfortran-* 2>/dev/null | sort -V | tail -1 || true)
+              echo "found: $f"
+              if [ -n "$f" ]; then mkdir -p "$HOME/bin"; ln -sf "$f" "$HOME/bin/gfortran"; echo "$HOME/bin" >> "$GITHUB_PATH"; export PATH="$HOME/bin:$PATH"
+              else brew install gcc; fi ;;
+          esac
+          gfortran --version | head -1
+      - run: bash setup.sh
+      - name: Engine and area tests
+        env: {ENABLE_VERTICALS: "1"}      # test_planning also covers the antennas the app hides
+        run: |
+          PY=.venv/bin/python; [ -x .venv/Scripts/python.exe ] && PY=.venv/Scripts/python.exe
+          ls -l openhfta
+          $PY -m unittest -v test_area test_fixtures test_patterns test_planning
+      - name: Pack it
+        run: bash tools/desktop/build.sh
+      - name: Try the packed copy
+        run: |
+          APP=dist/HF-Terrain-Lab/HF-Terrain-Lab; [ -f "$APP.exe" ] && APP="$APP.exe"
+          du -sh dist/HF-Terrain-Lab
+          python tools/desktop/check.py "$APP"
+      - if: runner.os != 'Windows'                          # a tar keeps the program marked as runnable
+        run: tar -czf hf-terrain-lab.tar.gz -C dist HF-Terrain-Lab
+      - uses: actions/upload-artifact@v4
+        with:
+          name: hf-terrain-lab-${{ matrix.name }}
+          path: ${{ runner.os == 'Windows' && 'dist' || 'hf-terrain-lab.tar.gz' }}
+          retention-days: 14
+  apple-chip:
+    needs: build
+    if: ${{ !cancelled() }}
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with: {persist-credentials: false}
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.13"}
+      - uses: actions/download-artifact@v4
+        with: {name: hf-terrain-lab-mac}
+      - name: The Intel copy on an Apple chip
+        run: |
+          uname -m; sysctl -n machdep.cpu.brand_string
+          pgrep -q oahd || softwareupdate --install-rosetta --agree-to-license
+          tar -xzf hf-terrain-lab.tar.gz
+          python tools/desktop/check.py HF-Terrain-Lab/HF-Terrain-Lab
+  release:
+    if: inputs.publish != ''
+    needs: [build, apple-chip]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with: {path: got}
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          VERSION: ${{ inputs.publish }}
+        run: |
+          (cd got/hf-terrain-lab-windows && zip -qr ../../HF-Terrain-Lab-Windows.zip HF-Terrain-Lab)
+          mv got/hf-terrain-lab-mac/hf-terrain-lab.tar.gz HF-Terrain-Lab-Mac.tar.gz
+          mv got/hf-terrain-lab-linux/hf-terrain-lab.tar.gz HF-Terrain-Lab-Linux.tar.gz
+          ls -l HF-*
+          gh release create "$VERSION" HF-* --target "$GITHUB_SHA" --title "HF Terrain Lab ${VERSION#v}" \
+            --notes "Ready to run on Windows, Mac and Linux. The steps are on the [front page](https://github.com/$GH_REPO#run-it-on-your-own-computer)."
+  # An engine built for the Apple chip itself can't use the Intel math unit the original relies on.
+  # This only reports how far its answers are from the recorded ones, so it doesn't fail the run.
+  apple-chip-native:
+    if: inputs.native       # GitHub is often short of these machines, so only when asked for
+    runs-on: macos-latest
+    timeout-minutes: 30
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+        with: {persist-credentials: false}
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.13"}
+      - name: Build
+        run: |
+          mkdir -p "$HOME/bin"; ln -sf "$(ls /opt/homebrew/bin/gfortran-* | sort -V | tail -1)" "$HOME/bin/gfortran"
+          echo "$HOME/bin" >> "$GITHUB_PATH"; export PATH="$HOME/bin:$PATH"
+          bash setup.sh
+      - name: How far off
+        env: {ENABLE_VERTICALS: "1"}
+        run: .venv/bin/python -m unittest -v test_area test_fixtures test_planning
