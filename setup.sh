@@ -6,6 +6,7 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 
+# (the odd ${EXTRA[@]+...} below is for the old bash that Macs come with, which stops on an empty list)
 MAKE=make PY=python3 VENV_BIN=.venv/bin EXTRA=()
 case "$(uname -s)" in
   MINGW*|MSYS*|CYGWIN*)
@@ -21,13 +22,13 @@ esac
 [ -d openhfta ] || git clone --depth 1 https://github.com/RioDXGroup/openhfta
 
 if [ "$(uname -m)" = "x86_64" ]; then
-  "$MAKE" -C openhfta "${EXTRA[@]}"
+  "$MAKE" -C openhfta ${EXTRA[@]+"${EXTRA[@]}"}
 else
   # The upstream flags force the x87 FPU to match legacy HFTA bit for bit.
   # That FPU only exists on Intel/AMD, so on ARM (Apple Silicon) we build
   # without it. Results should be very close but may differ slightly from HFTA.
   echo "Note: non-x86 CPU ($(uname -m)); building without x87 HFTA-matching flags."
-  "$MAKE" -C openhfta "${EXTRA[@]}" FFLAGS_COMMON="-O0 -ffast-math -fno-associative-math -fno-reciprocal-math -ffree-line-length-none"
+  "$MAKE" -C openhfta ${EXTRA[@]+"${EXTRA[@]}"} FFLAGS_COMMON="-O0 -ffast-math -fno-associative-math -fno-reciprocal-math -ffree-line-length-none"
 fi
 
 [ -d .venv ] || "$PY" -m venv .venv
