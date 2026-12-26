@@ -425,6 +425,7 @@ details.more .chev { color: var(--muted); }
 .intro-pics figcaption { font-size: 13px; line-height: 1.45; color: var(--muted); margin-top: 6px; }
 .intro-pics figcaption b { display: block; font-size: 14px; color: var(--text); }
 .intro-pics .land { fill: #33475a; }
+.intro-pics .level { fill: none; stroke: var(--muted); stroke-width: 1.5; stroke-dasharray: 6 5; }
 .intro-pics .ray { fill: none; stroke: var(--accent); stroke-width: 3; }
 .intro-pics .ray.bounce { stroke: var(--navy); }
 .intro-pics .ray.weak { stroke-width: 2; stroke-dasharray: 3 6; }

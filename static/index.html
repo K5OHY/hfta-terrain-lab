@@ -8,7 +8,7 @@
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 28 28'%3E%3Crect width='28' height='28' rx='6' fill='%230e151c'/%3E%3Cpath d='M3 22 L10 13 L14 17 L19 9 L25 22 Z' fill='none' stroke='%23f0a63a' stroke-width='2.4' stroke-linejoin='round'/%3E%3C/svg%3E">
   <link rel="stylesheet" href="/static/vendor/leaflet/leaflet.css">
   <link rel="stylesheet" href="/static/style.css?v=21">
-  <link rel="stylesheet" href="/static/workbench.css?v=16">
+  <link rel="stylesheet" href="/static/workbench.css?v=17">
 </head>
 <body>
 <a class="skip-link" href="#results">Skip to results</a>
@@ -277,37 +277,35 @@
   <h2 id="intro-title">What is HF Terrain Lab?</h2>
   <p class="intro-lead">The land around your antenna changes where your radio signal goes. This free tool shows whether your hills, valleys and slopes help or hurt, before you put anything up.</p>
   <h3>How the ground helps your signal</h3>
-  <p class="intro-how">Part of your signal goes straight out from the antenna. Part of it hits the ground in front of you and bounces. The two mix, and the shape of the land decides whether they help each other or cancel out.</p>
+  <p class="intro-how">Part of your signal goes straight out from the antenna. Part of it hits the ground in front of you and bounces. The two mix, and the shape of the land decides whether they help each other or cancel out. The antenna and its aim are the same in all three drawings, and the dashed line is level.</p>
   <div class="intro-pics">
     <figure>
-      <svg viewBox="0 0 300 150" role="img" aria-label="Flat ground: one ray goes straight out, another bounces off the ground, and both head up at the same angle.">
-        <path class="land" d="M0 120H300V150H0Z"/><path class="ray" d="M44 76L262 5"/><path class="ray bounce" d="M44 76L179 120L290 84"/>
-        <path class="mast" d="M44 120V76M34 76H54"/><text x="86" y="30">straight out</text><text class="bounce" x="196" y="140">bounce</text>
+      <svg viewBox="0 0 300 160" role="img" aria-label="Flat ground: the bounce heads up at the same angle as the straight part.">
+        <path class="level" d="M44 76H292"/><path class="land" d="M0 106H300V160H0Z"/><path class="ray" d="M44 76L290 15"/><path class="ray bounce" d="M44 76L164 106L290 75"/><path class="mast" d="M44 106V76M34 76H54"/><text x="106" y="38">straight out</text><text x="146" y="126" class="bounce">bounce</text>
       </svg>
-      <figcaption><b>Flat ground: 0 dB</b>Near the horizon, the bounce cancels much of your signal. This is what your spot is compared with.</figcaption>
+      <figcaption><b>Flat ground: 0 dB</b>At low angles, the bounce cancels much of your signal. At higher angles, it adds. This is what your spot is compared with.</figcaption>
     </figure>
     <figure>
-      <svg viewBox="0 0 300 150" role="img" aria-label="Land that drops away: both rays head out low, close to the horizon.">
-        <path class="land" d="M0 80H60L300 131V150H0Z"/><path class="ray" d="M44 46L288 12"/><path class="ray bounce" d="M44 46L118 92L288 68"/>
-        <path class="mast" d="M44 80V46M34 46H54"/><text x="96" y="18">straight out</text><text class="bounce" x="200" y="100">bounce</text>
+      <svg viewBox="0 0 300 160" role="img" aria-label="A downhill slope: the bounce hits the slope closer in and leaves at the same low angle.">
+        <path class="level" d="M44 76H292"/><path class="land" d="M0 106H52L300 150V160H0Z"/><path class="ray" d="M44 76L290 15"/><path class="ray bounce" d="M44 76L101 115L290 68"/><path class="mast" d="M44 106V76M34 76H54"/><text x="106" y="38">straight out</text><text x="196" y="112" class="bounce">bounce</text>
       </svg>
-      <figcaption><b>Land that drops away: plus</b>The slope tips the bounce so it adds to your signal down low, where distant stations are.</figcaption>
+      <figcaption><b>A downhill slope: often plus</b>It can strengthen your signal at the low angles that reach distant stations.</figcaption>
     </figure>
     <figure>
-      <svg viewBox="0 0 300 150" role="img" aria-label="A hill in the way: the low ray runs into the hill and only a weak signal gets over the top.">
-        <path class="land" d="M0 120H90C140 118 160 38 200 38S260 116 300 118V150H0Z"/><path class="ray" d="M44 76L157 65"/><path class="stop" d="M150 57L166 73M166 57L150 73"/>
-        <path class="ray weak" d="M44 76L196 33L292 24"/><path class="mast" d="M44 120V76M34 76H54"/><text x="194" y="16">a little gets over</text>
+      <svg viewBox="0 0 300 160" role="img" aria-label="A hill in the way: the straight part runs into the hill, and a weak signal bends over the top.">
+        <path class="level" d="M44 76H292"/><path class="land" d="M0 106H90C140 104 160 26 200 26S260 104 300 106V160H0Z"/><path class="ray weak" d="M44 76L196 21L292 10"/><path class="ray" d="M44 76L166 46"/><path class="stop" d="M158 38L174 54M174 38L158 54"/><path class="mast" d="M44 106V76M34 76H54"/><text x="152" y="92">a little gets over</text>
       </svg>
-      <figcaption><b>A hill in the way: minus</b>The hill blocks the low part of your signal. Only a little bends over the top.</figcaption>
+      <figcaption><b>A hill in the way: often minus</b>It can block those low angles. Only a little of your signal bends over the top.</figcaption>
     </figure>
   </div>
-  <p class="intro-eg"><b>A short move can matter.</b> At Big Spring State Park in Texas, two spots less than half a mile apart come out about +7 and −2 dB toward Europe, with a 20 m dipole 30 ft up.</p>
+  <p class="intro-eg"><b>A short move can matter.</b> At Big Spring State Park in Texas, two spots less than half a mile apart come out about +7 and −2 dB toward Europe, with a 20 m dipole 30 ft up. That’s about a 9 dB difference.</p>
   <div class="intro-cols">
     <section><h3>How does it get the answer?</h3>
       <ol><li>It takes a slice of the real land from your antenna outward, in the direction you aim.</li><li>It works out how strong your signal is at each angle: straight out, bounced and bent over hills.</li><li>Angles that signals really arrive at count the most.</li><li>It compares that with the same antenna over flat ground.</li></ol></section>
     <section><h3>What do the numbers mean?</h3>
-      <table class="intro-db"><tr><th>+6 dB</th><td>Like 4 times the power, or about one S-unit</td></tr><tr><th>+3 dB</th><td>Like doubling your power</td></tr><tr><th>0 dB</th><td>Same as flat ground</td></tr><tr><th>−3 dB</th><td>Like cutting your power in half</td></tr></table>
-      <p>It helps you hear distant stations the same way. Under about 1 dB is too small to matter.</p></section>
+      <p>A decibel (dB) compares two signal strengths. Say you’re running 100 watts:</p>
+      <table class="intro-db"><tr><th>+6 dB</th><td>Like running 400 watts over flat ground</td></tr><tr><th>+3 dB</th><td>Like running 200 watts</td></tr><tr><th>0 dB</th><td>Same as flat ground</td></tr><tr><th>−3 dB</th><td>Like running 50 watts</td></tr></table>
+      <p>The land can help signals coming in, too, but local noise affects how well you hear them. Under about 1 dB is too small to matter.</p></section>
     <section><h3>Why use it?</h3>
       <ul><li>Choose a height before you buy or build.</li><li>See which parts of the world your land favors.</li><li>Compare spots for portable operating, or before you buy a house.</li></ul></section>
     <section><h3>How do I use it?</h3>
