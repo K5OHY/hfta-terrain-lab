@@ -38,7 +38,7 @@ async function photo([W, S, E, N], width, height) {
 /**
  * Draw area `d` into `box`. o: {color(dB) -> [r, g, b], pins: [{lat, lon, text, bad, spot}],
  * pick(place): called with a pin, or with {lat, lon, m: elevation in meters, db: score or null} for a click on the ground}.
- * Returns {auto, height(k), scores(on), satellite(on), say(text), north(), look(lat, lon), free()}.
+ * Returns {land(): the land itself, for stl.js, auto, height(k), scores(on), satellite(on), say(text), north(), look(lat, lon), free()}.
  */
 export async function open(box, d, o) {
   const { bounds: B, nx: NX, ny: NY, h: H } = await heights(d.id);
@@ -183,6 +183,14 @@ export async function open(box, d, o) {
 
   let asked = 0;
   return {
+    land: () => ({
+      at: (x, y) => at(x, y) / unit + lo, wide: w / unit, deep: dep / unit, stretch: ex,
+      outline(width, high) {
+        const p = new Path2D();
+        d.ring.forEach(([la, lon], i) => { const [x, y] = frac(la, lon); p[i ? "lineTo" : "moveTo"](x * width, y * high); });
+        p.closePath(); return p;
+      },
+    }),
     auto, height,
     scores(on) { scored = on; paint(); tex.needsUpdate = true; redraw(); },
     async satellite(on) {
