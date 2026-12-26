@@ -9,7 +9,7 @@
   <link rel="stylesheet" href="/static/vendor/leaflet/leaflet.css">
   <link rel="stylesheet" href="/static/style.css?v=21">
   <link rel="stylesheet" href="/static/workbench.css?v=15">
-  <link rel="stylesheet" href="/static/area.css?v=4">
+  <link rel="stylesheet" href="/static/area.css?v=5">
 </head>
 <body class="area-page">
 <header class="wb-top">
@@ -27,6 +27,7 @@
       <p class="caption" id="draw-hint">Move the map to your area first, then press Draw a box and drag across it.</p>
       <h2>2. Your antenna</h2>
       <div class="two"><label>Band<select id="band"></select></label><label>Height of the dipole<span class="unit-in"><input id="height" type="number" min="6" max="200" step="1" value="30"> ft</span></label></div>
+      <p class="only-note"><b>Horizontal antennas only.</b> Scores are for a dipole or another wire strung level, not for a vertical.</p>
       <h2>3. Where you want to be heard</h2>
       <div class="chips" id="regions" role="group" aria-label="Parts of the world"></div>
       <h2>4. How closely to look</h2>
@@ -48,7 +49,7 @@
       <div class="tree-warning" id="warning" hidden></div>
       <h3>Best spots</h3><ol class="spots" id="best"></ol>
       <h3>Spots to avoid</h3><ol class="spots" id="worst"></ol>
-      <p class="caption">Numbers are dB compared with the same antenna over flat ground, averaged over the places you picked. This looks at the land only. A good spot may be private or have no road to it.</p>
+      <p class="caption">Numbers are for a horizontal antenna, not a vertical: dB compared with the same antenna over flat ground, averaged over the places you picked. This looks at the land only. A good spot may be private or have no road to it.</p>
       <div class="row-inline wrap"><button class="btn small" id="csv">Download spots (spreadsheet)</button><button class="btn small" id="gpx">Download for GPS (GPX)</button><button class="btn small" id="get-stl">3D print it (STL)</button></div>
       <p class="caption" id="credit"></p>
     </section>

@@ -2,6 +2,8 @@
 
 See how the land around you helps or hurts your HF signal. Click a spot on a map, pick an antenna, band and height, and HF Terrain Lab shows what the ground does to your signal in the direction you aim, compared with flat ground.
 
+**For horizontal antennas only:** dipoles, other wires strung level, and Yagis. The results don't apply to verticals.
+
 **Try it now: https://hfta-lab.web.app** (nothing to install)
 
 ![One spot in the Guadalupe Mountains of Texas, aimed at the Pacific: the land adds 9.8 dB over flat ground](docs/one-spot.jpg)
