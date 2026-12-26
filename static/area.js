@@ -293,13 +293,13 @@ async function print3d(on) {
   const v = view3d, d = current;
   if (on && v) {
     try {
-      const m = await import("/static/stl.js?v=1");
+      const m = await import("/static/stl.js?v=2");
       if (v !== view3d) return;
       asking++; info3d();
       const name = d.name || sizeText(d.km2);
       $("stl").hidden = false;
       $("open-stl").setAttribute("aria-expanded", true);
-      const go = await m.panel($("stl").querySelector("div"), { ...v.land(), most: 5, stretched: (k) => { v.height(k); $("tall3d").value = k; }, name, credit: "K5OHY HF Terrain Lab", what: "area", file: `${name.normalize("NFD").replace(/[^\w]+/g, "-").toLowerCase()}` });
+      const go = await m.panel($("stl").querySelector("div"), { ...v.land(), most: 5, stretched: (k) => { v.height(k); $("tall3d").value = k; }, name, credit: "K5OHY HF Terrain Lab", file: `${name.normalize("NFD").replace(/[^\w]+/g, "-").toLowerCase()}` });
       if (v === view3d && !$("stl").hidden) followStretch = go;
       return;
     } catch (e) { console.error(e); on = false; }
