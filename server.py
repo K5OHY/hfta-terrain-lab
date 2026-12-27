@@ -216,7 +216,7 @@ def options():
 class AreaSettings(BaseModel):
     model_config = ConfigDict(allow_inf_nan=False)
     ring: list[tuple[float, float]] | None = Field(None, min_length=3, max_length=500)   # the outline: latitude, longitude
-    park: str = Field("", max_length=12)                    # or the number of a park, for its own outline
+    park: str = Field("", max_length=16)                    # or the number of a park or summit, for its own outline
     band: str = "20m"
     height_ft: float = Field(30, ge=6, le=200)
     regions: list[str] = Field(..., min_length=1, max_length=8)
@@ -243,8 +243,6 @@ def _area_plan(s: AreaSettings):
         raise HTTPException(400, "Unknown band.")
     if s.park:
         p = _park(s.park)
-        if not p["rings"]:
-            raise HTTPException(400, "There's no outline for this park yet. Draw around it instead.")
         s.name = s.name or f"{p['id']} {p['name']}"[:80]
         ring, park = p["rings"], p["id"]
     elif s.ring:
@@ -266,17 +264,19 @@ def _parks(fn, arg):
         return fn(arg)
     except parks.NoPark as e:
         raise HTTPException(404, str(e))
+    except area.ground.NotReached as e:
+        raise HTTPException(502, str(e))
 
 
 @app.get("/api/parks")
 def park_find(q: str = Query(..., max_length=80)):
-    """Parks by number or by words of their name."""
+    """Parks and summits by number or by words of their name."""
     return _parks(parks.find, q)
 
 
-@app.get("/api/park/{key}")
+@app.get("/api/park/{key:path}")
 def park_shape(key: str):
-    """A park's outline, roads and trails."""
+    """A park's outline, roads and trails, or a summit's activation zone."""
     return _park(key)
 
 

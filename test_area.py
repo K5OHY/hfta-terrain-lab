@@ -297,10 +297,49 @@ class Parks(unittest.TestCase):
     def test_numbers_and_names(self):
         self.assertEqual([parks.number(q) for q in ("us-0035", "K-0035", "US 0035", "ve 1234", "Austin")], ["US-0035", "US-0035", "US-0035", "CA-1234", None])
         P = [["FR-0001", "Big Forest", "FR-NOR"], ["US-0006", "Big Bend National Park", "US-TX"], ["US-0002", "Little Big Bend", "US-TX"]]
-        with mock.patch.object(parks, "_all", lambda: P):
+        with mock.patch.object(parks, "_all", lambda: P), mock.patch.object(parks, "_others", side_effect=parks.NoPark("offline")):
             self.assertEqual([p["id"] for p in parks.find("big")], ["US-0006", "US-0002", "FR-0001"])
             self.assertEqual([p["id"] for p in parks.find("K-0006")], ["US-0006"])
             self.assertEqual(parks.find("no such"), [])
+
+    def test_sota_and_wwff_lists(self):
+        sota = parks.read_sota(b"""SOTA Summits List (Date=27/12/2026)
+SummitCode,AssociationName,RegionName,SummitName,AltM,AltFt,GridRef1,GridRef2,Longitude,Latitude,Points,BonusPoints,ValidFrom,ValidTo
+W0/AA-001,USA - Test,Test,"Tall, Peak",2000,6562,-105,40,-105,40,10,0,01/01/2020,31/12/2099
+W0/AA-002,USA - Test,Test,Gone,2000,6562,-105,40,-105,40,10,0,01/01/2010,31/12/2015
+""")
+        self.assertEqual(sota, {"W0/AA-001": ("Tall, Peak", "USA - Test", 40, -105, 2000)})
+        wwff = parks.read_wwff(b"reference,status,name,program,latitude,longitude\nDLFF-0001,active,Forest,DLFF,48.9,13.4\nDLFF-0002,deleted,Old,DLFF,48,13\nDLFF-0003,active,Nowhere,DLFF,-,-\n")
+        self.assertEqual(wwff, {"DLFF-0001": ("Forest", "DLFF", 48.9, 13.4, None)})
+        self.assertEqual([parks.number(q) for q in ("w0/aa-001", "dlff-0001")], ["W0/AA-001", "DLFF-0001"])
+        with mock.patch.object(parks, "_all", lambda: []), mock.patch.object(parks, "_others", lambda k: sota if k == "SOTA" else wwff):
+            self.assertEqual([p["id"] for p in parks.find("tall peak")], ["W0/AA-001"])
+            p = parks.park.__wrapped__("dlff-0001")
+        self.assertEqual((p["shape"], p["lines"]), ("rough", None))
+        self.assertAlmostEqual(area.size_km2(p["rings"]), np.pi * parks.ROUGH_KM ** 2, delta=.1)
+
+    def test_activation_zone_of_a_cone(self):
+        """A cone that falls 1 m every 4 m, with a second top beyond a dip: the zone is a circle of 100 m around the first."""
+        class Cones(ground.Ground):
+            def __init__(self, w, s, e, n, pad=0, order=None, progress=None, sharp=False):
+                self.src = np.full((1, 1), ground.ORDER.index("usgs"), np.uint8)
+
+            def index(self, lat, lon):
+                return np.zeros(len(lat), int), np.zeros(len(lat), int)
+
+            def at(self, lat, lon):
+                x, y = (lon + 105) * 111320 * np.cos(np.radians(40)), (lat - 40) * 111320
+                return 1000 - np.minimum(np.hypot(x, y), np.hypot(x - 400, y)) / 4
+
+        with mock.patch.object(ground, "Ground", Cones):
+            rings, top, bare = parks.zone(40.0003, -105, 1000)      # listed 33 m off
+            sharp = parks.zone(40, -105, 1010)[0]                   # the map is 10 m short of the real top
+        w, s, e, n = area.bounds(rings)
+        self.assertEqual((len(rings), bare), (1, True))
+        self.assertAlmostEqual(area.size_km2(rings), np.pi * .1 ** 2, delta=.0015)
+        self.assertAlmostEqual((n - s) * 111320, 200, delta=12)
+        self.assertAlmostEqual(area.size_km2(sharp), np.pi * .06 ** 2, delta=.0015)
+        self.assertLess(abs(top[0] - 40) + abs(top[1] + 105), 1e-4)
 
     def test_holes_and_islands(self):
         at = np.array([40.08, 40, 40, 40]), np.array([-100, -100, -99.7, -99.8])

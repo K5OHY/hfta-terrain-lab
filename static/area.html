@@ -9,7 +9,7 @@
   <link rel="stylesheet" href="/static/vendor/leaflet/leaflet.css">
   <link rel="stylesheet" href="/static/style.css?v=21">
   <link rel="stylesheet" href="/static/workbench.css?v=24">
-  <link rel="stylesheet" href="/static/area.css?v=10">
+  <link rel="stylesheet" href="/static/area.css?v=11">
 </head>
 <body class="area-page">
 <header class="wb-top">
@@ -24,7 +24,7 @@
     <section id="setup" class="card">
       <h2>1. Mark the area</h2>
       <div class="row-inline"><button class="btn primary" id="draw-box" aria-pressed="false">Draw a box</button><button class="btn" id="draw-line" aria-pressed="false">Draw an outline</button></div>
-      <form id="find-park" class="find-park"><input id="park" type="text" placeholder="Or a US or Canada park: name or number" aria-label="Park name or number"><button class="btn">Find</button></form>
+      <form id="find-park" class="find-park"><input id="park" type="text" placeholder="Or a park or summit: POTA, WWFF, SOTA" aria-label="Park or summit, by name or number"><button class="btn">Find</button></form>
       <ul class="parks" id="parks"></ul>
       <p class="caption" id="draw-hint">Move the map to your area first, then press Draw a box and drag across it.</p>
       <h2>2. Your antenna</h2>
@@ -82,6 +82,6 @@
   </div>
 </main>
 <script src="/static/vendor/leaflet/leaflet.js"></script>
-<script src="/static/area.js?v=11"></script>
+<script src="/static/area.js?v=12"></script>
 </body>
 </html>
