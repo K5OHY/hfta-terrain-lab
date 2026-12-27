@@ -800,7 +800,7 @@ def options():
 
 def find(q):
     lat, lon, label = places.find(q)   # ValueError if nothing matches
-    return {"lat": round(lat, 5), "lon": round(lon, 5), "label": label}
+    return {"lat": round(lat, 5), "lon": round(lon, 5), "label": label, "point": places.coordinates(q) is not None}
 
 
 # There are no statistics for China or the Caribbean. Beijing goes with Japan, the

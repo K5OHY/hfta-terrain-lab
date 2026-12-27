@@ -107,8 +107,23 @@ $("find").onsubmit = async (e) => {
   if (!q) return;
   fail();
   if (/^([a-z0-9]{1,2}-\d{4,5}|[a-z0-9]{1,4}ff-\d{4}|[a-z0-9]{1,4}\/[a-z]{2}-\d{3})$/i.test(q)) { if (!$("setup").hidden) { usePark(q); return; } }
-  try { const p = await api("/api/find?q=" + encodeURIComponent(q)); map.setView([p.lat, p.lon], 14); } catch (err) { $("setup").hidden ? alertLine(err.message) : fail(err); }
+  goTo(q);
 };
+let here = null;                                           // the ring around pasted coordinates
+/** Shows a place. Coordinates get the area around them, about 20 miles across, with a ring on the spot. */
+async function goTo(q) {
+  try {
+    const p = await api("/api/find?q=" + encodeURIComponent(q));
+    if (here) { map.removeLayer(here); here = null; }
+    map.setView([p.lat, p.lon], p.point ? 12 : 14);
+    if (!S.ring && !mode) draw(null);
+    if (!p.point) return;
+    here = L.circleMarker([p.lat, p.lon], { radius: 9, color: "#f0a63a", weight: 3, fillOpacity: 0, interactive: false }).addTo(map).bindTooltip(p.label, { permanent: true, direction: "top", offset: [0, -9] });
+    if (!S.ring && !mode) $("draw-hint").textContent = `The ring is ${p.label}. Press Draw a box and drag across the area you want.`;
+  } catch (err) { $("setup").hidden ? alertLine(err.message) : fail(err); }
+}
+/** Pasted coordinates, not a park number such as S5-0001. */
+const isCoords = (q) => /^[-+\d\s.,;:°º˚'"′″’”()−–NSEW]+$/i.test(q) && /\d.*[\s,;°NSEW].*\d/i.test(q) || /^(geo:|lat|https?:)/i.test(q);
 let peak = null;                                           // the marker on a summit
 /** Marks a park by its outline or a rough circle, or a summit by its activation zone. */
 async function usePark(id) {
@@ -134,6 +149,7 @@ $("find-park").onsubmit = async (e) => {
   e.preventDefault();
   const q = $("park").value.trim();
   if (!q) return;
+  if (isCoords(q)) { fail(); $("parks").replaceChildren(); draw(null); goTo(q); return; }
   fail(); $("parks").replaceChildren(); $("draw-hint").textContent = "Searching. The first time takes longer, to get the lists…";
   try {
     const found = await api("/api/parks?q=" + encodeURIComponent(q));
