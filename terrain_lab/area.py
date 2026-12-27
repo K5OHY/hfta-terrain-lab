@@ -465,6 +465,7 @@ class Job:
         self.took = round(time.time() - self.started, 1)
         if self.status == "done":
             try:
+                SAVED.mkdir(parents=True, exist_ok=True)   # not there yet on a computer's first run
                 if self.each is not None:
                     _file(self.id).with_suffix(".bin").write_bytes(self.each.tobytes())
                 save(self.state())

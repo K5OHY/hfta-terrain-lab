@@ -91,26 +91,49 @@ jobs:
           pgrep -q oahd || softwareupdate --install-rosetta --agree-to-license
           tar -xzf hf-terrain-lab.tar.gz
           python tools/desktop/check.py HF-Terrain-Lab/HF-Terrain-Lab
+  # Windows and Linux go up as soon as they pass. GitHub is often short of Apple chip machines, so the release
+  # starts with the previous version's Mac copy (the download links always point at the newest release), and
+  # release-mac swaps in the new one once it has run on an Apple chip.
   release:
     if: inputs.publish != ''
-    needs: [build, apple-chip]
+    needs: build
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
       - uses: actions/download-artifact@v4
         with: {path: got}
-      - name: Publish
+      - name: Publish Windows and Linux
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           VERSION: ${{ inputs.publish }}
         run: |
           (cd got/hf-terrain-lab-windows && zip -qr ../../HF-Terrain-Lab-Windows.zip HF-Terrain-Lab)
-          mv got/hf-terrain-lab-mac/hf-terrain-lab.tar.gz HF-Terrain-Lab-Mac.tar.gz
           mv got/hf-terrain-lab-linux/hf-terrain-lab.tar.gz HF-Terrain-Lab-Linux.tar.gz
+          OLD=$(gh release view --json tagName --jq .tagName)
+          gh release download "$OLD" -p HF-Terrain-Lab-Mac.tar.gz
           ls -l HF-*
           gh release create "$VERSION" HF-* --target "$GITHUB_SHA" --title "HF Terrain Lab ${VERSION#v}" \
+            --notes "Ready to run on Windows and Linux. The steps are on the [front page](https://github.com/$GH_REPO#run-it-on-your-own-computer). The Mac download here is still an earlier version (from the $OLD release) until the new one has been tested."
+  release-mac:
+    if: inputs.publish != ''
+    needs: [release, apple-chip]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with: {name: hf-terrain-lab-mac}
+      - name: Publish Mac
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          VERSION: ${{ inputs.publish }}
+        run: |
+          mv hf-terrain-lab.tar.gz HF-Terrain-Lab-Mac.tar.gz
+          gh release upload "$VERSION" HF-Terrain-Lab-Mac.tar.gz --clobber
+          gh release edit "$VERSION" \
             --notes "Ready to run on Windows, Mac and Linux. The steps are on the [front page](https://github.com/$GH_REPO#run-it-on-your-own-computer)."
   # An engine built for the Apple chip itself can't use the Intel math unit the original relies on.
   # This only reports how far its answers are from the recorded ones, so it doesn't fail the run.
