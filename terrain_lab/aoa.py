@@ -77,6 +77,10 @@ def regions_from(lat, lon, long_path=False):
     return out
 
 
+def _is_near(lat, lon, region):
+    return region in REGION_CENTERS and _km(lat, lon, *REGION_CENTERS[region]) < NEAR_KM
+
+
 def path_name(region, long_path=False):
     return REGION_NAMES[region] + (" (long path)" if long_path else "")
 
@@ -107,8 +111,11 @@ def distribution(lat, lon, region, band, long_path=False):
     """Percent of open time per 1° elevation bin (1..N°) for this station, region and band.
 
     Bilinear interpolation between the four surrounding grid cells (longitude wraps).
-    Returns None when there is no grid or no statistics for this region here.
+    Returns None when there is no grid or no statistics for this region here, and for
+    the long path to a region the station is in or next to.
     """
+    if long_path and _is_near(lat, lon, region):
+        return None
     g = _grid(long_path)
     if g is None or region not in g["regions"] or band not in g["bands"]:
         return None
@@ -183,6 +190,8 @@ def report(lat, lon, brg, band, gain, flat, angles, region=None, long_path=False
     if reg is None:
         return {**base, "note": "The beam doesn't point at one of the target regions. Pick one to score this heading."}
     pct = distribution(lat, lon, reg, band, long_path)
+    if pct is None and long_path and _is_near(lat, lon, reg):
+        return {**base, "note": f"You're in or close to this region ({REGION_NAMES[reg]}), so there's no long-path score for it. Switch to the short path to score it."}
     if pct is None:
         return {**base, "note": f"No arrival-angle statistics for {path_name(reg, long_path)} from here on {band}."}
     fom_t, used = figure_of_merit(gain, angles, pct)
@@ -197,6 +206,7 @@ def report(lat, lon, brg, band, gain, flat, angles, region=None, long_path=False
         **base,
         "region_name": path_name(reg, long_path),
         "off_beam_deg": off,
+        "near": _is_near(lat, lon, reg),
         "pct": [round(float(v), 2) for v in pct],
         "angles": list(range(1, len(pct) + 1)),
         "fom_terrain_dbi": None if fom_t is None else round(fom_t, 2),
