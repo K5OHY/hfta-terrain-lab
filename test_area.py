@@ -243,6 +243,12 @@ class WholeRun(unittest.TestCase):
             self.assertEqual(s["warning"]["off_db"], 3.2)
             self.assertEqual(area.load(s["id"])["best"], s["best"])
             self.assertEqual(area.saved()[0]["name"], "ridge")
+            paths = s["points"] * len(s["targets"])
+            self.assertEqual(s["work"], {"paths": paths, "heights": paths * 148, "strengths": paths * 140})
+            self.assertGreater(s["ground"]["points"], 0)
+            old = {k: v for k, v in s.items() if k != "work"}          # saved by an earlier version
+            area.save(old)
+            self.assertEqual(area.load(s["id"])["work"], s["work"])
 
 
 if __name__ == "__main__":
