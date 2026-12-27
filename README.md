@@ -20,11 +20,11 @@ Check all 72 directions at once. Bars pointing outward mean the land helps that 
 
 ## Where should you set up?
 
-**Analyze an area** scores every spot in an area you draw, anywhere in the world, and marks the best and worst places. Pick how closely to look, from Quick to Ultra fine, and it tells you how long each one will take. It uses all of your computer's processor cores, so this part runs on [your own computer](#run-it-on-your-own-computer): Windows, Mac or Linux.
+**Analyze an area** scores every spot in an area you draw, anywhere in the world, or in a US or Canada POTA park you pick by name or number, and marks the best and worst places. Pick how closely to look, from Quick to Ultra fine, and it tells you how long each one will take. It uses all of your computer's processor cores, so this part runs on [your own computer](#run-it-on-your-own-computer): Windows, Mac or Linux.
 
 ![84 square miles of the Guadalupe Mountains, 27,048 spots scored in Fine mode in about 3 minutes](docs/area-map.jpg)
 
-See it in 3D, turn it around, and click any spot to score it toward each part of the world. Turn on **Trails and camps** to see hiking trails, camping areas, peaks and water, with the satellite photo under them if you like. You can also download the land as an STL file for a 3D printer.
+See it in 3D, turn it around, and click any spot to score it toward each part of the world. Turn on **Trails and camps** to see hiking trails, camping areas, peaks and water, with the satellite photo under them if you like. **Color roads and trails by score** shows the best places you can drive or hike to. You can also download the land as an STL file for a 3D printer.
 
 ![The same area in 3D, with the best spots and the ones to avoid marked](docs/area-3d.jpg)
 

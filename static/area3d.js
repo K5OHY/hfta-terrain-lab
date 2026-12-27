@@ -1,10 +1,15 @@
 // 3D view of a finished area: its elevation with the scores laid over it, and the best and worst spots.
 import * as T from "./vendor/three/three.module.min.js";
 import { OrbitControls } from "./vendor/three/OrbitControls.js";
+import { LineSegments2 } from "./vendor/three/LineSegments2.js";
+import { LineSegmentsGeometry } from "./vendor/three/LineSegmentsGeometry.js";
+import { LineMaterial } from "./vendor/three/LineMaterial.js";
 
 const PIC = 2048;                                          // width of the picture on the ground, in pixels
 const PLAIN = [[0, 74, 92, 84], [.35, 108, 116, 92], [.7, 142, 130, 108], [1, 186, 180, 168]];      // drawn land, low to high
 const SKY = "#0e151c";
+
+const rings = (d) => (typeof d.ring[0][0] === "number" ? [d.ring] : d.ring);      // a park can have several outlines, with holes and islands
 
 /** Elevation of the area and a margin around it, or of the box [west, south, east, north], from the app: {bounds, nx, ny, h}. */
 async function heights(id, box) {
@@ -36,9 +41,11 @@ async function photo([W, S, E, N], width, height) {
 }
 
 /**
- * Draw area `d` into `box`. o: {color(dB) -> [r, g, b], pins: [{lat, lon, text, bad, spot}],
+ * Draw area `d` into `box`. o: {color(dB) -> [r, g, b], pins: [{lat, lon, text, kind: "bad", "road", "trail" or none, spot}],
  * pick(place): called with a pin, or with {lat, lon, m: elevation in meters, db: score or null} for a click on the ground}.
- * Returns {land(): the land itself, for stl.js, auto, height(k), scores(on), satellite(on), trails(module, data) or trails() for none, say(text), north(), look(lat, lon), free()}.
+ * o.aims: [{deg, text, line}], headings to point out: line for one long arrow from the best spot, else a short one at the edge.
+ * o.keep: an element their labels stay off. o.turn(deg): called with the way the view faces.
+ * Returns {face(deg): turn that way, target({cells, pins, aims}): the same view scored toward somewhere else, land(): the land itself, for stl.js, auto, height(k), scores(on), satellite(on), trails(module, data, bands) with either left out, bands: roads and trails by score, say(text), north(), look(lat, lon), free()}.
  */
 export async function open(box, d, o) {
   const { bounds: B, nx: NX, ny: NY, h: H } = await heights(d.id);
@@ -66,17 +73,18 @@ export async function open(box, d, o) {
     const t = (H[i] - lo) / span, n = Math.max(1, PLAIN.findIndex((p) => p[0] >= t)), a = PLAIN[n - 1], b = PLAIN[n], f = (t - a[0]) / (b[0] - a[0]);
     return [1, 2, 3].map((c) => a[c] + (b[c] - a[c]) * f).concat(255);
   });
-  const tint = small(d.nx, d.ny, (i) => (d.cells[i] === null ? null : [...o.color(d.cells[i] / 10), 255]));
+  let cells = o.cells;
+  const shade = () => small(d.nx, d.ny, (i) => (cells[i] === null ? null : [...o.color(cells[i] / 10), 255]));
+  let tint = shade();
   let sky = null, scored = true;
-  let trails = null, board = null;                          // trails, camps and peaks (trails.js), while they are shown
+  let ways = [], board = null;                              // trails, and the signs of camps and peaks (trails.js), while they are shown
   const paint = () => {
     g.globalAlpha = 1; g.imageSmoothingEnabled = true; g.imageSmoothingQuality = "high";
     g.drawImage(sky || land, 0, 0, pic.width, pic.height);
     const [x0, y0] = frac(d.bounds[3], d.bounds[0]), [x1, y1] = frac(d.bounds[1], d.bounds[2]);
     if (scored) { g.globalAlpha = sky ? .5 : .8; g.imageSmoothingEnabled = false; g.drawImage(tint, x0 * pic.width, y0 * pic.height, (x1 - x0) * pic.width, (y1 - y0) * pic.height); g.globalAlpha = 1; }
-    g.beginPath(); for (const [la, lon] of d.ring) { const [x, y] = frac(la, lon); g.lineTo(x * pic.width, y * pic.height); } g.closePath();
+    g.beginPath(); for (const q of rings(d)) { q.forEach(([la, lon], i) => { const [x, y] = frac(la, lon); g[i ? "lineTo" : "moveTo"](x * pic.width, y * pic.height); }); g.closePath(); }
     g.lineWidth = 5; g.strokeStyle = "#f0a63a"; g.stroke();
-    if (trails) trails.m.draw(g, trails.data, (la, lo) => { const [x, y] = frac(la, lo); return [x * pic.width, y * pic.height]; }, Math.max(pic.width, pic.height) / 560);
   };
   paint();
 
@@ -94,7 +102,7 @@ export async function open(box, d, o) {
   const P = geo.attributes.position;
   for (let i = 0; i < P.count; i++) P.setY(i, (H[i] - lo) * unit);
   geo.computeVertexNormals();
-  const ground = new T.Mesh(geo, new T.MeshLambertMaterial({ map: tex })); block.add(ground);
+  const ground = new T.Mesh(geo, new T.MeshLambertMaterial({ map: tex, polygonOffset: true, polygonOffsetFactor: 2, polygonOffsetUnits: 2 })); block.add(ground);
   const rim = [], side = [], ix = [], edge = (i, j) => { const q = j * NX + i; rim.push([P.getX(q), P.getY(q), P.getZ(q)]); };      // the cut edge of the block
   for (let i = 0; i < NX; i++) edge(i, NY - 1);
   for (let j = NY - 1; j >= 0; j--) edge(NX - 1, j);
@@ -116,9 +124,36 @@ export async function open(box, d, o) {
     return { p, m, e, y0 };
   };
   const erase = (q) => { scene.remove(q.m); q.m.traverse((c) => { c.geometry?.dispose(); c.material?.dispose(); }); q.e.remove(); };
-  const marks = o.pins.map((p) => mark(p, p.bad ? "bad" : "", p.bad ? "#ff9d6e" : "#7fe3c4"));
+  const pin = (p) => mark(p, p.kind || "", { bad: "#ff9d6e", road: "#8fc7ff", trail: "#ffe45c" }[p.kind] || "#7fe3c4"), marks = o.pins.map(pin);
   const drop = (p) => { if (here) { erase(here); marks.splice(marks.indexOf(here), 1); here = null; } if (p) marks.push(here = mark(p, "here", "#f0a63a")); redraw(); };
-  const height = (v) => { ex = v; block.scale.y = v; for (const q of marks) q.m.position.y = q.y0 * v + .15; redraw(); };
+  // Which way the targets lie. One target gets a long level arrow on the best spot's pole, clear of the land under it; several get a short one each at the edge.
+  const arrows = (pins, aims) => aims.map(({ deg, text, line }) => {
+    const s = Math.sin(deg * Math.PI / 180), c = -Math.cos(deg * Math.PI / 180), one = line && pins[0], from = one ? frac(one.lat, one.lon) : [.5, .5], long = one ? 24 : 8, g = new T.Group();
+    let x0 = (from[0] - .5) * w, z0 = (from[1] - .5) * dep;
+    if (!one) { const t = 1.5 + Math.min(w / 2 / Math.abs(s || 1e-9), dep / 2 / Math.abs(c || 1e-9)); x0 = s * t; z0 = c * t; }
+    const part = (geo, y) => {
+      for (const more of [0, .16]) {                        // a dark copy, a little larger and inside out, makes the outline
+        const m = new T.Mesh(geo(more), more ? new T.MeshBasicMaterial({ color: "#0b1219", side: T.BackSide }) : new T.MeshLambertMaterial({ color: "#f0a63a", emissive: "#7a4a08" }));
+        m.position.y = y; g.add(m);
+      }
+    };
+    part((e) => new T.CylinderGeometry(.4 + e, .4 + e, long - 4 + 2 * e, 20), (long - 4) / 2); part((e) => new T.ConeGeometry(1.4 + 2 * e, 4 + 3 * e, 28), long - 2);
+    g.quaternion.setFromUnitVectors(new T.Vector3(0, 1, 0), new T.Vector3(s, 0, c)); scene.add(g);
+    const stem = new T.Mesh(new T.CylinderGeometry(.13, .13, 1, 8), new T.MeshBasicMaterial({ color: "#f0a63a" })); stem.visible = !!one; scene.add(stem);
+    const e = document.createElement("b"); e.className = "tag3d aim"; e.textContent = text; box.append(e);
+    return { g, stem, e, tail: new T.Vector3(), tip: new T.Vector3(), rise(v) {
+      let y = 1.2;
+      if (one) {
+        const base = at(...from) * v; y = base + 5;
+        for (let k = 0; k <= long + 2; k++) { const X = (x0 + s * k) / w + .5, Z = (z0 + c * k) / dep + .5; if (X >= 0 && X <= 1 && Z >= 0 && Z <= 1) y = Math.max(y, at(X, Z) * v + 2); }
+        stem.scale.y = y - base; stem.position.set(x0, (y + base) / 2, z0);
+      }
+      g.position.set(x0, y, z0); this.tail.set(x0, y, z0); this.tip.set(x0 + s * (long + .8), y, z0 + c * (long + .8));
+    } };
+  });
+  const unaim = (a) => { for (const q of [a.g, a.stem]) { scene.remove(q); q.traverse((c) => { c.geometry?.dispose(); c.material?.dispose(); }); } a.e.remove(); };
+  let aims = arrows(o.pins, o.aims);
+  const height = (v) => { ex = v; block.scale.y = v; for (const q of marks) q.m.position.y = q.y0 * v + .15; for (const a of aims) a.rise(v); for (const l of ways) l.position.y = .06 / v; redraw(); };
   height(auto);
   const sides = [["N", 0, -1], ["E", 1, 0], ["S", 0, 1], ["W", -1, 0]].map(([t, x, z]) => {
     const e = document.createElement("b"); e.className = "side3d" + (t === "N" ? " n" : ""); e.textContent = t; box.append(e);
@@ -151,7 +186,9 @@ export async function open(box, d, o) {
     if (!cam.matrixWorld.equals(seen)) { seen.copy(cam.matrixWorld); redraw(); }
     if (--due < 0) return;
     for (const { m } of marks) { const t = Math.min(1, cam.position.distanceTo(m.position) / 45); m.scale.setScalar(t); }
+    for (const { g } of aims) { const t = Math.min(1, cam.position.distanceTo(g.position) / 45); g.scale.set(t, 1, t); }
     R.render(scene, cam);
+    o.turn((Math.atan2(ctl.target.x - X, Z - ctl.target.z) * 180 / Math.PI + 360) % 360);
     for (const s of sides) { v.copy(s.at).project(cam); s.e.hidden = v.z > 1; place(s.e, (v.x + 1) / 2 * BW, (1 - v.y) / 2 * BH, "-50%"); }
     const put = [];
     for (const q of marks) {
@@ -161,6 +198,18 @@ export async function open(box, d, o) {
       const x = (v.x + 1) / 2 * BW; let y = (1 - v.y) / 2 * BH; q.wide ||= q.e.offsetWidth;
       for (const p of put) if (Math.abs(p.x - x) < (p.wide + q.wide) / 2 + 2 && Math.abs(p.y - y) < 25) y = p.y - 25;      // keep labels off each other
       put.push({ x, y, wide: q.wide }); place(q.e, x, y, "-100%");
+    }
+    const off = o.keep.getBoundingClientRect(), home = box.getBoundingClientRect(), left = off.width ? off.left - home.left : BW, low = off.bottom - home.top;
+    for (const a of aims) {                                 // just past the point of the arrow, on the screen, and off the world map and the other labels
+      v.copy(a.tail).project(cam); const tx = (v.x + 1) / 2 * BW, ty = (1 - v.y) / 2 * BH, behind = v.z > 1;
+      v.copy(a.tip).project(cam); a.e.hidden = v.z > 1 || Math.abs(v.x) > 1.3 || Math.abs(v.y) > 1.15;
+      if (a.e.hidden) continue;
+      const half = (a.wide ||= a.e.offsetWidth) / 2 + 6; let x = (v.x + 1) / 2 * BW, y = (1 - v.y) / 2 * BH, p = x - tx, q = y - ty; const l = Math.hypot(p, q);
+      if (behind || l < 8) { p = 0; q = 1; } else { p /= l; q /= l; }
+      const past = Math.min(half / Math.max(Math.abs(p), .01), 18 / Math.max(Math.abs(q), .01));
+      y = Math.max(72, Math.min(BH - 48, y + q * past)); x = Math.max(half, Math.min((y < low + 20 ? left : BW) - half, x + p * past));
+      for (const u of [...put].sort((c, d) => c.y - d.y)) if (Math.abs(u.x - x) < half + u.wide / 2 && Math.abs(u.y - 12 - y) < 25) y = u.y + 14;
+      put.push({ x, y: y + 12, wide: a.wide }); place(a.e, x, y, "-50%");
     }
     board?.place(({ p }) => {                               // signs of trails and camps give way to the scores' labels
       const [x, y] = frac(p.lat, p.lon); if (x < 0 || x > 1 || y < 0 || y > 1) return null;
@@ -184,12 +233,56 @@ export async function open(box, d, o) {
     if (near) { drop(null); o.pick(near.p); return; }
     const x = hit.point.x / w + .5, y = hit.point.z / dep + .5, lat = B[3] - y * (B[3] - B[1]), lon = B[0] + x * (B[2] - B[0]);
     const [bw, bs, be, bn] = d.bounds, i = Math.floor((lon - bw) / (be - bw) * d.nx), j = Math.floor((bn - lat) / (bn - bs) * d.ny);
-    const c10 = i >= 0 && j >= 0 && i < d.nx && j < d.ny ? d.cells[j * d.nx + i] : null, q = { lat, lon, m: at(x, y) / unit + lo, db: c10 === null ? null : c10 / 10 };
+    const c10 = i >= 0 && j >= 0 && i < d.nx && j < d.ny ? cells[j * d.nx + i] : null, q = { lat, lon, m: at(x, y) / unit + lo, db: c10 === null ? null : c10 / 10 };
     drop({ ...q, text: o.label(q) }); o.pick(q);
   });
 
+  const DRAWN = [[true, 2.4, "#0a1218"], [false, 3.2, "#0a1218"], [true, 1.1, "#e3c08f"], [false, 1.6, "#ffe45c"]];      // dirt tracks or not, width on the screen, color
+  const cell = Math.max(w / (NX - 1), dep / (NY - 1)), in1 = (q) => q >= 0 && q <= 1;
+  const laid = (to, line) => {                              // a line laid on the land, added to `to` as pairs of points
+    let last = null;
+    const step = (x, y) => { const p = in1(x) && in1(y) ? [(x - .5) * w, at(x, y), (y - .5) * dep] : null; if (p && last) to.push(...last, ...p); last = p; };
+    line.forEach(([la, lo], i) => {
+      const [x, y] = frac(la, lo);
+      if (!i) { step(x, y); return; }
+      const [x0, y0] = frac(...line[i - 1]), n = Math.min(400, Math.max(1, Math.ceil(Math.hypot((x - x0) * w, (y - y0) * dep) / cell)));
+      for (let k = 1; k <= n; k++) step(x0 + (x - x0) * k / n, y0 + (y - y0) * k / n);
+    });
+    return to;
+  };
+  let order = 0;
+  const lay = (pts, width, color) => {                      // as thin close up as far away
+    if (!pts.length) return;
+    const l = new LineSegments2(new LineSegmentsGeometry().setPositions(pts), new LineMaterial({ color, linewidth: width, transparent: true, depthWrite: false, fog: true }));
+    l.renderOrder = ++order; l.frustumCulled = false; l.position.y = .06 / ex; block.add(l); ways.push(l);
+  };
+  const lines = (trails, bands) => {                        // trails in their own colors, or roads and trails by score: [color, lines] each
+    for (const l of ways) { block.remove(l); l.geometry.dispose(); l.material.dispose(); }
+    ways = []; order = 0;
+    if (bands) {
+      const all = bands.map(([color, list]) => [color, list.reduce(laid, [])]);
+      for (const [, pts] of all) lay(pts, 5, "#0a1218");
+      for (const [color, pts] of all) lay(pts, 3, color);
+    } else if (trails) {
+      const pts = { true: [], false: [] };
+      for (const t of trails) laid(pts[t.track], t.line);
+      for (const [track, width, color] of DRAWN) lay(pts[track], width, color);
+    }
+  };
+
   let asked = 0;
   return {
+    face(deg = 0) {                                         // look that way from the same distance and tilt
+      const a = cam.position.clone().sub(ctl.target), r = Math.hypot(a.x, a.z), k = deg * Math.PI / 180;
+      cam.position.set(ctl.target.x - r * Math.sin(k), cam.position.y, ctl.target.z + r * Math.cos(k)); ctl.update();
+    },
+    target(to) {
+      cells = to.cells; tint = shade(); paint(); tex.needsUpdate = true;
+      for (const q of marks.splice(0)) if (q !== here) erase(q);
+      marks.push(...to.pins.map(pin)); if (here) marks.push(here);
+      for (const a of aims) unaim(a);
+      aims = arrows(to.pins, to.aims); height(ex);
+    },
     land: () => ({
       wide: w / unit, deep: dep / unit, stretch: () => ex,
       async heights([x0, y0, x1, y1], n) {
@@ -204,12 +297,12 @@ export async function open(box, d, o) {
       },
       outline(width, high) {
         const p = new Path2D();
-        d.ring.forEach(([la, lon], i) => { const [x, y] = frac(la, lon); p[i ? "lineTo" : "moveTo"](x * width, y * high); });
-        p.closePath(); return p;
+        for (const q of rings(d)) { q.forEach(([la, lon], i) => { const [x, y] = frac(la, lon); p[i ? "lineTo" : "moveTo"](x * width, y * high); }); p.closePath(); }
+        return p;
       },
     }),
     auto, height,
-    trails(m, data) { board?.free(); board = null; trails = data ? { m, data } : null; if (data) board = m.board(box, m.signs(data)); paint(); tex.needsUpdate = true; redraw(); },
+    trails(m, data, bands) { board?.free(); board = null; lines(data?.trails, bands); if (data) board = m.board(box, m.signs(data)); redraw(); },
     scores(on) { scored = on; paint(); tex.needsUpdate = true; redraw(); },
     async satellite(on) {
       const n = ++asked, got = on ? await photo(B, pic.width, pic.height) : null;
@@ -223,7 +316,7 @@ export async function open(box, d, o) {
       a.setLength(Math.min(a.length(), 38)); ctl.target.copy(to); cam.position.copy(to).add(a); drop(null);
     },
     free() {
-      live = false; board?.free(); watch.disconnect(); ctl.dispose();
+      live = false; board?.free(); lines(null); for (const a of aims) unaim(a); watch.disconnect(); ctl.dispose();
       for (const q of marks) erase(q);
       for (const s of sides) s.e.remove();
       geo.dispose(); wall.dispose(); tex.dispose(); ground.material.dispose(); R.dispose(); R.forceContextLoss(); R.domElement.remove();

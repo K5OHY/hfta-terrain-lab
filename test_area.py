@@ -1,4 +1,6 @@
 """Analyze an area: the parts that need no network. Run: python -m unittest test_area"""
+import gzip
+import json
 import os
 import tempfile
 import time
@@ -7,7 +9,7 @@ from unittest import mock
 
 import numpy as np
 
-from terrain_lab import area, ground
+from terrain_lab import area, ground, parks
 
 ALL = list(area.aoa.REGION_NAMES)
 
@@ -169,7 +171,11 @@ class OneSpot(unittest.TestCase):
         with mock.patch.object(ground, "block", lambda bx, by, order=None: (flat, np.full(flat.shape, ground.ORDER.index("usgs"), np.uint8), {})), \
                 mock.patch.object(ground, "cover", lambda bx, by: np.zeros(flat.shape, np.uint8)):
             s = area.spot(self.area(), 40.01, -100.01)
+            d = self.area()
+            d["targets"], _ = area.targets(40, -100, "20m", ["EU", "POP"])
+            quick = area.spots(d, [(40.01, -100.01), (39.99, -100)])
         self.assertEqual((s["db"], s["each"], s["ground_ft"], s["off_db"]), (0, {"EU": 0, "JA": 0}, 984, None))
+        self.assertEqual([q["each"] for q in quick], [{"EU": 0, "POP": 0}] * 2)
 
     def test_water_and_places_outside_are_explained(self):
         sea = np.zeros((ground.BLOCK, ground.BLOCK), np.float32)
@@ -243,12 +249,90 @@ class WholeRun(unittest.TestCase):
             self.assertEqual(s["warning"]["off_db"], 3.2)
             self.assertEqual(area.load(s["id"])["best"], s["best"])
             self.assertEqual(area.saved()[0]["name"], "ridge")
+            raw = np.frombuffer(area.toward(s["id"]), np.int8).reshape(2, -1)       # each target's own map averages to the shown one
+            cells = np.array([np.nan if c is None else c for c in s["cells"]])
+            self.assertTrue(((raw[0] == area.NONE) == np.isnan(cells)).all())
+            self.assertLess(np.nanmax(np.abs(np.where(np.abs(raw).max(0) < 127, raw.mean(0) - cells, 0))), 1.6)
+            for k in ("EU", "JA"):
+                top = [x["each"][k] for x in s["by"][k]["best"]]
+                self.assertEqual(top, sorted(top, reverse=True))
+                self.assertGreater(top[0], s["by"][k]["worst"][0]["each"][k])
             paths = s["points"] * len(s["targets"])
             self.assertEqual(s["work"], {"paths": paths, "heights": paths * 148, "strengths": paths * 140})
             self.assertGreater(s["ground"]["points"], 0)
             old = {k: v for k, v in s.items() if k != "work"}          # saved by an earlier version
             area.save(old)
             self.assertEqual(area.load(s["id"])["work"], s["work"])
+
+
+class Parks(unittest.TestCase):
+    """Park files, outlines in several pieces and the US population target, without the network."""
+    HOLED = [box(40, -100, .1), box(40, -100, .05), box(40, -99.7, .05)]      # a square with a hole, and an island
+
+    @staticmethod
+    def file(bb, lines):
+        """A park file as pota-terrain writes it: lines are (kind, [(x, y), ...]) on its grid."""
+        out = bytearray()
+        for kind, pts in lines:
+            v, x, y = [4 * len(pts) + kind], 0, 0
+            for a, b in pts:
+                v += [2 * (a - x) if a >= x else -2 * (a - x) - 1, 2 * (b - y) if b >= y else -2 * (b - y) - 1]
+                x, y = a, b
+            for n in v:
+                while n > 127:
+                    out.append(n & 127 | 128)
+                    n >>= 7
+                out.append(n)
+        head = json.dumps({"bb": bb, "n": len(lines)}).encode()
+        return len(head).to_bytes(2, "little") + head + bytes(out)
+
+    def test_reads_the_widest_view(self):
+        near = self.file([-100, 40, -99, 41], [(0, [(0, 0), (9, 0), (9, 9), (0, 0)])])
+        wide = self.file([-102, 40, -100, 41], [(0, [(0, 0), (2880, 0), (2880, 1840), (0, 1840), (0, 0)]), (1, [(1440, 920), (0, 0)]), (2, [(5, 5), (300, 5)])])
+        rings, lines = parks.read(gzip.compress(near + wide))
+        self.assertEqual(rings, [[[41, -102], [41, -100], [40, -100], [40, -102]]])
+        self.assertEqual([q["road"] for q in lines], [True, False])
+        self.assertEqual(lines[0]["line"], [[40.5, -101], [41, -102]])
+
+    def test_numbers_and_names(self):
+        self.assertEqual([parks.number(q) for q in ("us-0035", "K-0035", "US 0035", "ve 1234", "Austin")], ["US-0035", "US-0035", "US-0035", "CA-1234", None])
+        P = [["FR-0001", "Big Forest", "FR-NOR"], ["US-0006", "Big Bend National Park", "US-TX"], ["US-0002", "Little Big Bend", "US-TX"]]
+        with mock.patch.object(parks, "_all", lambda: P):
+            self.assertEqual([p["id"] for p in parks.find("big")], ["US-0006", "US-0002", "FR-0001"])
+            self.assertEqual([p["id"] for p in parks.find("K-0006")], ["US-0006"])
+            self.assertEqual(parks.find("no such"), [])
+
+    def test_holes_and_islands(self):
+        at = np.array([40.08, 40, 40, 40]), np.array([-100, -100, -99.7, -99.8])
+        self.assertEqual(area.inside(self.HOLED, *at).tolist(), [True, False, True, False])
+        one = area.size_km2(box(40, -100, .05))
+        self.assertAlmostEqual(area.size_km2(self.HOLED) / one, 4, delta=.02)      # 4 squares less the hole, and the island
+        w, s, e, n = area.bounds(self.HOLED)
+        self.assertEqual([round(v, 6) for v in (w, s, e, n)], [-100.1, 39.9, -99.65, 40.1])
+
+    def test_one_line_is_the_same_as_before(self):
+        rng, ring = np.random.default_rng(3), [[40 + .1 * np.sin(a) * (1 + .5 * np.cos(5 * a)), -100 + .1 * np.cos(a)] for a in np.linspace(0, 6.2, 60)]
+        lat, lon = 40 + rng.uniform(-.2, .2, 3000), -100 + rng.uniform(-.2, .2, 3000)
+        slow = [sum((a > y) != (c > y) and x < (d - b) * (y - a) / (c - a) + b for (a, b), (c, d) in zip(ring, ring[1:] + ring[:1])) % 2 == 1 for y, x in zip(lat, lon)]
+        self.assertEqual(area.inside(ring, lat, lon).tolist(), slow)
+
+    def test_pieces_too_far_apart(self):
+        with self.assertRaisesRegex(area.AreaError, "too far apart"):
+            area.check([box(40, -100, .01), box(41, -98, .01)], "20m", 30, ["EU"], "quick", 14.2, "US-0001")
+        with self.assertRaisesRegex(area.AreaError, "part of it"):
+            area.check([box(40, -100, .3)], "20m", 30, ["EU"], "quick", 14.2, "US-0001")
+
+    def test_us_population(self):
+        T, missing = area.targets(31.9, -104.9, "20m", ["EU", "POP"])
+        self.assertEqual(([t["id"] for t in T], missing), (["EU", "POP"], []))
+        us = T[1]
+        self.assertAlmostEqual(sum(w["share"] for w in us["ways"]), 1, places=9)
+        self.assertEqual(us["deg"], 60)                    # the cities of the East
+        self.assertTrue(all(w["deg"] % 10 == 0 for w in us["ways"]))
+        self.assertEqual(area.directions(T), 1 + len({w["deg"] for w in us["ways"]}))
+        self.assertAlmostEqual(sum(w["share"] for w in area._shown(us)["ways"]), 1, delta=.01)
+        for lat, lon, band in ((31.9, -104.9, "40m"), (50, 10, "20m"), (-30, -60, "20m")):
+            self.assertEqual(area.targets(lat, lon, band, ["POP"]), ([], ["US population"]))
 
 
 if __name__ == "__main__":

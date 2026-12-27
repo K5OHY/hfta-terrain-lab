@@ -24,7 +24,7 @@ from pathlib import Path
 
 import numpy as np
 
-from . import aoa, engine, ground, salt
+from . import aoa, cities, engine, ground, salt
 from .version import MODEL_VERSION
 
 R_EARTH = 6371008.8
@@ -36,8 +36,11 @@ DETAIL = {"quick": 4000, "normal": 15000, "fine": 60000, "ultra": 500000}      #
 FINEST = {"quick": 20, "normal": 10, "fine": 10, "ultra": 10}
 SHARP = "ultra"                         # the choice that also reads the finer elevation, where there is one
 MAX_KM2 = 2600.0                        # about 1,000 square miles
+MAX_BOX_KM2 = 8000.0                    # and of the box around it, for a park in pieces
+MAX_CELLS = 4e6
 LEADERS, SHOWN, ENDED = 14, 8, 5        # places run on the original engine, best and worst places shown
 CHUNK = 60
+NONE = -128                                # no score here, in the file of scores toward each target
 ANGLES = 140                               # elevation angles the engine works out for each strip of land, 0.25 to 35 degrees
 BLOCK_KM = 150.0                        # longest side of the square block for a 3D print
 SAVED = Path(os.environ.get("HFTA_AREA_SAVED", Path.home() / ".local" / "share" / "hf-terrain-lab" / "areas"))
@@ -75,26 +78,51 @@ def available():
 
 
 # ------------------------------------------------------------------ the request
+def rings(ring):
+    """An outline as a list of closed lines. A drawn one is a single line of points; a park can have several, with holes and islands."""
+    return [ring] if not ring or isinstance(ring[0][0], (int, float)) else ring
+
+
 def bounds(ring):
-    la, lo = [p[0] for p in ring], [p[1] for p in ring]
+    la, lo = zip(*(p[:2] for r in rings(ring) for p in r))
     return min(lo), min(la), max(lo), max(la)
+
+
+def _crossings(ring, lat):
+    """Longitudes where the outline crosses this latitude, from the west. Between the 1st and 2nd is inside, then outside, and so on."""
+    a, b, c, d = ring
+    on = (a > lat) != (c > lat)
+    a, b, c, d = a[on], b[on], c[on], d[on]
+    return np.sort((d - b) * (lat - a) / (c - a) + b)
+
+
+def _edges(ring):
+    parts = [np.array([p[:2] for p in r], float) for r in rings(ring)]
+    a, b = np.concatenate(parts), np.concatenate([np.roll(p, -1, 0) for p in parts])
+    return a[:, 0], a[:, 1], b[:, 0], b[:, 1]
 
 
 def size_km2(ring):
     """Area inside the outline."""
+    w, s, e, n = bounds(ring)
+    if len(rings(ring)) > 1:                               # holes and islands: add up 2,000 thin strips
+        E, lat = _edges(ring), s + (np.arange(2000) + .5) / 2000 * (n - s)
+        wide = sum(np.diff(_crossings(E, v))[::2].sum() * math.cos(math.radians(v)) for v in lat)
+        return float(wide * 111.32 * (n - s) * 111.32 / 2000)
+    ring = rings(ring)[0]
     la0 = math.radians(sum(p[0] for p in ring) / len(ring))
     xy = [(p[1] * 111.32 * math.cos(la0), p[0] * 111.32) for p in ring]
     return abs(sum(a[0] * b[1] - b[0] * a[1] for a, b in zip(xy, xy[1:] + xy[:1]))) / 2
 
 
 def inside(ring, lat, lon):
-    """Which places are inside the outline (even-odd rule)."""
-    hit = np.zeros(len(lat), bool)
-    for (a, b), (c, d) in zip(ring, ring[1:] + ring[:1]):
-        if a == c:
-            continue
-        cross = (a > lat) != (c > lat)
-        hit ^= cross & (lon < (d - b) * (lat - a) / (c - a) + b)
+    """Which places are inside the outline (even-odd rule). Quickest when they come row by row."""
+    lat, lon = np.asarray(lat, float), np.asarray(lon, float)
+    E, hit = _edges(ring), np.zeros(len(lat), bool)
+    row = [0, *(np.flatnonzero(np.diff(lat)) + 1), len(lat)] if len(lat) else []
+    for i, j in zip(row, row[1:]):
+        x = _crossings(E, lat[i])
+        hit[i:j] = (len(x) - np.searchsorted(x, lon[i:j], side="right")) % 2 == 1
     return hit
 
 
@@ -102,7 +130,7 @@ def grid(ring, detail):
     """Points on an even grid over the area: spacing (m), columns, rows, latitudes and longitudes row by row from the north-west."""
     w, s, e, n = bounds(ring)
     k = 111320 * math.cos(math.radians((s + n) / 2))
-    want = size_km2(ring) * 1e6 / DETAIL[detail]
+    want = max(size_km2(ring) * 1e6 / DETAIL[detail], (e - w) * k * (n - s) * 111320 / MAX_CELLS)
     sp = next((x for x in SPACINGS if x >= FINEST[detail] and x * x >= want), SPACINGS[-1])
     nx, ny = max(1, round((e - w) * k / sp)), max(1, round((n - s) * 111320 / sp))
     lon, lat = np.meshgrid(w + (np.arange(nx) + .5) / nx * (e - w), n - (np.arange(ny) + .5) / ny * (n - s))
@@ -120,12 +148,39 @@ def targets(lat, lon, band, wanted):
             missing.append(r["name"])
         else:
             out.append({"id": r["id"], "name": r["name"], "deg": r["deg"], "pct": [float(v) for v in pct]})
+    if cities.KEY in wanted:
+        t = cities.target(lat, lon, band)
+        if t:
+            out.append(t)
+        else:
+            missing.append(cities.NAME)
     return out, missing
 
 
-def check(ring, band, height_ft, wanted, detail, mhz):
-    """Everything about a run that is known before it starts."""
-    if len(ring) < 3 or not all(math.isfinite(v) for p in ring for v in p):
+def ways(t):
+    """The headings toward a target, with their arrival angles and shares: one, but many for the US population."""
+    return t.get("ways") or [{**t, "share": 1.0}]
+
+
+def directions(T):
+    """How many different headings these targets need."""
+    return len({x["deg"] for t in T for x in ways(t)})
+
+
+def _shown(t):
+    """A target as the page gets it."""
+    out = {k: t[k] for k in ("id", "name", "deg")}
+    if "ways" in t:
+        by = {}
+        for x in t["ways"]:
+            by[x["deg"]] = by.get(x["deg"], 0) + x["share"]
+        out["ways"] = [{"deg": k, "share": round(v, 3)} for k, v in sorted(by.items())]
+    return out
+
+
+def check(ring, band, height_ft, wanted, detail, mhz, park=None):
+    """Everything about a run that is known before it starts. park: the number of the park whose outline this is."""
+    if not ring or any(len(r) < 3 or not all(math.isfinite(v) for p in r for v in p) for r in rings(ring)):
         raise AreaError("Draw an area first.")
     w, s, e, n = bounds(ring)
     if s < -60 or n > 80:
@@ -134,7 +189,9 @@ def check(ring, band, height_ft, wanted, detail, mhz):
         raise AreaError("Areas can't cross the 180° line.")
     km2 = size_km2(ring)
     if km2 > MAX_KM2:
-        raise AreaError(f"That's {km2 / 2.59:,.0f} square miles. The most at one time is about 1,000.")
+        raise AreaError(f"That's {km2 / 2.59:,.0f} square miles. The most at one time is about 1,000." + (" Draw a box around part of it." if park else ""))
+    if (e - w) * math.cos(math.radians((s + n) / 2)) * (n - s) * 111.32 ** 2 > MAX_BOX_KM2:
+        raise AreaError("This area is spread too far apart to do at one time. Draw a box around one part of it.")
     if km2 < .0004:
         raise AreaError("That area is too small. Draw a box at least 70 feet across.")
     if detail not in DETAIL:
@@ -146,14 +203,14 @@ def check(ring, band, height_ft, wanted, detail, mhz):
     for x in DETAIL:                                       # how long each choice would take, for the page
         g = grid(ring, x)
         k = int(inside(ring, g[3], g[4]).sum())
-        times[x] = {"points": k, "seconds": [round(14 + k * len(T) * v / 1000 / cores) for v in ms]}
+        times[x] = {"points": k, "seconds": [round(14 + k * directions(T) * v / 1000 / cores) for v in ms]}
         if x == detail:
             sp, nx, ny = g[:3]
     k = times[detail]["points"]
     if k == 0:
         raise AreaError("That area is too thin to analyze. Draw a wider one.")
     return {"km2": km2, "spacing_m": sp, "nx": nx, "ny": ny, "points": k, "targets": T, "missing": missing, "skip": [x for x in wanted if x not in [t["id"] for t in T]], "cores": cores,
-            "mhz": mhz, "band": band, "height_ft": height_ft, "detail": detail, "ring": ring,
+            "mhz": mhz, "band": band, "height_ft": height_ft, "detail": detail, "ring": ring, "park": park,
             "seconds": times[detail]["seconds"], "times": times,
             "finer": ground.sharp_here((s + n) / 2, (w + e) / 2) if detail == SHARP else None}
 
@@ -223,9 +280,13 @@ def _start(folder):
     lib = ctypes.CDLL(a["lib"])
     lib.many.restype = None
     _W.update(a, z=np.load(Path(folder, "z.npy"), mmap_mode="r"), clib=lib)
-    n = len(DIST)
-    flat = np.full((1, n), 100.0)
-    _W["flat"] = {e: [_fom(e(flat)[0], t["pct"]) for t in a["targets"]] for e in (_quick, _original)}
+    _W["flat"] = {e: _flat(e, a["targets"]) for e in (_quick, _original)}
+
+
+def _flat(run, T):
+    """The same over flat ground, for every heading of every target."""
+    g = run(np.full((1, len(DIST)), 100.0))[0]
+    return [[_fom(g, x["pct"]) for x in ways(t)] for t in T]
 
 
 def work(spots, directions):
@@ -267,8 +328,11 @@ def _fom(g, pct):
 
 def _score(lat, lon, run):
     """dB over flat ground, one row per target."""
-    return np.array([np.maximum(_fom(run(_profiles(lat, lon, t["deg"])), t["pct"]) - f, BLOCKED)
-                     for t, f in zip(_W["targets"], _W["flat"][run])])
+    T, G = _W["targets"], {}
+    for deg in {x["deg"] for t in T for x in ways(t)}:
+        G[deg] = run(_profiles(lat, lon, deg))
+    return np.array([sum(x["share"] * np.maximum(_fom(G[x["deg"]], x["pct"]) - f, BLOCKED) for x, f in zip(ways(t), F))
+                     for t, F in zip(T, _W["flat"][run])])
 
 
 def _chunk(k, lat, lon):
@@ -276,20 +340,28 @@ def _chunk(k, lat, lon):
     return k, v.mean(0), v
 
 
-def _final(k, lat, lon):
-    """A leader on the original engine: five points 20 m apart, highest and lowest dropped, for each target."""
+def _final(k, lat, lon, run=None):
+    """A leader on the original engine, unless told another: five points 20 m apart, highest and lowest dropped, for each target."""
     dy = 20 / 111320
     dx = dy / math.cos(math.radians(lat))
     A = np.array([(lat + a * dy, lon + b * dx) for a, b in ((0, 0), (1, 0), (-1, 0), (0, 1), (0, -1))])
-    v = np.sort(_score(A[:, 0], A[:, 1], _original), 1)[:, 1:4].mean(1)
+    v = np.sort(_score(A[:, 0], A[:, 1], run or _original), 1)[:, 1:4].mean(1)
     return k, v.tolist()
+
+
+def _nearly(k, lat, lon):
+    """The same on the C port, which is quick enough for the leaders toward every single target."""
+    return _final(k, lat, lon, _quick)
 
 
 _spot_lock = threading.Lock()
 
 
-def spot(d, lat, lon):
-    """Any place in or beside a finished area, scored the way its best and worst spots were. Runs in this process, one at a time."""
+def spot(d, lat, lon, run=None):
+    """Any place in or beside a finished area, scored the way its best and worst spots were. Runs in this process, one at a time.
+
+    run: _original, unless told to use _quick."""
+    run = run or _original
     w, s, e, n = d["bounds"]
     if not (s - .1 * (n - s) <= lat <= n + .1 * (n - s) and w - .1 * (e - w) <= lon <= e + .1 * (e - w)):
         raise AreaError("That place is outside this area.")
@@ -303,10 +375,12 @@ def spot(d, lat, lon):
     if G.src[r, c][0] == ground.SEA or G.share((WATER,), *at, 0)[0] > 0:
         raise AreaError("That's water.")
     with _spot_lock:
+        if "clib" not in _W:
+            _W["clib"] = ctypes.CDLL(library())
+            _W["clib"].many.restype = None
         _W.update(targets=T, height_ft=d["height_ft"], mhz=d["mhz"], **dict(zip(("z", "x0", "y0", "px"), G.grid())))
-        flat = np.full((1, len(DIST)), 100.0)
-        _W["flat"] = {_original: [_fom(_original(flat)[0], t["pct"]) for t in T]}
-        _, v = _final(0, lat, lon)
+        _W["flat"] = {run: _flat(run, T)}
+        _, v = _final(0, lat, lon, run)
     source = ground.ORDER[G.src[r, c][0]]
     trees = float(G.share(TREES, *at, 500)[0]) if G.cover_ok else 1.0
     return {"lat": round(lat, 6), "lon": round(lon, 6), "db": round(sum(v) / len(T), 1), "each": {i: round(x, 1) for i, x in zip(ids, v)},
@@ -314,10 +388,22 @@ def spot(d, lat, lon):
             "source": source, "off_db": error_db(ground.SOURCES[source]["kind"], trees, len(T) < 3)}
 
 
+def spots(d, places):
+    """Several places at once on the quick engine, like the leaders toward each target. Places in the water are left out."""
+    out = []
+    for lat, lon in places:
+        try:
+            out.append(spot(d, lat, lon, _quick))
+        except AreaError as e:
+            if "water" not in str(e):
+                raise
+    return out
+
+
 def salt_near(d, lat, lon):
     """What salt water does for a vertical at a place in a finished area (salt.py), or None. Not part of any score."""
     w, s, e, n = d["bounds"]
-    T, _ = targets((s + n) / 2, (w + e) / 2, d["band"], [t["id"] for t in d["targets"]])
+    T, _ = targets((s + n) / 2, (w + e) / 2, d["band"], [t["id"] for t in d["targets"] if t["id"] != cities.KEY])
     G = ground.Ground(lon, lat, lon, lat, pad=100)
     high = float(ground.heights(G.z, G.x0, G.y0, np.array([lat]), np.array([lon]))[0]) * engine.FT_PER_M
     flat = engine.pattern(DIST * engine.FT_PER_M, np.full(len(DIST), 100.0), [d["height_ft"]], [1], d["mhz"])
@@ -359,7 +445,7 @@ class Job:
         self.id = time.strftime("%Y%m%d-%H%M%S-") + secrets.token_hex(3)
         self.plan, self.name = plan, name
         self.status, self.message, self.done, self.error = "running", "Getting the elevation", 0, None
-        self.score = None
+        self.score = self.each = None                      # the average, and toward each target in tenths of a dB
         self.stop, self.lock = threading.Event(), threading.Lock()
         self.started, self.took, self.result = time.time(), None, {}
         self.thread = threading.Thread(target=self._run, daemon=True)
@@ -379,6 +465,8 @@ class Job:
         self.took = round(time.time() - self.started, 1)
         if self.status == "done":
             try:
+                if self.each is not None:
+                    _file(self.id).with_suffix(".bin").write_bytes(self.each.tobytes())
                 save(self.state())
             except OSError as e:
                 self.message = f"Finished, but it couldn't be saved: {e}"
@@ -436,7 +524,7 @@ class Job:
             if self.stop.is_set():
                 return
             if len(parts) > 8 * p["cores"]:                # long enough to say something about the next one
-                _learn(1000 * (time.time() - began) * p["cores"] / len(todo) / len(T))
+                _learn(1000 * (time.time() - began) * p["cores"] / len(todo) / directions(T))
             self.message = "Checking the leaders on the original engine"
             apart = max(60.0, 2.5 * sp)
             picks = {1: pick(self.score, lat, lon, LEADERS, apart, 1), -1: pick(self.score, lat, lon, ENDED, apart, -1)}
@@ -448,6 +536,11 @@ class Job:
                     wait([f], timeout=.5)
                 if self.stop.is_set():
                     return
+                i, v = f.result()
+                final[i] = v
+            tops = [{1: pick(e, lat, lon, SHOWN, apart, 1), -1: pick(e, lat, lon, ENDED, apart, -1)} for e in each] if len(T) > 1 else []
+            more = [pool.submit(_nearly, i, float(lat[i]), float(lon[i])) for i in {i for q in tops for i in q[1] + q[-1]} - set(final)]
+            for f in more:
                 i, v = f.result()
                 final[i] = v
         finally:
@@ -466,9 +559,14 @@ class Job:
                     "source": ground.ORDER[G.src[r[i], c[i]]], "off_db": off(i)}
         best = sorted(picks[1], key=lambda i: -sum(final[i]))[:SHOWN]
         worst = [i for i in sorted(picks[-1], key=lambda i: sum(final[i])) if i not in best]
+        by = {}                                            # the same toward each target alone
+        for k, (t, q) in enumerate(zip(T, tops)):
+            top = sorted(q[1], key=lambda i: -final[i][k])
+            by[t["id"]] = {"best": [spot(i) for i in top], "worst": [spot(i) for i in sorted(q[-1], key=lambda i: final[i][k]) if i not in top]}
+        self.each = np.where(np.isnan(each), NONE, np.clip(np.nan_to_num(each) * 10, -127, 127).round()).astype(np.int8)
         v = self.score[use]
         with self.lock:
-            self.result.update(best=[spot(i) for i in best], worst=[spot(i) for i in worst], cover=G.cover_ok,
+            self.result.update(best=[spot(i) for i in best], worst=[spot(i) for i in worst], by=by, cover=G.cover_ok,
                                spread={"low": round(float(np.percentile(v, 5)), 1), "middle": round(float(np.median(v)), 1),
                                        "high": round(float(np.percentile(v, 95)), 1)})
             for k in OFF:                                  # the worse kind first; the page shows one warning
@@ -485,9 +583,9 @@ class Job:
             out = {"id": self.id, "name": self.name, "status": self.status, "message": self.message, "error": self.error,
                    "done": self.done, "points": p["points"], "seconds": self.took or round(time.time() - self.started, 1),
                    "made": int(self.started), "version": MODEL_VERSION, "bounds": bounds(p["ring"]),
-                   **{k: p[k] for k in ("ring", "km2", "spacing_m", "nx", "ny", "band", "mhz", "height_ft", "detail", "missing", "cores")},
-                   "work": work(self.done, len(p["targets"])),
-                   "targets": [{k: t[k] for k in ("id", "name", "deg")} for t in p["targets"]], **self.result}
+                   **{k: p[k] for k in ("ring", "park", "km2", "spacing_m", "nx", "ny", "band", "mhz", "height_ft", "detail", "missing", "cores")},
+                   "work": work(self.done, directions(p["targets"])),
+                   "targets": [_shown(t) for t in p["targets"]], **self.result}
             if cells and self.score is not None:           # tenths of a dB, null where nothing is scored
                 out["cells"] = [None if math.isnan(v) else round(v * 10) for v in self.score.tolist()]
             return out
@@ -542,8 +640,17 @@ def heights(d, most=1000, box=None):
     return (w, s, e, n), nx, ny, G.at(lat, lon).astype("<f4")
 
 
+def toward(key):
+    """The scores toward each target: tenths of a dB, one signed byte each, NONE for no score, target by target from the north-west."""
+    try:
+        return _file(key).with_suffix(".bin").read_bytes()
+    except OSError:
+        raise AreaError("This area was made with an older version. Run it again to color it by one target.")
+
+
 def forget(key):
     _file(key).unlink(missing_ok=True)
+    _file(key).with_suffix(".bin").unlink(missing_ok=True)
 
 
 def saved():
