@@ -20,7 +20,7 @@ Check all 72 directions at once. Bars pointing outward mean the land helps that 
 
 ## Where should you set up?
 
-**Analyze an area** scores every spot in an area you draw, anywhere in the world, or in a park or summit you pick by its POTA, WWFF or SOTA number or its name, and marks the best and worst places. Pick how closely to look, from Quick to Ultra fine, and it tells you how long each one will take. It uses all of your computer's processor cores, so this part runs on [your own computer](#run-it-on-your-own-computer): Windows, Mac or Linux.
+**Analyze an area** scores every spot in an area you draw, anywhere in the world, or in a park or summit you pick by its POTA, WWFF or SOTA number or its name, and marks the best and worst places, along with any SOTA summits there and their activation zones. Pick how closely to look, from Quick to Ultra fine, and it tells you how long each one will take. It uses all of your computer's processor cores, so this part runs on [your own computer](#run-it-on-your-own-computer): Windows, Mac or Linux.
 
 ![84 square miles of the Guadalupe Mountains, 27,048 spots scored in Fine mode in about 3 minutes](docs/area-map.jpg)
 

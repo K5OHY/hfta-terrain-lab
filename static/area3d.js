@@ -41,11 +41,11 @@ async function photo([W, S, E, N], width, height) {
 }
 
 /**
- * Draw area `d` into `box`. o: {color(dB) -> [r, g, b], pins: [{lat, lon, text, kind: "bad", "road", "trail" or none, spot}],
+ * Draw area `d` into `box`. o: {color(dB) -> [r, g, b], pins: [{lat, lon, text, kind: "bad", "road", "trail", "sota" or none, spot, shy: true to hide its label where it's in the way}],
  * pick(place): called with a pin, or with {lat, lon, m: elevation in meters, db: score or null} for a click on the ground}.
  * o.aims: [{deg, text, line}], headings to point out: line for one long arrow from the best spot, else a short one at the edge.
  * o.keep: an element their labels stay off. o.turn(deg): called with the way the view faces.
- * Returns {face(deg): turn that way, target({cells, pins, aims}): the same view scored toward somewhere else, land(): the land itself, for stl.js, auto, height(k), scores(on), satellite(on), trails(module, data, bands) with either left out, bands: roads and trails by score, say(text), north(), look(lat, lon), free()}.
+ * Returns {face(deg): turn that way, target({cells, pins, aims}): the same view scored toward somewhere else, land(): the land itself, for stl.js, auto, height(k), scores(on), satellite(on), trails(module, data, bands) with either left out, bands: roads and trails by score, zones(list of rings): outlines on the land, say(text), north(), look(lat, lon), free()}.
  */
 export async function open(box, d, o) {
   const { bounds: B, nx: NX, ny: NY, h: H } = await heights(d.id);
@@ -77,7 +77,7 @@ export async function open(box, d, o) {
   const shade = () => small(d.nx, d.ny, (i) => (cells[i] === null ? null : [...o.color(cells[i] / 10), 255]));
   let tint = shade();
   let sky = null, scored = true;
-  let ways = [], board = null;                              // trails, and the signs of camps and peaks (trails.js), while they are shown
+  let ways = [], rims = [], board = null;                              // trails, and the signs of camps and peaks (trails.js), while they are shown
   const paint = () => {
     g.globalAlpha = 1; g.imageSmoothingEnabled = true; g.imageSmoothingQuality = "high";
     g.drawImage(sky || land, 0, 0, pic.width, pic.height);
@@ -124,7 +124,7 @@ export async function open(box, d, o) {
     return { p, m, e, y0 };
   };
   const erase = (q) => { scene.remove(q.m); q.m.traverse((c) => { c.geometry?.dispose(); c.material?.dispose(); }); q.e.remove(); };
-  const pin = (p) => mark(p, p.kind || "", { bad: "#ff9d6e", road: "#8fc7ff", trail: "#ffe45c" }[p.kind] || "#7fe3c4"), marks = o.pins.map(pin);
+  const pin = (p) => mark(p, p.kind || "", { bad: "#ff9d6e", road: "#8fc7ff", trail: "#ffe45c", sota: "#ff9ddb" }[p.kind] || "#7fe3c4"), marks = o.pins.map(pin);
   const drop = (p) => { if (here) { erase(here); marks.splice(marks.indexOf(here), 1); here = null; } if (p) marks.push(here = mark(p, "here", "#f0a63a")); redraw(); };
   // Which way the targets lie. One target gets a long level arrow on the best spot's pole, clear of the land under it; several get a short one each at the edge.
   const arrows = (pins, aims) => aims.map(({ deg, text, line }) => {
@@ -153,7 +153,7 @@ export async function open(box, d, o) {
   });
   const unaim = (a) => { for (const q of [a.g, a.stem]) { scene.remove(q); q.traverse((c) => { c.geometry?.dispose(); c.material?.dispose(); }); } a.e.remove(); };
   let aims = arrows(o.pins, o.aims);
-  const height = (v) => { ex = v; block.scale.y = v; for (const q of marks) q.m.position.y = q.y0 * v + .15; for (const a of aims) a.rise(v); for (const l of ways) l.position.y = .06 / v; redraw(); };
+  const height = (v) => { ex = v; block.scale.y = v; for (const q of marks) q.m.position.y = q.y0 * v + .15; for (const a of aims) a.rise(v); for (const l of [...ways, ...rims]) l.position.y = .06 / v; redraw(); };
   height(auto);
   const sides = [["N", 0, -1], ["E", 1, 0], ["S", 0, 1], ["W", -1, 0]].map(([t, x, z]) => {
     const e = document.createElement("b"); e.className = "side3d" + (t === "N" ? " n" : ""); e.textContent = t; box.append(e);
@@ -196,6 +196,8 @@ export async function open(box, d, o) {
       q.e.hidden = v.z > 1 || Math.abs(v.x) > 1.05 || Math.abs(v.y) > 1.1;
       if (q.e.hidden) continue;
       const x = (v.x + 1) / 2 * BW; let y = (1 - v.y) / 2 * BH; q.wide ||= q.e.offsetWidth;
+      const over = (p) => Math.abs(p.x - x) < (p.wide + q.wide) / 2 + 2 && Math.abs(p.y - y) < 25;
+      if (q.p.shy && put.some(over)) { q.e.hidden = true; continue; }      // keeps only its pole, so that dozens of labels don't pile up
       for (const p of put) if (Math.abs(p.x - x) < (p.wide + q.wide) / 2 + 2 && Math.abs(p.y - y) < 25) y = p.y - 25;      // keep labels off each other
       put.push({ x, y, wide: q.wide }); place(q.e, x, y, "-100%");
     }
@@ -251,10 +253,10 @@ export async function open(box, d, o) {
     return to;
   };
   let order = 0;
-  const lay = (pts, width, color) => {                      // as thin close up as far away
+  const lay = (pts, width, color, into = ways, on = ++order) => {                      // as thin close up as far away
     if (!pts.length) return;
     const l = new LineSegments2(new LineSegmentsGeometry().setPositions(pts), new LineMaterial({ color, linewidth: width, transparent: true, depthWrite: false, fog: true }));
-    l.renderOrder = ++order; l.frustumCulled = false; l.position.y = .06 / ex; block.add(l); ways.push(l);
+    l.renderOrder = on; l.frustumCulled = false; l.position.y = .06 / ex; block.add(l); into.push(l);
   };
   const lines = (trails, bands) => {                        // trails in their own colors, or roads and trails by score: [color, lines] each
     for (const l of ways) { block.remove(l); l.geometry.dispose(); l.material.dispose(); }
@@ -270,8 +272,15 @@ export async function open(box, d, o) {
     }
   };
 
+  const zones = (list) => {
+    for (const l of rims.splice(0)) { block.remove(l); l.geometry.dispose(); l.material.dispose(); }
+    const pts = list.flat().reduce((to, q) => laid(to, [...q, q[0]]), []);
+    lay(pts, 4.5, "#0a1218", rims, 900); lay(pts, 2.5, "#ff9ddb", rims, 901); redraw();
+  };
+
   let asked = 0;
   return {
+    zones,
     face(deg = 0) {                                         // look that way from the same distance and tilt
       const a = cam.position.clone().sub(ctl.target), r = Math.hypot(a.x, a.z), k = deg * Math.PI / 180;
       cam.position.set(ctl.target.x - r * Math.sin(k), cam.position.y, ctl.target.z + r * Math.cos(k)); ctl.update();
@@ -316,7 +325,7 @@ export async function open(box, d, o) {
       a.setLength(Math.min(a.length(), 38)); ctl.target.copy(to); cam.position.copy(to).add(a); drop(null);
     },
     free() {
-      live = false; board?.free(); lines(null); for (const a of aims) unaim(a); watch.disconnect(); ctl.dispose();
+      live = false; board?.free(); lines(null); zones([]); for (const a of aims) unaim(a); watch.disconnect(); ctl.dispose();
       for (const q of marks) erase(q);
       for (const s of sides) s.e.remove();
       geo.dispose(); wall.dispose(); tex.dispose(); ground.material.dispose(); R.dispose(); R.forceContextLoss(); R.domElement.remove();

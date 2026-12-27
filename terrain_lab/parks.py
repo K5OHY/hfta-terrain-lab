@@ -223,6 +223,24 @@ def zone(lat, lon, high_m):
         return [_smooth(q, 2 * dy / n) for q in rings], (round(float(la[r]), 6), round(float(lo[c]), 6)), src < len(ground.ORDER) and ground.SOURCES[ground.ORDER[src]]["kind"] == "bare"
 
 
+@lru_cache(maxsize=500)
+def _zone(key):
+    r = _others("SOTA")[key]
+    rings, top, bare = zone(r[2], r[3], r[4])
+    return {"rings": rings, "top": top, "bare": bare}
+
+
+def summits(rings, most=60):
+    """(the SOTA summits listed inside an area, the highest first, and how many there are)."""
+    from .area import bounds, inside
+    w, s, e, n = bounds(rings)
+    near = [(k, r) for k, r in _others("SOTA").items() if s <= r[2] <= n and w <= r[3] <= e]
+    if near:
+        ok = inside(rings, np.array([r[2] for _, r in near]), np.array([r[3] for _, r in near]))
+        near = sorted((h for h, yes in zip(near, ok) if yes), key=lambda h: (-h[1][4], h[0]))
+    return [_listed("SOTA", *h) for h in near[:most]], len(near)
+
+
 def _smooth(ring, step):
     """An outline that runs along square cells, without its stairs."""
     pts = np.array(ring)
@@ -298,8 +316,7 @@ def park(key):
             raise NoPark(f"There's no {key} in the {kind} list.")
         p = {**_listed(kind, key, r), "lines": None}
         if kind == "SOTA":
-            rings, top, bare = zone(r[2], r[3], r[4])
-            return {**p, "rings": rings, "shape": "zone", "top": top, "bare": bare}
+            return {**p, **_zone(key), "shape": "zone"}
         same = _same(key, r[0])
         if same:
             return {**p, **{k: same[k] for k in ("rings", "lines", "shape")}}

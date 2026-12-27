@@ -379,6 +379,13 @@ def area_salt(key: str, lat: float = Query(..., ge=-90, le=90), lon: float = Que
         raise HTTPException(502, f"The water map couldn't be read: {e}")
 
 
+@app.get("/api/area/{key}/summits")
+def area_summits(key: str):
+    """The SOTA summits in a finished area. Each one's activation zone comes from /api/park."""
+    found, count = _parks(parks.summits, _area(area.load, key)["ring"])
+    return {"summits": found, "count": count}
+
+
 @app.post("/api/area/{key}/stop")
 def area_stop(key: str):
     if key in _jobs:

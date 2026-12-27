@@ -48,6 +48,8 @@
 .pin.bad { background: #ff9d6e; }
 .pin.road { background: #8fc7ff; }
 .pin.trail { background: #ffe45c; }
+.pin.sota { background: #ff9ddb; }
+#summits { max-height: 380px; overflow-y: auto; }
 .spots:empty::after { content: attr(data-none); color: var(--muted); font-size: 12.5px; }
 .peak { font-size: 18px; line-height: 22px; text-align: center; color: #fff; text-shadow: 0 0 3px #000, 0 0 3px #000, 0 0 3px #000; }
 .find-park { display: flex; gap: 8px; margin-top: 10px; }
@@ -103,6 +105,7 @@ button.tag3d { cursor: pointer; }
 .tag3d.bad { background: #ff9d6e; }
 .tag3d.road { background: #8fc7ff; }
 .tag3d.trail { background: #ffe45c; }
+.tag3d.sota { background: #ff9ddb; }
 .tag3d.here { background: #f0a63a; pointer-events: none; }
 .side3d { color: var(--muted); font-size: 15px; pointer-events: none; }
 .side3d.n { color: #f0a63a; }

@@ -319,6 +319,14 @@ W0/AA-002,USA - Test,Test,Gone,2000,6562,-105,40,-105,40,10,0,01/01/2010,31/12/2
         self.assertEqual((p["shape"], p["lines"]), ("rough", None))
         self.assertAlmostEqual(area.size_km2(p["rings"]), np.pi * parks.ROUGH_KM ** 2, delta=.1)
 
+    def test_summits_in_an_area(self):
+        L = {"W0/AA-001": ("In", "Test", 40.08, -100, 900), "W0/AA-002": ("In the hole", "Test", 40, -100, 3000), "W0/AA-003": ("Higher", "Test", 40, -99.7, 2000), "W0/AA-004": ("Out", "Test", 41, -100, 2500)}
+        with mock.patch.object(parks, "_others", lambda k: L):
+            self.assertEqual([p["id"] for p in parks.summits(self.HOLED)[0]], ["W0/AA-003", "W0/AA-001"])
+            found, count = parks.summits(self.HOLED, 1)
+            self.assertEqual(([p["name"] for p in found], count), (["Higher"], 2))
+            self.assertEqual(parks.summits(box(10, 10, .1)), ([], 0))
+
     def test_activation_zone_of_a_cone(self):
         """A cone that falls 1 m every 4 m, with a second top beyond a dip: the zone is a circle of 100 m around the first."""
         class Cones(ground.Ground):
