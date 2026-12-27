@@ -9,13 +9,30 @@ from unittest import mock
 
 import numpy as np
 
-from terrain_lab import area, ground, parks
+from terrain_lab import area, ground, parks, places
 
 ALL = list(area.aoa.REGION_NAMES)
 
 
 def box(la, lo, d=.01):
     return [[la - d, lo - d], [la - d, lo + d], [la + d, lo + d], [la + d, lo - d]]
+
+
+class Coordinates(unittest.TestCase):
+    def test_the_ways_other_programs_write_them(self):
+        for q in ("38.51151, -112.17925", "38.51151 -112.17925", "(38.51151,-112.17925)", "38.51151\t\u2212112.17925", "38.51151° N, 112.17925° W", "N38.51151 W112.17925",
+                  "38.51151N 112.17925W", "38°30'41.4\"N 112°10'45.3\"W", "38°30\u203241.4\u2033N, 112°10\u203245.3\u2033W", "38 30.6906 N 112 10.755 W", "N 38° 30.6906 W 112° 10.755",
+                  "38 30 41.4, -112 10 45.3", "Lat: 38.51151, Lon: -112.17925", "geo:38.51151,-112.17925", "https://www.google.com/maps/@38.51151,-112.17925,14z",
+                  "https://maps.google.com/?q=38.51151,-112.17925", "-112.17925, 38.51151", "112.17925 W, 38.51151 N"):
+            at = places.coordinates(q)
+            self.assertIsNotNone(at, q)
+            self.assertAlmostEqual(at[0], 38.51151, 4, q)
+            self.assertAlmostEqual(at[1], -112.17925, 4, q)
+        self.assertEqual(places.coordinates("-33.9, 151.2"), (-33.9, 151.2))
+
+    def test_other_places_are_not_coordinates(self):
+        for q in ("DM38", "FN31pk", "84701", "84701 1234", "95, 200", "12 Main St", "350 S 200 E, Richfield, UT", "US-0004", "S5-0001", "W5T/GU-001", "38.5 N, 112.1", "38.5 N, 40 S", ""):
+            self.assertIsNone(places.coordinates(q), q)
 
 
 class Planning(unittest.TestCase):

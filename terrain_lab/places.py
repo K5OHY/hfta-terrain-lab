@@ -45,6 +45,49 @@ def grid_to_latlon(grid):
     return lat + h / 2, lon + w / 2
 
 
+_NUM = r"[+-]?\d{1,3}(?:\.\d+)?"
+_DEG = rf"({_NUM})(?:[\s°:d]+(\d{{1,2}}(?:\.\d+)?)(?:[\s':m]+(\d{{1,2}}(?:\.\d+)?))?)?[\s°'\"dms]*?"
+_ANGLE = rf"([NSEW]?)\s*{_DEG}\s*([NSEW]?)"
+_WAYS = [re.compile(p, re.I) for p in (
+    rf"({_NUM})()()[\s°]+({_NUM})()()[\s°]*",                          # two plain numbers
+    rf"{_ANGLE}\s*[,;]\s*{_ANGLE}",                                    # a comma between them
+    rf"([NS])\s*{_DEG}\s*([EW])\s*{_DEG}\s*", rf"{_DEG}\s*([NS])\s*{_DEG}\s*([EW])")]       # letters, all before or all after
+
+
+def coordinates(text):
+    """(lat, lon) from coordinates as other programs copy them, or None: decimal degrees, degrees with minutes and seconds,
+    N/S/E/W before or after, brackets, labels, or a map link with @lat,lon."""
+    q = text.strip().translate(str.maketrans({"−": "-", "–": "-", "º": "°", "˚": "°", "′": "'", "’": "'", "‘": "'", "″": '"', "”": '"', "“": '"'})).replace("''", '"')
+    link = re.search(r"(?:@|[?&=/](?:q|ll|query)=|geo:)(-?\d{1,3}\.\d+)(?:,|%2C)\s*(-?\d{1,3}\.\d+)", q, re.I)
+    if link:
+        q = f"{link[1]}, {link[2]}"
+    q = re.sub(r"\b(?:latitude|longitude|lat|lon|long|lng|gps)\b\.?\s*[:=]?", " ", q, flags=re.I).strip(" ()[]{},;\t\n")
+    for n, way in enumerate(_WAYS):
+        m = way.fullmatch(q)
+        if m:
+            break
+    else:
+        return None
+    g = m.groups()
+    if n == 0:
+        g = "", *g[:3], "", "", *g[3:], ""
+    elif n == 2:
+        g = *g[:4], "", *g[4:], ""
+    elif n == 3:
+        g = "", *g[:4], "", *g[4:]
+
+    def angle(before, deg, mins, sec, after):
+        v = abs(float(deg)) + float(mins or 0) / 60 + float(sec or 0) / 3600
+        letter = (before or after).upper()
+        return (-v if deg.startswith("-") or letter in ("S", "W") else v), letter
+    (a, x), (b, y) = angle(*g[:5]), angle(*g[5:])
+    if bool(x) != bool(y) or x and (x in "NS") == (y in "NS"):
+        return None
+    if x in ("E", "W") or not x and abs(a) > 90 >= abs(b):      # longitude first
+        a, b = b, a
+    return (a, b) if abs(a) <= 90 and abs(b) <= 180 else None
+
+
 def find(query):
     """Grid square, 'lat, lon', or an address/ZIP (OpenStreetMap Nominatim, then Esri, Photon and the US Census geocoder).
 
@@ -54,9 +97,9 @@ def find(query):
     if GRID_RE.match(q):
         lat, lon = grid_to_latlon(q)
         return lat, lon, f"grid {q.upper()}"
-    m = re.match(r"^\s*(-?\d+(?:\.\d+)?)\s*[, ]\s*(-?\d+(?:\.\d+)?)\s*$", q)
-    if m:
-        return float(m.group(1)), float(m.group(2)), q
+    at = coordinates(q)
+    if at:
+        return *at, f"{at[0]:.5f}, {at[1]:.5f}"
     errors = []
     for name, lookup in (("OpenStreetMap", _nominatim), ("Esri", _esri), ("Photon", _photon), ("US Census", _census)):
         try:
