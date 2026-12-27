@@ -752,14 +752,20 @@ def find(q):
 # There are no statistics for China or the Caribbean. Beijing goes with Japan, the
 # nearest region, and the page says so. Nothing is close to the Caribbean, so it gets no score.
 AREA_REGION = {"EU": "EU", "JA": "JA", "AS": "JA", "OC": "OC", "SA": "SA", "AF": "AF", "NA": "US"}
+BORROWED = {"AS"}      # areas answered by a neighboring region's statistics
 
 
 def headings(lat, lon):
     """Quick-aim headings, each with the region whose arrival angles answer for it ("none": no statistics)."""
-    # Too close to a region's center, its heading and statistics no longer describe one path.
-    far = {x["id"] for x in aoa.regions_from(lat, lon) if not x["near"]}
+    # A station inside a region still has statistics to the rest of it (the page says stations are all around).
+    # Next to a region that only stands in for an area (Japan for Beijing), they no longer describe that path.
+    near = {x["id"] for x in aoa.regions_from(lat, lon) if x["near"]}
+
+    def answers(name):
+        reg = AREA_REGION.get(name)
+        return aoa.NO_REGION if reg is None or (name in BORROWED and reg in near) else reg
     return [{"name": name, "deg": round(places.bearing_to(lat, lon, *pt)) % 360, "pt": [pt[0], pt[1]],
-             "region": AREA_REGION[name] if AREA_REGION.get(name) in far else aoa.NO_REGION}
+             "region": answers(name)}
             for name, pt in places.DX_AREAS.items()]
 
 

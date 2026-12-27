@@ -267,8 +267,9 @@ const AREAS = {
   EU: ["Europe", "Europe", "EU"], JA: ["Japan", "Japan", "JA"], AS: ["Asia", "mainland Asia"], OC: ["Oceania", "Oceania", "OC"],
   SA: ["S. America", "South America", "SA"], AF: ["S. Africa", "southern Africa", "AF"], NA: ["N. America", "North America", "US"], Carib: ["Caribbean", "the Caribbean"],
 };
-// Said when the area aimed at has no arrival angles of its own and another region's are used.
+// Said when stations in the region are all around, or when the area aimed at has no arrival angles of its own and another region's are used.
 function areaNote(R, q) {
+  if (q.near) return `You're in or close to this region, so its stations can be in any direction. This score is for the land toward ${R.brg}° only.`;
   return R.to && R.src === "map" && q.region !== AREAS[R.to][2]
     ? `There's no signal data for ${AREAS[R.to][1]} from here, so this score uses ${escapeHtml(q.region_name)}, the closest match.` : "";
 }

@@ -99,10 +99,25 @@ class QuickAim(unittest.TestCase):
             self.assertLessEqual(off, 10, name)
         self.assertEqual(big_spring["AF"]["deg"], regions["AF"]["deg"])
 
-    def test_no_region_when_the_station_is_in_it(self):
-        self.assertEqual({h["name"]: h for h in model.headings(32.23366, -101.48897)}["NA"]["region"], "none")
+    def test_a_station_inside_a_region_still_gets_its_score(self):
+        midland, flat = (32.0, -102.08), np.zeros(len(ANGLES))
+        na = {h["name"]: h for h in model.headings(*midland)}["NA"]
+        self.assertEqual(na["region"], "US")
+        got = aoa.report(*midland, na["deg"], "20m", flat, flat, ANGLES, na["region"])
+        self.assertIsNotNone(got["fom_delta_db"])
+        self.assertTrue(got["near"])
+        self.assertFalse(aoa.report(*midland, 38, "20m", flat, flat, ANGLES, "EU")["near"])
+        long_way = aoa.report(*midland, 204, "20m", flat, flat, ANGLES, "US", True)
+        self.assertNotIn("pct", long_way)
+        self.assertIn("no long-path score", long_way["note"])
+
+    def test_no_region_for_areas_without_statistics(self):
+        for spot in ((32.23366, -101.48897), (50.1, 8.7)):
+            self.assertEqual({h["name"]: h["region"] for h in model.headings(*spot)}["Carib"], "none")
+        tokyo = {h["name"]: h["region"] for h in model.headings(35.7, 139.7)}
+        self.assertEqual((tokyo["JA"], tokyo["AS"]), ("JA", "none"))   # Japan's own angles don't stand in for Beijing
         frankfurt = {h["name"]: h["region"] for h in model.headings(50.1, 8.7)}
-        self.assertEqual(frankfurt["EU"], "none")
+        self.assertEqual(frankfurt["EU"], "EU")
         self.assertIsNone(aoa.pick_region(32.23366, -101.48897, 108, "none"))
         self.assertEqual(aoa.pick_region(32.23366, -101.48897, 38), "EU")
         self.assertEqual(frankfurt["NA"], "US")
