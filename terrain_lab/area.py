@@ -178,7 +178,7 @@ def _trial():
         t = time.perf_counter()
         lib.many(len(P), P.shape[1], p(P), d(STEP_M * engine.FT_PER_M), d(30), d(14.2), d(eps), d(sigma), p(g))
         out.append(1000 * (time.perf_counter() - t) / len(P))
-    return min(out), max(out)
+    return 1.25 * min(out), 1.25 * max(out)                # slower with every core busy, and the slices of ground have to be cut
 
 
 def speed():
