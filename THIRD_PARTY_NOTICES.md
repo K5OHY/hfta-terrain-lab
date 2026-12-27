@@ -32,6 +32,7 @@ The downloads also hold what the app needs to run: Python, the packages above, O
 - **Outline of Canada** (`terrain_lab/data/canada.json`): simplified from Natural Earth (public domain).
 - **Where the sea is** (`terrain_lab/data/sea.npz`, made by `tools/make_sea.py`): Natural Earth 1:10m ocean (public domain). The shoreline itself comes from ESA WorldCover, above.
 - **Map tiles:** Esri World Imagery, USGS The National Map, OpenStreetMap contributors (ODbL), OpenTopoMap (CC-BY-SA). Shown with attribution on the map.
+- **Trails, camping areas, peaks and water** in "Analyze an area": OpenStreetMap contributors (ODbL), asked live from the public Overpass servers (`static/trails.js`).
 - **Geocoding:** OpenStreetMap Nominatim.
 - **World map outline** (`static/vendor/world.json`, drawn by `static/azimap.js` beside Aim at): simplified from Natural Earth (public domain).
 - **Arrival-angle statistics** (`terrain_lab/data/aoa_grid.npz`, and `aoa_grid_long.npz` for the long path): computed by this project with VOACAP (`tools/build_aoa_grid.py`). They are not N6BV's `.PRN` files; those were used only for the comparison in [AOA_STATS.md](AOA_STATS.md).
