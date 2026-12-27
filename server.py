@@ -291,6 +291,12 @@ def area_heights(key: str, box: str | None = Query(None, max_length=120)):
                     headers={"X-Bounds": ",".join(map(str, edges)), "X-Columns": str(nx), "X-Rows": str(ny)})
 
 
+@app.get("/api/area/{key}/toward")
+def area_toward(key: str):
+    """The scores of a finished area toward each of its targets, one signed byte each in tenths of a dB."""
+    return Response(_area(area.toward, key), media_type="application/octet-stream")
+
+
 @app.get("/api/area/{key}/spot")
 def area_spot(key: str, lat: float = Query(..., ge=-90, le=90), lon: float = Query(..., ge=-180, le=180)):
     """The score of one more place in a finished area, toward each of its parts of the world."""

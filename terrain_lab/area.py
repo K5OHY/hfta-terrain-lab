@@ -38,6 +38,7 @@ SHARP = "ultra"                         # the choice that also reads the finer e
 MAX_KM2 = 2600.0                        # about 1,000 square miles
 LEADERS, SHOWN, ENDED = 14, 8, 5        # places run on the original engine, best and worst places shown
 CHUNK = 60
+NONE = -128                                # no score here, in the file of scores toward each target
 ANGLES = 140                               # elevation angles the engine works out for each strip of land, 0.25 to 35 degrees
 BLOCK_KM = 150.0                        # longest side of the square block for a 3D print
 SAVED = Path(os.environ.get("HFTA_AREA_SAVED", Path.home() / ".local" / "share" / "hf-terrain-lab" / "areas"))
@@ -276,13 +277,18 @@ def _chunk(k, lat, lon):
     return k, v.mean(0), v
 
 
-def _final(k, lat, lon):
-    """A leader on the original engine: five points 20 m apart, highest and lowest dropped, for each target."""
+def _final(k, lat, lon, run=None):
+    """A leader on the original engine, unless told another: five points 20 m apart, highest and lowest dropped, for each target."""
     dy = 20 / 111320
     dx = dy / math.cos(math.radians(lat))
     A = np.array([(lat + a * dy, lon + b * dx) for a, b in ((0, 0), (1, 0), (-1, 0), (0, 1), (0, -1))])
-    v = np.sort(_score(A[:, 0], A[:, 1], _original), 1)[:, 1:4].mean(1)
+    v = np.sort(_score(A[:, 0], A[:, 1], run or _original), 1)[:, 1:4].mean(1)
     return k, v.tolist()
+
+
+def _nearly(k, lat, lon):
+    """The same on the C port, which is quick enough for the leaders toward every single target."""
+    return _final(k, lat, lon, _quick)
 
 
 _spot_lock = threading.Lock()
@@ -359,7 +365,7 @@ class Job:
         self.id = time.strftime("%Y%m%d-%H%M%S-") + secrets.token_hex(3)
         self.plan, self.name = plan, name
         self.status, self.message, self.done, self.error = "running", "Getting the elevation", 0, None
-        self.score = None
+        self.score = self.each = None                      # the average, and toward each target in tenths of a dB
         self.stop, self.lock = threading.Event(), threading.Lock()
         self.started, self.took, self.result = time.time(), None, {}
         self.thread = threading.Thread(target=self._run, daemon=True)
@@ -379,6 +385,8 @@ class Job:
         self.took = round(time.time() - self.started, 1)
         if self.status == "done":
             try:
+                if self.each is not None:
+                    _file(self.id).with_suffix(".bin").write_bytes(self.each.tobytes())
                 save(self.state())
             except OSError as e:
                 self.message = f"Finished, but it couldn't be saved: {e}"
@@ -450,6 +458,11 @@ class Job:
                     return
                 i, v = f.result()
                 final[i] = v
+            ways = [{1: pick(e, lat, lon, SHOWN, apart, 1), -1: pick(e, lat, lon, ENDED, apart, -1)} for e in each] if len(T) > 1 else []
+            more = [pool.submit(_nearly, i, float(lat[i]), float(lon[i])) for i in {i for q in ways for i in q[1] + q[-1]} - set(final)]
+            for f in more:
+                i, v = f.result()
+                final[i] = v
         finally:
             pool.shutdown(wait=True, cancel_futures=True)
             shutil.rmtree(folder, ignore_errors=True)
@@ -466,9 +479,14 @@ class Job:
                     "source": ground.ORDER[G.src[r[i], c[i]]], "off_db": off(i)}
         best = sorted(picks[1], key=lambda i: -sum(final[i]))[:SHOWN]
         worst = [i for i in sorted(picks[-1], key=lambda i: sum(final[i])) if i not in best]
+        by = {}                                            # the same toward each target alone
+        for k, (t, q) in enumerate(zip(T, ways)):
+            top = sorted(q[1], key=lambda i: -final[i][k])
+            by[t["id"]] = {"best": [spot(i) for i in top], "worst": [spot(i) for i in sorted(q[-1], key=lambda i: final[i][k]) if i not in top]}
+        self.each = np.where(np.isnan(each), NONE, np.clip(np.nan_to_num(each) * 10, -127, 127).round()).astype(np.int8)
         v = self.score[use]
         with self.lock:
-            self.result.update(best=[spot(i) for i in best], worst=[spot(i) for i in worst], cover=G.cover_ok,
+            self.result.update(best=[spot(i) for i in best], worst=[spot(i) for i in worst], by=by, cover=G.cover_ok,
                                spread={"low": round(float(np.percentile(v, 5)), 1), "middle": round(float(np.median(v)), 1),
                                        "high": round(float(np.percentile(v, 95)), 1)})
             for k in OFF:                                  # the worse kind first; the page shows one warning
@@ -542,8 +560,17 @@ def heights(d, most=1000, box=None):
     return (w, s, e, n), nx, ny, G.at(lat, lon).astype("<f4")
 
 
+def toward(key):
+    """The scores toward each target: tenths of a dB, one signed byte each, NONE for no score, target by target from the north-west."""
+    try:
+        return _file(key).with_suffix(".bin").read_bytes()
+    except OSError:
+        raise AreaError("This area was made with an older version. Run it again to color it by one target.")
+
+
 def forget(key):
     _file(key).unlink(missing_ok=True)
+    _file(key).with_suffix(".bin").unlink(missing_ok=True)
 
 
 def saved():

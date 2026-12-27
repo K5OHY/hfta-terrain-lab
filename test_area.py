@@ -243,6 +243,14 @@ class WholeRun(unittest.TestCase):
             self.assertEqual(s["warning"]["off_db"], 3.2)
             self.assertEqual(area.load(s["id"])["best"], s["best"])
             self.assertEqual(area.saved()[0]["name"], "ridge")
+            raw = np.frombuffer(area.toward(s["id"]), np.int8).reshape(2, -1)       # each target's own map averages to the shown one
+            cells = np.array([np.nan if c is None else c for c in s["cells"]])
+            self.assertTrue(((raw[0] == area.NONE) == np.isnan(cells)).all())
+            self.assertLess(np.nanmax(np.abs(np.where(np.abs(raw).max(0) < 127, raw.mean(0) - cells, 0))), 1.6)
+            for k in ("EU", "JA"):
+                top = [x["each"][k] for x in s["by"][k]["best"]]
+                self.assertEqual(top, sorted(top, reverse=True))
+                self.assertGreater(top[0], s["by"][k]["worst"][0]["each"][k])
             paths = s["points"] * len(s["targets"])
             self.assertEqual(s["work"], {"paths": paths, "heights": paths * 148, "strengths": paths * 140})
             self.assertGreater(s["ground"]["points"], 0)
