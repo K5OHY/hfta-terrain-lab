@@ -310,9 +310,12 @@ details.more .chev { color: var(--muted); }
 }
 .wb-side .stat:has(.pair) .sub { grid-column: 1 / -1; }
 #sweep-disc { max-width: min(520px, calc(100vh - 340px)); }
-@media (max-width: 1320px) {
+/* only while the summary sits beside the charts; at 1100px and below it goes above them */
+@media (min-width: 1101px) and (max-width: 1320px) {
   .wb-side { flex-basis: 300px; max-width: 330px; }
   .wb-side .stat { grid-template-columns: 96px minmax(0, 1fr); }
+}
+@media (max-width: 1320px) {
   .wb-body { gap: 12px; padding-left: 16px; padding-right: 16px; }
   .wb-top, .wb-setup { padding-left: 16px; padding-right: 16px; }
 }
