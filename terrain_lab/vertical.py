@@ -52,6 +52,14 @@ def _size(soil, freq):
     return math.log(abs(complex(soil[0], -soil[1] / (2 * math.pi * freq * 1e6 * 8.854e-12))))
 
 
+def pseudo_brewster(soil, freq):
+    """Degrees above flat ground where this soil reflects a vertical's signal most weakly."""
+    eps, sigma = constants(soil)
+    e, a = complex(eps, -sigma / (2 * math.pi * freq * 1e6 * 8.854e-12)), np.radians(np.arange(.05, 60, .05))
+    root = np.sqrt(e - np.cos(a) ** 2)
+    return round(float(np.degrees(a[np.argmin(np.abs((e * np.sin(a) - root) / (e * np.sin(a) + root)))])), 1)
+
+
 def poorer_than_known(soil, freq):
     """Whether a soil is clearly poorer than the poorest one there are radial losses for."""
     return _size(soil, freq) < _size(constants("very-poor"), freq) - .15

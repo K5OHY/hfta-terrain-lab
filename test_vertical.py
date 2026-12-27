@@ -118,6 +118,13 @@ class Api(unittest.TestCase):
             with self.assertRaises(model.InputError):
                 model.analyze(model.Request(ant="dipole", lat=39.0, lon=-98.0, soil="usda", eps=13, sigma_ms=5))
 
+    def test_pseudo_brewster_angle(self):
+        """Loss-free soil has the textbook angle, 90 - atan(sqrt(eps)); better soil lowers it."""
+        self.assertAlmostEqual(vertical.pseudo_brewster((9.0, 0.0), F), 90 - np.degrees(np.arctan(3)), delta=.1)
+        angles = [vertical.pseudo_brewster(s, F) for s in ("very-poor", "average", "very-good", "salt-water")]
+        self.assertEqual(angles, sorted(angles, reverse=True))
+        self.assertLess(angles[-1], 1)
+
     def test_every_direction_uses_the_low_angles(self):
         flat = (np.arange(0, 4411, 30.0), np.zeros(148), "test", {})
         with unittest.mock.patch.object(model, "_profile", return_value=flat), unittest.mock.patch.object(model.terrain, "prefetch_area"):

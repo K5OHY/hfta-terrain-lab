@@ -845,6 +845,10 @@ function drawAnswer() {
     facts.push(g ? `Soil from the USDA survey: ${g.nearby ? `there's none to go by at this exact spot${g.name ? ` (${escapeHtml(g.name)})` : ""}, so this uses soils within ${fmtKm(g.nearby)}` : `<b>${escapeHtml(g.name)}</b>`}. On ${R.band.toUpperCase()} that's about <b>${groundText(g)}</b> when ${WETNESS.find((w) => w[0] === R.wet)[1].toLowerCase()}. It's an estimate, not a measurement. <a href="https://k5ohy.github.io/Ground_Constants/" target="_blank" rel="noopener">How it's worked out</a>`
       : `These numbers assume <b>${d.soil.toLowerCase()}</b> soil. A wrong guess can move the low angles by several dB, so try the others${R.src === "map" && inUS(R.lat, R.lon) ? " or the USDA estimate" : ""} too.`);
   }
+  if (d.vertical) {
+    const v = d.vertical, sea = v.water_m.length && R.soil !== "salt-water";
+    facts.push(`The <b>pseudo-Brewster angle (PBA)</b> is about <b>${v.pba_deg}°</b> on ${R.band.toUpperCase()} with this soil${sea ? `, but only ${v.pba_salt_deg}° over the salt water` : ""}. Below it, the bounce off the ground works against your signal, so lower is better. It's worked out for flat ground.`);
+  }
   facts.push(`Your signal is strongest at <b>${pk.deg}°</b> above the horizon${pk.at_edge && pk.deg < 90 ? " or higher" : ""}.`);
   if (q) facts.push(`Signals between here and ${escapeHtml(q.region_name)} on ${R.band.toUpperCase()} most often use about <b>${q.most_common_deg}°</b>.`);
   if (q && areaNote(R, q)) facts.push(areaNote(R, q));

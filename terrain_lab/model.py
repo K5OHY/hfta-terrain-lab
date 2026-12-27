@@ -184,11 +184,16 @@ def _full(d_m, h_m, heights_ft, phases, freq, ant_id, soil, diff, move_ft):
     return g, f, {"kind": "horizontal", "used_ft": None, "note": ""}
 
 
+def _ground(r):
+    """The vertical's soil: one of vertical.SOILS, or (dielectric constant, S/m) for the USDA estimate."""
+    return (r.eps, r.sigma_ms / 1000) if r.soil == USDA else r.soil
+
+
 def _curves(r, d_m, h_m, heights, phases, freq, soil, water=()):
     """(terrain dB, flat dB, info) at ANGLES for the request's antenna over a profile that already has any setback."""
     if r.ant not in vertical.VERTICALS:
         return _full(tuple(d_m), tuple(h_m), tuple(heights), tuple(phases), freq, _ant_key(r), soil, r.diffraction, 0.0)
-    g, f = vertical.pattern(tuple(map(float, d_m)), tuple(map(float, h_m)), water, r.band, freq, (r.eps, r.sigma_ms / 1000) if r.soil == USDA else r.soil, int(r.base_ft), r.radials, tuple(ANGLES))
+    g, f = vertical.pattern(tuple(map(float, d_m)), tuple(map(float, h_m)), water, r.band, freq, _ground(r), int(r.base_ft), r.radials, tuple(ANGLES))
     return g, f, {"kind": "vertical", "used_ft": r.base_ft, "note": ""}
 
 
@@ -463,7 +468,7 @@ def analyze(r: Request):
         if steep > vertical.STEEP:
             warnings.append(f"Very steep ground on this heading (up to {math.degrees(math.atan(steep)):.0f}°). The vertical's numbers can be "
                             "off by several dB here, and by 10 dB or more near cliffs.")
-        if r.soil == USDA and vertical.poorer_than_known((r.eps, r.sigma_ms / 1000), freq):
+        if r.soil == USDA and vertical.poorer_than_known(_ground(r), freq):
             warnings.append("This soil is poorer than any there are radial losses for, so the signal strength is probably shown "
                             + ("up to 3 dB too high." if r.base_ft == 0 and r.radials < 8 else "up to about 1 dB too high."))
     if info["note"]:
@@ -524,6 +529,8 @@ def analyze(r: Request):
     }
     if not horiz:
         out["vertical"] = {"base_ft": r.base_ft, "radials": r.radials,
+                           "pba_deg": vertical.pseudo_brewster(_ground(r), freq),
+                           "pba_salt_deg": vertical.pseudo_brewster("salt-water", freq),
                            "water_m": [[round(a, 1), None if math.isinf(b) else round(b, 1)] for a, b in water]}
     if imported:
         out["pattern_import"] = {k: imported[k] for k in ("peak_dbi", "peak_deg", "gain_0_dbi", "half_power_deg",

@@ -10,6 +10,8 @@ A quarter-wave vertical over real terrain, 40 to 10 m. It stays locked on the pa
 - **USDA soil estimate (US only, optional):** `static/soil.js` looks up the USDA soil survey at the spot and works out ground constants the way
   K5OHY's [Ground Constants](https://k5ohy.github.io/Ground_Constants/) page does, for the band and for ground from bone dry to saturated.
   The radial loss is then read between Antenna Bench's four soils. The estimate itself has not been checked against measured ground.
+- **Pseudo-Brewster angle (PBA):** where flat ground with these constants reflects a vertically polarized wave most weakly, from the Fresnel
+  reflection coefficient. It is shown for information; the curves use the full calculation.
 - **Land:** `terrain_lab/wave.py`, our own two-dimensional solution of the wave over the elevation profile. Nothing is taken from another program.
 - **Salt water:** found along the heading where the elevation map is dead level, or below zero, beside the sea. Lakes and rivers count as land.
 
