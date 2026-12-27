@@ -151,7 +151,7 @@ def check(ring, band, height_ft, wanted, detail, mhz):
     k = times[detail]["points"]
     if k == 0:
         raise AreaError("That area is too thin to analyze. Draw a wider one.")
-    return {"km2": km2, "spacing_m": sp, "nx": nx, "ny": ny, "points": k, "targets": T, "missing": missing, "cores": cores,
+    return {"km2": km2, "spacing_m": sp, "nx": nx, "ny": ny, "points": k, "targets": T, "missing": missing, "skip": [x for x in wanted if x not in [t["id"] for t in T]], "cores": cores,
             "mhz": mhz, "band": band, "height_ft": height_ft, "detail": detail, "ring": ring,
             "seconds": times[detail]["seconds"], "times": times,
             "finer": ground.sharp_here((s + n) / 2, (w + e) / 2) if detail == SHARP else None}

@@ -113,6 +113,7 @@ const alertLine = (t) => { $("res-sub").textContent = t; };
 
 // ------------------------------------------------------------------ settings
 const request = () => ({ ring: S.ring, band: S.band, height_ft: S.h, regions: S.regions, detail: S.detail });
+const HINT = "Draw an area to see how long each one takes.";
 let planning = null, planNo = 0;
 function plan() {
   store.set("setup", { band: S.band, h: S.h, regions: S.regions, detail: S.detail });
@@ -126,12 +127,9 @@ function plan() {
       if (!(S.h >= 6 && S.h <= 200)) throw new Error("The height has to be between 6 and 200 ft.");
       const p = await api("/api/area/check", request());
       if (no !== planNo) return;
-      const [a, b] = p.seconds.map(timeText);
       times(p);
-      $("plan").textContent = `${sizeText(p.km2)}, ${p.points.toLocaleString()} spots about ${Math.round(p.spacing_m * 3.281)} ft apart. `
-        + (a === b ? `About ${a}` : `About ${a} on gentle ground, up to ${b} in mountains`) + `, plus the first download of the elevation.`
-        + (p.finer === true ? " It also uses an elevation map 3 times finer (about 33 ft)." : p.finer === false ? " The elevation map here has a point about every 100 ft, so this adds more spots but no finer land than Fine." : "")
-        + (p.missing.length ? ` Left out, because there's no signal data or you're already there: ${p.missing.join(", ")}.` : "");
+      $("plan").textContent = `${sizeText(p.km2)}, ${p.points.toLocaleString()} spots` + (p.finer === false ? ". There is no finer land map here, so Fine may be enough." : "");
+      $("regions").querySelectorAll("button").forEach((x) => { const no = p.skip.includes(x.dataset.v); x.classList.toggle("none", no); x.title = no ? "No signal data toward here from this area, so it's left out" : ""; });
       fail();
       $("go").disabled = false;
     } catch (e) { if (no === planNo) { fail(e); times(null); $("plan").textContent = ""; } }
@@ -145,7 +143,7 @@ function times(p) {
   });
   const long = p && p.seconds[1] >= 900;
   $("long").hidden = !long;
-  if (long) $("long").replaceChildren(el("b", "", `This could take up to ${timeText(p.seconds[1])}`), `It uses all ${p.cores} processor cores, so the computer may feel slow until it's done. Keep HF Terrain Lab open and the computer awake. You can stop it at any time, but a stopped run isn't saved.`);
+  if (long) $("long").textContent = `Up to ${timeText(p.seconds[1])}. Keep the app open and the computer awake.`;
 }
 function chooser(id, get, set) {
   const show = () => $(id).querySelectorAll("button").forEach((b) => b.classList.toggle("on", b.dataset.v === get()));
@@ -155,7 +153,7 @@ function chooser(id, get, set) {
 chooser("detail", () => S.detail, (v) => { S.detail = v; });
 for (const [k, n] of REGIONS) {
   const b = el("button", "", n);
-  b.type = "button";
+  b.type = "button"; b.dataset.v = k;
   const show = () => { b.classList.toggle("on", S.regions.includes(k)); b.setAttribute("aria-pressed", S.regions.includes(k)); };
   b.onclick = () => { S.regions = S.regions.includes(k) ? S.regions.filter((r) => r !== k) : [...S.regions, k]; show(); plan(); };
   show();
@@ -268,22 +266,69 @@ function saltNote(box, d, q) {
   } else box.append(el("div", "", "It does little toward the parts of the world you picked."));
   box.append(el("small", "", `Estimate for a quarter-wave vertical on ${d.band} over flat, average soil, not checked on the air. It isn't part of the score.`));
 }
+/** The card for one spot: its score toward each part of the world, as meters that fill left (hurts) or right (helps) of the middle. */
 function popup(d, s, title) {
-  const e = el("div");
-  e.append(el("b", "", `${title}: ${sign(s.db)} dB`), document.createTextNode(` vs flat ground`));
+  const e = el("div", "hud"), big = el("div", "hud-big"), g = el("ul", "ways");
+  big.append(el("b", "", sign(s.db)), document.createTextNode(" dB vs flat ground"));
+  e.append(el("h3", "", title), big);
   if (s.off_db) e.append(el("div", "", `Could be off by about ${s.off_db} dB, because of the elevation map.`));
-  const g = el("div", "pop-dirs");
-  for (const t of d.targets) {
-    const a = el("a", "", `${NAMES[t.id] || t.name}, ${t.deg}°`);
+  d.targets.forEach((t, i) => {
+    const v = s.each[t.id], li = el("li", v < 0 ? "neg" : ""), a = el("a"), n = el("span", "", NAMES[t.id] || t.name);
+    li.style.setProperty("--i", i); li.style.setProperty("--w", Math.min(1, Math.abs(v) / 10).toFixed(3));
+    n.append(" ", el("small", "", `${t.deg}°`));
     a.href = labLink(d, s, t); a.target = "_blank"; a.title = "Open this spot and direction in HF Terrain Lab";
-    g.append(a, el("span", "", `${sign(s.each[t.id])} dB`));
-  }
-  const water = el("div", "salt");
+    a.append(n, el("i"), el("b", "", sign(v)));
+    li.append(a); g.append(li);
+  });
+  const water = el("div", "salt"), way = el("div", "near");
   water.hidden = true;
   saltAt(d, s).then((q) => saltNote(water, d, q), () => { /* the scores stand without it */ });
-  e.append(g, water, el("div", "", `${s.lat.toFixed(5)}, ${s.lon.toFixed(5)} · ${s.ground_ft.toLocaleString()} ft`), el("small", "", "Click a direction to see its full charts."));
+  way.dataset.at = `${s.lat},${s.lon}`; nearby(way);
+  e.append(g, water, way, el("div", "hud-at", `${s.lat.toFixed(5)}, ${s.lon.toFixed(5)} · ${s.ground_ft.toLocaleString()} ft`), el("small", "", "Click a direction to see its full charts."));
   return e;
 }
+
+// ------------------------------------------------------------------ trails, camps and peaks
+const TRAILS = "/static/trails.js?v=1";
+map.createPane("trails").style.zIndex = 450;               // over the colors, under the numbered spots
+const paths = L.layerGroup().addTo(map), ink = L.canvas({ pane: "trails", padding: .3 });
+let trails = null, trailNo = 0;                            // {id: the area's, m: trails.js, data}
+function nearby(e) { e.textContent = trails ? trails.m.near(trails.data, ...e.dataset.at.split(",").map(Number)) : ""; }
+function drawTrails() {
+  paths.clearLayers();
+  if (trails) {
+    const { m, data } = trails;
+    for (const under of [true, false]) for (const t of data.trails) {
+      const p = L.polyline(t.line, { renderer: ink, interactive: !under && !!t.name, color: under ? "#0a1218" : t.track ? "#e3c08f" : "#ffe45c", weight: (t.track ? 1.6 : 2.6) + (under ? 2.5 : 0), opacity: under ? .75 : 1 }).addTo(paths);
+      if (!under && t.name) p.bindTooltip(t.name, { sticky: true });
+    }
+    for (const p of m.signs(data, 80)) {
+      if (p.kind === "trail") continue;                     // on the flat map a trail says its name when you point at it
+      L.marker([p.lat, p.lon], { icon: L.divIcon({ className: "", html: m.sign(p), iconSize: [0, 0] }), title: m.title(p), interactive: false, zIndexOffset: -500 }).addTo(paths);
+    }
+  }
+  view3d?.trails(trails?.m, trails?.data);
+  document.querySelectorAll(".hud .near").forEach(nearby);
+}
+async function showTrails(on) {
+  const d = current, no = ++trailNo, say = (t) => { $("trail-note").textContent = t; if (view3d && t) $("note3d").textContent = t; };
+  $("trails").checked = $("trails3d").checked = on;
+  if (!on || !d) { trails = null; say(""); drawTrails(); return; }
+  if (trails?.id === d.id) { drawTrails(); return; }
+  trails = null; drawTrails(); say("Getting trails and camps…");
+  try {
+    const m = await import(TRAILS), data = await m.load(d.bounds);
+    if (no !== trailNo || current !== d) return;
+    trails = { id: d.id, m, data };
+    say(data.trails.length || data.places.length ? `${m.CREDIT}. Check rules, permits and closures before you go.` : "No trails or camps are mapped here.");
+    drawTrails();
+  } catch (e) {
+    console.error(e);
+    if (no !== trailNo) return;
+    $("trails").checked = $("trails3d").checked = false; say(e.message);
+  }
+}
+for (const id of ["trails", "trails3d"]) $(id).onchange = () => { store.set("trails", $(id).checked); showTrails($(id).checked); };
 function result(d) {
   close3d();
   current = d;
@@ -320,6 +365,7 @@ function result(d) {
       return li;
     }));
   }
+  showTrails(!!store.get("trails"));
   $("credit").textContent = "Scored with OpenHFTA. " + d.sources.map((s) => `${s.credit}.`).join(" ") + (d.sharp ? ` The finer elevation map covers ${d.sharp > .995 ? "all" : `${Math.max(1, Math.round(d.sharp * 100))}%`} of this area.` : "") + (d.cover ? " Land cover: © ESA WorldCover project 2021, contains modified Copernicus Sentinel data, CC BY 4.0." : "");
 }
 // ------------------------------------------------------------------ 3D
@@ -361,11 +407,12 @@ $("get-stl").onclick = async () => { if (!view3d) await $("open3d").onclick(); p
 /** Score a place someone clicked and hand its details to show(element, spot), first a note that it's being worked out. */
 async function askSpot(d, lat, lon, show) {
   const no = ++asking, wait = el("div");
-  wait.append(el("b", "", "Working out this spot…"), el("div", "", `${lat.toFixed(5)}, ${lon.toFixed(5)}`));
+  wait.className = "hud";
+  wait.append(el("h3", "", "Working out this spot…"), el("div", "hud-at", `${lat.toFixed(5)}, ${lon.toFixed(5)}`));
   show(wait);
   let e, s = null;
   try { s = await api(`/api/area/${d.id}/spot?lat=${lat}&lon=${lon}`); e = popup(d, s, "This spot"); } catch (err) {
-    e = el("div"); e.append(el("b", "", "No score here"), el("div", "", err instanceof TypeError ? "The app isn't answering. Is it still running?" : err.message));
+    e = el("div", "hud"); e.append(el("h3", "", "No score here"), el("div", "", err instanceof TypeError ? "The app isn't answering. Is it still running?" : err.message));
   }
   if (no === asking && current === d) show(e, s);
 }
@@ -383,13 +430,14 @@ $("open3d").onclick = async () => {
   $("note3d").textContent = "Building the 3D view…";
   $("scores3d").checked = true; $("sat3d").checked = false;
   try {
-    const m = await import("/static/area3d.js?v=3");
+    const m = await import("/static/area3d.js?v=4");
     const pins = all(d).map(([n, s], i) => ({ lat: s.lat, lon: s.lon, bad: i >= d.best.length, text: `${n}: ${sign(s.db)} dB`, spot: s, title: i < d.best.length ? `Best spot ${i + 1}` : n }));
     const v = await m.open($("view3d"), d, { color, pins, label: (q) => (q.db === null ? "Working…" : `About ${sign(q.db)} dB`), pick: (q) => { if (q.spot) { asking++; info3d(popup(d, q.spot, q.title)); } else ask3d(d, q); } });
     if (no !== opening) { v.free(); return; }
     view3d = v;
     $("open-stl").disabled = false;
     $("tall3d").value = v.auto;
+    if (trails) v.trails(trails.m, trails.data);
     $("note3d").textContent = "Drag to turn, scroll to zoom, right-drag to move. Click any spot to score it in every direction.";
   } catch (e) {
     if (no !== opening) return;
@@ -409,7 +457,7 @@ $("sat3d").onchange = async () => {
 };
 document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !$("view3d").hidden) close3d(); });
 
-$("new").onclick = () => { close3d(); current = null; clear(); outline.setLatLngs([]); S.ring = null; show("setup"); draw(null); $("plan").textContent = "Draw an area to see how long each one will take."; $("go").disabled = true; };
+$("new").onclick = () => { close3d(); current = null; showTrails(false); clear(); outline.setLatLngs([]); S.ring = null; show("setup"); draw(null); times(null); $("plan").textContent = HINT; $("go").disabled = true; };
 
 function save(name, type, text) {
   const a = el("a");

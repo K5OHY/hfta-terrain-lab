@@ -38,7 +38,7 @@ async function photo([W, S, E, N], width, height) {
 /**
  * Draw area `d` into `box`. o: {color(dB) -> [r, g, b], pins: [{lat, lon, text, bad, spot}],
  * pick(place): called with a pin, or with {lat, lon, m: elevation in meters, db: score or null} for a click on the ground}.
- * Returns {land(): the land itself, for stl.js, auto, height(k), scores(on), satellite(on), say(text), north(), look(lat, lon), free()}.
+ * Returns {land(): the land itself, for stl.js, auto, height(k), scores(on), satellite(on), trails(module, data) or trails() for none, say(text), north(), look(lat, lon), free()}.
  */
 export async function open(box, d, o) {
   const { bounds: B, nx: NX, ny: NY, h: H } = await heights(d.id);
@@ -68,6 +68,7 @@ export async function open(box, d, o) {
   });
   const tint = small(d.nx, d.ny, (i) => (d.cells[i] === null ? null : [...o.color(d.cells[i] / 10), 255]));
   let sky = null, scored = true;
+  let trails = null, board = null;                          // trails, camps and peaks (trails.js), while they are shown
   const paint = () => {
     g.globalAlpha = 1; g.imageSmoothingEnabled = true; g.imageSmoothingQuality = "high";
     g.drawImage(sky || land, 0, 0, pic.width, pic.height);
@@ -75,6 +76,7 @@ export async function open(box, d, o) {
     if (scored) { g.globalAlpha = sky ? .5 : .8; g.imageSmoothingEnabled = false; g.drawImage(tint, x0 * pic.width, y0 * pic.height, (x1 - x0) * pic.width, (y1 - y0) * pic.height); g.globalAlpha = 1; }
     g.beginPath(); for (const [la, lon] of d.ring) { const [x, y] = frac(la, lon); g.lineTo(x * pic.width, y * pic.height); } g.closePath();
     g.lineWidth = 5; g.strokeStyle = "#f0a63a"; g.stroke();
+    if (trails) trails.m.draw(g, trails.data, (la, lo) => { const [x, y] = frac(la, lo); return [x * pic.width, y * pic.height]; }, Math.max(pic.width, pic.height) / 560);
   };
   paint();
 
@@ -160,6 +162,11 @@ export async function open(box, d, o) {
       for (const p of put) if (Math.abs(p.x - x) < (p.wide + q.wide) / 2 + 2 && Math.abs(p.y - y) < 25) y = p.y - 25;      // keep labels off each other
       put.push({ x, y, wide: q.wide }); place(q.e, x, y, "-100%");
     }
+    board?.place(({ p }) => {                               // signs of trails and camps give way to the scores' labels
+      const [x, y] = frac(p.lat, p.lon); if (x < 0 || x > 1 || y < 0 || y > 1) return null;
+      v.set((x - .5) * w, at(x, y) * ex, (y - .5) * dep).project(cam);
+      return v.z > 1 || Math.abs(v.x) > 1 || Math.abs(v.y) > 1 ? null : { x: (v.x + 1) / 2 * BW, y: (1 - v.y) / 2 * BH - 3 };
+    }, put.map((q) => [q.x, q.y, q.wide / 2, 25]));
   };
   requestAnimationFrame(frame);
 
@@ -202,6 +209,7 @@ export async function open(box, d, o) {
       },
     }),
     auto, height,
+    trails(m, data) { board?.free(); board = null; trails = data ? { m, data } : null; if (data) board = m.board(box, m.signs(data)); paint(); tex.needsUpdate = true; redraw(); },
     scores(on) { scored = on; paint(); tex.needsUpdate = true; redraw(); },
     async satellite(on) {
       const n = ++asked, got = on ? await photo(B, pic.width, pic.height) : null;
@@ -215,7 +223,7 @@ export async function open(box, d, o) {
       a.setLength(Math.min(a.length(), 38)); ctl.target.copy(to); cam.position.copy(to).add(a); drop(null);
     },
     free() {
-      live = false; watch.disconnect(); ctl.dispose();
+      live = false; board?.free(); watch.disconnect(); ctl.dispose();
       for (const q of marks) erase(q);
       for (const s of sides) s.e.remove();
       geo.dispose(); wall.dispose(); tex.dispose(); ground.material.dispose(); R.dispose(); R.forceContextLoss(); R.domElement.remove();

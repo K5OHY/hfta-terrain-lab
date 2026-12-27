@@ -443,7 +443,7 @@ function stackNote() {
   else if (S.custom.trim()) note.textContent = "Custom heights from More settings are in use.";
   else if (S.n > 1 && hs.some((h, i) => i && h - hs[i - 1] < lamFt / 2 - 0.5))
     note.textContent = `Spacing is under a half wavelength on ${S.band.toUpperCase()} (${fmtLen(lamFt / 2)} ${u()}). Coupling between antennas isn't modeled, so treat this as rough.`;
-  else if (S.n > 1) note.textContent = "Fed together, with equal power.";
+  else if (S.n > 1) note.textContent = "Fed in phase, with equal power.";
   else if (antInfo(S.ant)?.loop_wl) {   // a loop's height is a point inside it, so say where its wires are
     const [below, above] = antInfo(S.ant).loop_wl.map((x) => x * lamFt), len = (ft) => `${Math.round(toDisp(ft))} ${u()}`;
     note.textContent = S.hs[0] - below < 6.5 ? `Too low for ${S.band.toUpperCase()}: use ${Math.ceil(toDisp(below + 7))} ${u()} or more.`
@@ -1082,6 +1082,10 @@ async function init() {
   window.addEventListener("hashchange", () => { if (/(^#|&)(lat|ant|band)=/.test(location.hash)) location.reload(); });
   options = await (await fetch("/api/options")).json();
   $("area-open").hidden = !options.area;                 // only the copy on your own computer can do whole areas
+  $("home-open").hidden = $("intro-home").hidden = !!options.area;   // so the website says where to get that copy
+  $("home-open").onclick = () => $("run-home").showModal();
+  $("home-open2").onclick = () => { $("intro").close(); $("run-home").showModal(); };
+  ["run-home-x", "run-home-close"].forEach((id) => { $(id).onclick = () => $("run-home").close(); });
   const groups = [["wire", "Simple wire antennas"], ["hfta", "Yagi beams"], ["modeled", "Other beams"],
     ["import", "Your own"], ["vertical", "Vertical (experimental)"]];
   const groupOf = (a) => (WIRE_ANTENNAS.includes(a.id) ? "wire" : a.group || "hfta");
