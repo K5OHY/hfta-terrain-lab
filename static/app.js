@@ -5,6 +5,7 @@ const FT_PER_M = 3.28084;
 const NAVY = "#5ec8d8", AMBER = "#f0a63a", TOWER = "#ff6b5a", GOOD = "#5fd08f";
 const PIN_COLORS = ["#5fd08f", "#c792ea", "#ff8fb1", "#7aa7ff", "#d7d36b"];
 const FLOOR_DB = -15;
+const PBA_COLOR = "#e8eef4";   // the vertical's pseudo-Brewster angle
 const RINGS = [0, -3, -6, -10, -20, -30];
 const COMPASS = ["N", "NNE", "NE", "ENE", "E", "ESE", "SE", "SSE", "S", "SSW", "SW", "WSW", "W", "WNW", "NW", "NNW"];
 const BAND_MHZ = { "160m": 1.83, "80m": 3.65, "60m": 5.36, "40m": 7.1, "30m": 10.1, "20m": 14.2, "17m": 18.1, "15m": 21.2, "12m": 24.9, "10m": 28.4 };
@@ -515,7 +516,7 @@ function stackNote() {
 
 function setAntenna(id) {
   const was = isVert(S.ant), now = isVert(id);
-  if (!was && now) { horizSaved = { n: S.n, hs: S.hs.slice(), soil: S.soil }; }
+  if (!was && now) { horizSaved = { n: S.n, hs: S.hs.slice(), soil: S.soil === USDA ? "average" : S.soil }; }
   S.ant = id;
   if (now) { if (!was) S.hs = [4]; fitVertical(); }
   else if (was) {
@@ -1011,6 +1012,11 @@ function drawPattern() {
   ];
   const ref = Math.max(...d.gain, ...d.flat, ...pins.flatMap((p) => p.gain));
   const pk = A.indexOf(d.summary.peak[1]);
+  // the vertical's pseudo-Brewster angles: over the soil, and over salt water where that's ahead
+  const pba = d.vertical ? [d.vertical.pba_deg, ...(d.vertical.water_m.length && R.soil !== "salt-water" ? [d.vertical.pba_salt_deg] : [])] : [];
+  $("pba-key").hidden = !pba.length;
+  $("pba-text").textContent = `PBA ${pba[0]}°${pba.length > 1 ? `, ${pba[1]}° over salt water` : ""}`;
+  const pbaTick = pba[0] >= 4 ? pba[0] : null;     // lower than that it would sit on the horizon's label
   let traces, layout;
   if (S.view === "polar") {
     const r = (g) => g.map((v) => logR(v - ref));
@@ -1026,6 +1032,7 @@ function drawPattern() {
           hovertemplate: `%{theta}°: %{customdata:.1f} dBi${approx ? " · estimate" : ""}<extra>${escapeHtml(s.name)}</extra>` });
         return cut ? [part(0, cut, false), part(cut - 1, A.length, true)] : [part(0, A.length, true)];
       }),
+      ...pba.map((a) => ({ type: "scatterpolar", mode: "lines", theta: [a, a], r: [0, 1], line: { color: PBA_COLOR, dash: "dash", width: 1.6 }, hoverinfo: "skip" })),
       { type: "scatterpolar", mode: "markers", theta: [A[pk]], r: [logR(d.gain[pk] - ref)], marker: { color: NAVY, size: 8 },
         customdata: [d.gain[pk]], hovertemplate: "Peak %{customdata:.1f} dBi at %{theta}°<extra></extra>" },
       { type: "scatterpolar", mode: "markers", theta: d.nulls.map((n) => n[1]), r: d.nulls.map((n) => logR(n[0] - ref)),
@@ -1040,6 +1047,10 @@ function drawPattern() {
           ticktext: ["0° horizon", "10°", "20°", "30°", "", "40°", "50°", "60°", "70°", "", "90° straight up"],
           gridcolor: "#24323f", linecolor: "#33475a", tickfont: { size: 11.5 } } },
  };
+    if (pbaTick) {     // its label takes the place of the nearest one on the rim
+      const rim = layout.polar.angularaxis, keep = rim.tickvals.map((v, i) => [v, rim.ticktext[i]]).filter(([v]) => v === 0 || Math.abs(v - pbaTick) >= 4.5);
+      rim.tickvals = [...keep.map((t) => t[0]), pbaTick]; rim.ticktext = [...keep.map((t) => t[1]), `<b>PBA ${pbaTick}°</b>`];
+    }
     $("ringnote").innerHTML = `Outer ring = <b>${ref.toFixed(1)} dBi</b> · dotted curves: experimental estimates`;
     $("pattern-cap").textContent = "Elevation angle runs counterclockwise from the horizon (0°) to straight up (90°). " +
       "Rings are dB below the strongest point. " +
@@ -1058,6 +1069,8 @@ function drawPattern() {
       yaxis: axis("Signal strength (dBi)", { range: [FLOOR_DB, ref + 2], zeroline: false }),
       shapes: [{ type: "rect", xref: "x", yref: "paper", x0: R.low[0], x1: R.low[1], y0: 0, y1: 1, fillcolor: "rgba(95,208,143,0.09)", line: { width: 0 }, layer: "below" }] };
     $("ringnote").textContent = "";
+    for (const a of pba) layout.shapes.push({ type: "line", xref: "x", yref: "paper", x0: a, x1: a, y0: 0, y1: 1, line: { color: PBA_COLOR, dash: "dash", width: 1.6 } });
+    if (pbaTick) layout.annotations = [{ x: pbaTick, y: 0, yref: "paper", xanchor: "left", yanchor: "bottom", xshift: 5, yshift: 4, showarrow: false, text: `<b>PBA ${pbaTick}°</b>`, font: { size: 12, color: PBA_COLOR } }];
     if (d.kind === "horizontal") {
       layout.shapes.push({ type: "rect", xref: "x", yref: "paper", x0: 34.5, x1: 90, y0: 0, y1: 1, fillcolor: "rgba(240,166,58,0.08)", line: { color: "#6f8294", dash: "dot", width: 1 } });
       layout.annotations = [{ x: 35, y: 1, yref: "paper", xanchor: "left", yanchor: "top", xshift: 6, showarrow: false,
