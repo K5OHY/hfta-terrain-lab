@@ -240,6 +240,7 @@ function paint(d) {
   g.putImageData(im, 0, 0);
   const [w, s, e, n] = d.bounds, at = [[s, w], [n, e]];
   if (colors) colors.setUrl(c.toDataURL()); else colors = L.imageOverlay(c.toDataURL(), at, { interactive: false }).addTo(map);
+  colors.setOpacity(land || running ? 1 : 0);              // the progress always shows
   $("key").hidden = false;
 }
 function clear() {
@@ -411,11 +412,11 @@ for (const id of ["trails", "trails3d"]) $(id).onchange = () => { store.set("tra
 // ------------------------------------------------------------------ roads and trails colored by score
 const css = (v) => `rgb(${color(v)})`, bands3 = () => rated && [...rated.r.bands].map(([v, list]) => [css(v), list]);
 let rated = null, rateNo = 0;                              // {id: the area's, m: roads.js, lines, r: what rate() gave, best: {road, trail}}
-/** Turns the coloring on or off. On, the land's own colors step aside. */
+/** Turns the coloring on or off. The land's own colors have their own box, and stay as they are. */
 async function showRated(on) {
   const d = current, no = ++rateNo, say = (t) => { $("rated-note").textContent = t; if (view3d && t) $("note3d").textContent = t; };
   $("rated").checked = $("rated3d").checked = on;
-  if (!on || !d) { rated = null; say(""); landColors(true); if (d) { drawTrails(); lists(d); pins3(d); } return; }
+  if (!on || !d) { rated = null; say(""); if (d) { drawTrails(); lists(d); pins3(d); } return; }
   say("Getting roads and trails…");
   try {
     const m = await import("/static/roads.js?v=1");
@@ -426,17 +427,20 @@ async function showRated(on) {
     }
     if (no !== rateNo || current !== d) return;
     rated = { id: d.id, m, lines };
-    landColors(false);
     say(rate(d) ? (d.park ? "Roads and trails © OpenStreetMap contributors, Overture Maps." : "Roads and trails © OpenStreetMap contributors.") + " Some are rough. Check that you may stop there." : "No roads or trails are mapped here.");
   } catch (e) {
     console.error(e);
     if (no === rateNo) { showRated(false); say(e.message); }
   }
 }
+let land = store.get("land") !== false;                    // the whole area colored by score, on both maps
 function landColors(on) {
-  colors?.setOpacity(on ? 1 : 0);
-  $("scores3d").checked = on; view3d?.scores(on);
+  land = on;
+  $("land").checked = $("scores3d").checked = on;
+  colors?.setOpacity(on ? 1 : 0); view3d?.scores(on);
 }
+for (const id of ["land", "scores3d"]) $(id).onchange = () => { store.set("land", $(id).checked); landColors($(id).checked); };
+$("land").checked = $("scores3d").checked = land;
 /** Colors the lines for the chosen target and has the best places on them scored like any clicked spot. */
 function rate(d) {
   const r = rated.m.rate(d, shown, rated.lines), mine = rated, no = ++mine.no || (mine.no = 1);
@@ -729,7 +733,7 @@ $("open3d").onclick = async () => {
   $("open3d").disabled = true;
   $("view3d").hidden = false;
   $("note3d").textContent = "Building the 3D view…";
-  $("scores3d").checked = !rated; $("sat3d").checked = false;
+  $("scores3d").checked = land; $("sat3d").checked = false;
   try {
     const m = await import("/static/area3d.js?v=7");
     const v = await m.open($("view3d"), d, { color, ...look3(d, shown), keep: $("comp"), turn: turned, label: (q) => (q.db === null ? "Working…" : `About ${sign(q.db)} dB`), pick: (q) => { if (q.spot) { asking++; info3d(popup(d, q.spot, q.title)); last3d = { s: q.spot, title: q.title }; } else { last3d = null; ask3d(d, q); } } });
@@ -738,10 +742,11 @@ $("open3d").onclick = async () => {
     globe(d);
     $("open-stl").disabled = false;
     $("tall3d").value = v.auto;
-    if (rated) v.scores(false);
+    if (!land) v.scores(false);
     if (tops) v.zones(tops.list.filter((p) => p.rings).map((p) => p.rings));
     if (trails || rated) v.trails(trails?.m, trails?.data, bands3());
     $("note3d").textContent = "Drag to turn, scroll to zoom, right-drag to move. Click any spot to score it in every direction.";
+    if (store.get("photo")) { $("sat3d").checked = true; photo3d(); }
   } catch (e) {
     if (no !== opening) return;
     close3d();
@@ -751,13 +756,13 @@ $("open3d").onclick = async () => {
 $("close3d").onclick = close3d;
 $("north3d").onclick = () => { asking++; info3d(); view3d?.north(); };
 $("tall3d").oninput = () => { view3d?.height(Number($("tall3d").value)); followStretch?.(); };
-$("scores3d").onchange = () => view3d?.scores($("scores3d").checked);
-$("sat3d").onchange = async () => {
+$("sat3d").onchange = () => { store.set("photo", $("sat3d").checked); photo3d(); };
+async function photo3d() {
   if (!view3d) return;
   $("note3d").textContent = "Getting the photo…";
   try { await view3d.satellite($("sat3d").checked); $("note3d").textContent = $("sat3d").checked ? "Imagery © Esri, Maxar, Earthstar Geographics" : "Drag to turn, scroll to zoom, right-drag to move. Click any spot to score it in every direction."; }
   catch { $("sat3d").checked = false; $("note3d").textContent = "The satellite photo couldn't be loaded."; }
-};
+}
 document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !$("view3d").hidden) close3d(); });
 
 $("new").onclick = () => { close3d(); current = null; showTrails(false); showRated(false); showSummits(false); clear(); setPlace([], null); S.ring = null; $("park").value = ""; $("parks").replaceChildren(); show("setup"); draw(null); times(null); $("plan").textContent = HINT; $("go").disabled = true; };
