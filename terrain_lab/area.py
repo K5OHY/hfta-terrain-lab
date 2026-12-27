@@ -38,6 +38,7 @@ SHARP = "ultra"                         # the choice that also reads the finer e
 MAX_KM2 = 2600.0                        # about 1,000 square miles
 LEADERS, SHOWN, ENDED = 14, 8, 5        # places run on the original engine, best and worst places shown
 CHUNK = 60
+ANGLES = 140                               # elevation angles the engine works out for each strip of land, 0.25 to 35 degrees
 BLOCK_KM = 150.0                        # longest side of the square block for a 3D print
 SAVED = Path(os.environ.get("HFTA_AREA_SAVED", Path.home() / ".local" / "share" / "hf-terrain-lab" / "areas"))
 LIB = "libhfta_area.so"
@@ -227,6 +228,12 @@ def _start(folder):
     _W["flat"] = {e: [_fom(e(flat)[0], t["pct"]) for t in a["targets"]] for e in (_quick, _original)}
 
 
+def work(spots, directions):
+    """What a run adds up to: strips of land looked at, heights read along them and signal strengths worked out."""
+    paths = spots * directions
+    return {"paths": paths, "heights": paths * len(DIST), "strengths": paths * ANGLES}
+
+
 def _profiles(lat, lon, deg):
     """Heights (m) along the bearing for arrays of places."""
     la, d, br = np.radians(lat)[:, None], DIST[None] / R_EARTH, math.radians(deg)
@@ -239,7 +246,7 @@ def _quick(P):
     """Gains (dB, 140 angles a row) from the C port."""
     c, d = ctypes, ctypes.c_double
     P = np.ascontiguousarray(np.float32(np.asarray(P) * engine.FT_PER_M), float)
-    out = np.zeros((len(P), 140))
+    out = np.zeros((len(P), ANGLES))
     p = lambda a: a.ctypes.data_as(c.c_void_p)
     eps, sigma = engine.SOIL_TYPES["Average"]
     _W["clib"].many(len(P), P.shape[1], p(P), d(STEP_M * engine.FT_PER_M), d(_W["height_ft"]), d(_W["mhz"]), d(eps), d(sigma), p(out))
@@ -407,6 +414,8 @@ class Job:
         pool = ProcessPoolExecutor(p["cores"], mp_context=multiprocessing.get_context("spawn"), initializer=_start, initargs=(folder,))
         try:
             z, x0, y0, px = G.grid()
+            with self.lock:
+                self.result["ground"] = {"points": int(z.size), "apart_m": round(111320 / px)}
             np.save(Path(folder, "z.npy"), z)
             Path(folder, "job.json").write_text(json.dumps({"lib": library(), "x0": x0, "y0": y0, "px": px, "targets": T,
                                                             "height_ft": p["height_ft"], "mhz": p["mhz"]}))
@@ -433,6 +442,7 @@ class Job:
             picks = {1: pick(self.score, lat, lon, LEADERS, apart, 1), -1: pick(self.score, lat, lon, ENDED, apart, -1)}
             jobs = [pool.submit(_final, i, float(lat[i]), float(lon[i])) for i in dict.fromkeys(picks[1] + picks[-1])]
             final = {}
+            self.result["checked"] = len(jobs)
             for f in jobs:
                 while not self.stop.is_set() and not f.done():
                     wait([f], timeout=.5)
@@ -476,6 +486,7 @@ class Job:
                    "done": self.done, "points": p["points"], "seconds": self.took or round(time.time() - self.started, 1),
                    "made": int(self.started), "version": MODEL_VERSION, "bounds": bounds(p["ring"]),
                    **{k: p[k] for k in ("ring", "km2", "spacing_m", "nx", "ny", "band", "mhz", "height_ft", "detail", "missing", "cores")},
+                   "work": work(self.done, len(p["targets"])),
                    "targets": [{k: t[k] for k in ("id", "name", "deg")} for t in p["targets"]], **self.result}
             if cells and self.score is not None:           # tenths of a dB, null where nothing is scored
                 out["cells"] = [None if math.isnan(v) else round(v * 10) for v in self.score.tolist()]
@@ -498,9 +509,11 @@ def save(state):
 
 def load(key):
     try:
-        return json.loads(_file(key).read_text(encoding="utf-8"))
+        d = json.loads(_file(key).read_text(encoding="utf-8"))
     except (OSError, ValueError):
         raise AreaError("No such area.")
+    d.setdefault("work", work(d["points"], len(d["targets"])))      # areas saved before this was counted
+    return d
 
 
 def heights(d, most=1000, box=None):

@@ -9,7 +9,7 @@
   <link rel="stylesheet" href="/static/vendor/leaflet/leaflet.css">
   <link rel="stylesheet" href="/static/style.css?v=21">
   <link rel="stylesheet" href="/static/workbench.css?v=15">
-  <link rel="stylesheet" href="/static/area.css?v=7">
+  <link rel="stylesheet" href="/static/area.css?v=8">
 </head>
 <body class="area-page">
 <header class="wb-top">
@@ -39,6 +39,7 @@
     </section>
     <section id="run" class="card" hidden>
       <h2 id="run-title">Working…</h2>
+      <div class="tally"><div><b id="clock">0:00</b><span>time</span></div><div><b id="calcs">0</b><span>calculations</span></div></div>
       <div class="bar"><i id="bar"></i></div>
       <p class="caption" id="run-msg" role="status"></p>
       <button class="btn wide" id="stop">Stop</button>
@@ -46,6 +47,8 @@
     <section id="result" class="card" hidden>
       <div class="card-head"><h2 id="res-title"></h2><button class="btn small" id="new">New area</button></div>
       <p class="caption" id="res-sub"></p>
+      <div class="tally"><div><b id="res-time"></b><span>time</span></div><div><b id="res-calcs"></b><span>calculations</span></div></div>
+      <details class="used"><summary>What went into it</summary><dl id="used"></dl></details>
       <button class="btn primary wide" id="open3d">See it in 3D</button>
       <label class="check"><input type="checkbox" id="trails"> Show trails, camping areas and peaks</label>
       <p class="caption" id="trail-note" role="status"></p>
@@ -70,6 +73,6 @@
   </div>
 </main>
 <script src="/static/vendor/leaflet/leaflet.js"></script>
-<script src="/static/area.js?v=8"></script>
+<script src="/static/area.js?v=9"></script>
 </body>
 </html>

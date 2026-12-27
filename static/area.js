@@ -202,8 +202,30 @@ $("go").onclick = async () => {
   try { const { id } = await api("/api/area", request()); clear(); follow(id); } catch (e) { fail(e); $("go").disabled = false; }
 };
 $("stop").onclick = () => { if (polling) { $("stop").disabled = true; api(`/api/area/${polling}/stop`, null, "POST").catch(() => {}); } };
+const clock = (s) => { s = Math.floor(s); const h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60, two = (v) => String(v).padStart(2, "0"); return (h ? `${h}:${two(m)}` : m) + ":" + two(s % 60); };
+const many = (n) => (n >= 1e9 ? `${(n / 1e9).toFixed(1)} billion` : n >= 1e6 ? `${(n / 1e6).toFixed(n < 1e7 ? 1 : 0)} million` : n.toLocaleString());
+let began = 0;
+setInterval(() => { if (polling && began) $("clock").textContent = clock((Date.now() - began) / 1000); }, 250);
+/** The numbers behind a finished area. */
+function used(d) {
+  $("res-time").textContent = clock(d.seconds);
+  $("res-calcs").textContent = many(d.work.strengths);
+  const ft = (m) => `${Math.round(m * 3.2808)} ft`, rows = [
+    ["Spots scored", `${d.points.toLocaleString()}, ${ft(d.spacing_m)} apart`],
+    ["Directions from each", d.targets.length],
+    ["Strips of land checked", `${many(d.work.paths)}, 2.7 miles each`],
+    ["Land heights read", many(d.work.heights)],
+    ["Signal strengths", `${many(d.work.strengths)} (${Math.round(d.work.strengths / d.work.paths)} angles)`]];
+  if (d.checked) rows.push(["Double-checked", `${d.checked} best and worst spots`]);
+  rows.push(["Land map", d.sources.map((s) => s.name).join(", ")]);
+  // the 90 m world map is spread over closer points, so only their number is said there
+  if (d.ground) rows.push(["Land map points", many(d.ground.points) + (d.sharp === 0 || d.sources.some((s) => s.id === "cop90") ? "" : `, ${ft(d.ground.apart_m)} apart`)]);
+  rows.push(["Computer", `${d.cores} cores`], ["Calculations a second", many(Math.round(d.work.strengths / d.seconds))]);
+  $("used").replaceChildren(...rows.flatMap(([k, v]) => [el("dt", "", k), el("dd", "", v)]));
+}
 async function follow(id) {
-  polling = id;
+  polling = id; began = 0;
+  $("clock").textContent = "0:00"; $("calcs").textContent = "0";
   $("stop").disabled = false;
   show("run");
   let misses = 0, wait = 600;
@@ -217,6 +239,8 @@ async function follow(id) {
     paint(d);
     if (d.status === "running") {
       const part = d.done / Math.max(1, d.points);
+      began = Date.now() - d.seconds * 1000;
+      $("calcs").textContent = many(d.work.strengths);
       $("bar").style.width = `${Math.round(part * 100)}%`;
       const left = part > .05 && part < 1 ? ` About ${timeText(d.seconds / part - d.seconds)} left.` : "";
       $("run-msg").textContent = `${d.message}.` + (d.done ? ` ${d.done.toLocaleString()} of ${d.points.toLocaleString()} spots.` : "") + left;
@@ -335,7 +359,8 @@ function result(d) {
   show("result");
   spots.clearLayers();
   $("res-title").textContent = d.name || sizeText(d.km2);
-  $("res-sub").textContent = `${d.band}, dipole at ${d.height_ft} ft. ${d.points.toLocaleString()} spots in ${timeText(d.seconds)}. The middle spot scores ${sign(d.spread.middle)} dB; most fall between ${sign(d.spread.low)} and ${sign(d.spread.high)}.`;
+  $("res-sub").textContent = `${d.band}, dipole at ${d.height_ft} ft. The middle spot scores ${sign(d.spread.middle)} dB; most fall between ${sign(d.spread.low)} and ${sign(d.spread.high)}.`;
+  used(d);
   const w = d.warning, skipped = Object.keys(d.skipped || {}), box = $("warning");
   box.hidden = !w;
   box.replaceChildren();
