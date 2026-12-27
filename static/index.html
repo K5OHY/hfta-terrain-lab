@@ -8,7 +8,7 @@
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 28 28'%3E%3Crect width='28' height='28' rx='6' fill='%230e151c'/%3E%3Cpath d='M3 22 L10 13 L14 17 L19 9 L25 22 Z' fill='none' stroke='%23f0a63a' stroke-width='2.4' stroke-linejoin='round'/%3E%3C/svg%3E">
   <link rel="stylesheet" href="/static/vendor/leaflet/leaflet.css">
   <link rel="stylesheet" href="/static/style.css?v=21">
-  <link rel="stylesheet" href="/static/workbench.css?v=24">
+  <link rel="stylesheet" href="/static/workbench.css?v=25">
 </head>
 <body>
 <a class="skip-link" href="#results">Skip to results</a>
@@ -40,7 +40,7 @@
     <div class="bands" id="band"></div>
   </div>
   <div class="grp grp-ant">
-    <span class="lbl"><label for="ant">Antenna</label> <span class="only" title="Wires strung level, and beams with level elements. Terrain matters for a vertical too, but so does the soil around it, so these results can't tell you how a vertical will do.">Horizontal only</span> <button class="info" data-help="antenna"></button></span>
+    <span class="lbl"><label for="ant">Antenna</label> <button type="button" class="only" id="vert-open" aria-haspopup="dialog">Horizontal only</button> <button class="info" data-help="antenna"></button></span>
     <select id="ant"></select>
       <p class="hint simple-only" id="ant-hint"></p>
       <div id="pat-field" hidden>
@@ -50,7 +50,7 @@
       </div>
   </div>
   <div class="grp grp-tower">
-    <span class="lbl">Height above ground <button class="info" data-help="tower"></button></span>
+    <span class="lbl"><span id="tower-lbl">Height above ground</span> <button class="info" data-help="tower"></button></span>
     <div class="tower-row">
       <div id="stack-field"><div class="seg wide" id="stack">
         <button data-v="1" class="on">Single</button><button data-v="2" title="A stack of 2">2</button><button data-v="3" title="A stack of 3">3</button><button data-v="4" title="A stack of 4">4</button>
@@ -102,7 +102,7 @@
         <h3>Where your signal goes <button class="info" data-help="pattern"></button></h3>
         <div class="seg small" id="view" aria-label="Chart view"><button data-v="polar" class="on" title="Polar chart" data-adv="Polar">Side view</button><button data-v="rect" title="Rectangular chart" data-adv="Rectangular">Graph</button></div>
       </div>
-      <div class="legend"><span class="sw fill"></span>Your terrain <span class="sw flat"></span>If it were flat <span class="null-mark">⊗</span>Weak spot <span class="sw lowband"></span>Low angles <span id="pin-legend"></span></div>
+      <div class="legend"><span class="sw fill"></span>Your terrain <span class="sw flat"></span>If it were flat <span class="null-mark">⊗</span>Weak spot <span class="sw lowband"></span>Low angles <span id="pba-key" hidden><span class="sw pba"></span><span id="pba-text"></span> <button class="info" data-help="pba"></button></span> <span id="pin-legend"></span></div>
       <div class="cursor-read" id="angle-readout" aria-live="polite"></div>
       <div class="chart-wrap"><div id="pattern-chart" class="chart tall"></div><div class="chart-layer" id="pattern-layer" aria-hidden="true"><svg></svg></div></div>
       <div class="folds"><details class="how simple-only"><summary>How to read this</summary><p class="caption" id="pattern-plain"></p></details>
@@ -250,6 +250,7 @@
         <p class="answer-head" id="answer-head">Looking up the land around you…</p>
         <p class="answer-sub" id="answer-sub"></p>
       </div>
+      <p class="vert-note" id="vert-note" hidden><b>Experimental vertical.</b> Checked against other calculations, never on the air. <button type="button" class="linkbtn" id="vert-trust" aria-haspopup="dialog">How far to trust it</button></p>
       <ul class="facts simple-only" id="facts"></ul>
       <button class="btn small wide" id="try-height" hidden>Find the best height for this</button>
       <p class="error" id="error" role="alert" hidden></p>
@@ -283,6 +284,30 @@
   <p>Then turn the land around in 3D, or <b>save it as an STL file for a 3D printer</b>. One area can be up to about 1,000 square miles. You need an internet connection for the maps and elevation.</p>
   <img src="/static/run-at-home.jpg" width="980" height="580" loading="lazy" alt="The Guadalupe Mountains in 3D in the app, colored by score, with the best spots and the ones to avoid marked">
   <div class="intro-foot"><a class="btn primary" href="https://github.com/K5OHY/hfta-terrain-lab#run-it-on-your-own-computer" target="_blank" rel="noopener">Get it for Windows, Mac or Linux</a><button class="btn" id="run-home-close">Close</button></div>
+</dialog>
+
+<dialog id="vertical-info" aria-labelledby="vert-title">
+  <button class="iconbtn" id="vert-x" aria-label="Close"><svg viewBox="0 0 24 24" class="ico"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+  <h2 id="vert-title">Experimental vertical: read this first</h2>
+  <p class="vert-lead">Good for comparing spots, directions and radials. Not good for an exact number. <b>Nobody has checked it on the air.</b></p>
+  <h3>Why it's experimental</h3>
+  <p>The rest of this site uses established terrain calculations, run by the open-source OpenHFTA engine. That engine only does horizontal antennas, so for the vertical we wrote our own model and there's nothing as proven to hold it up against.</p>
+  <h3>What the numbers are based on</h3>
+  <ul>
+    <li><b>The antenna and radials:</b> NEC-2 antenna models from <a href="https://k5ohy.github.io/antenna-bench/" target="_blank" rel="noopener">Antenna Bench</a>. It's a quarter-wave whip for 40 to 10 meters, on the ground or up to 8 ft up, with 2 to 32 radials.</li>
+    <li><b>Your soil:</b> pick very poor, average, very good or salt water. In the US you can also estimate it from the USDA soil survey at your spot, the same way as the <a href="https://k5ohy.github.io/Ground_Constants/" target="_blank" rel="noopener">Ground Constants</a> page.</li>
+    <li><b>The land:</b> the same elevation map as the rest of the site, with a calculation that follows the radio wave along the ground.</li>
+    <li><b>Salt water:</b> counted where the map shows sea level next to the ocean. Lakes and rivers count as land.</li>
+  </ul>
+  <h3>How accurate is it?</h3>
+  <table class="vert-acc">
+    <tr><th>The math, on flat to hilly land</th><td>Within about 1 dB of a much slower, fuller calculation</td></tr>
+    <tr><th>The math, in steep hills and mountains</th><td>Usually within 2 dB where the signal is strong, worse where it's weak. Near cliffs it can miss by 10 dB or more, and you'll get a warning</td></tr>
+    <tr><th>Your soil</th><td>The biggest unknown. Going from poor to good soil adds about 6 dB at 5° on 20 meters. The USDA estimate uses the soil mapped at your spot, but it isn't a measurement and hasn't been checked against one</td></tr>
+    <tr><th>2 or 4 radials on the ground</th><td>Rough. The loss depends a lot on the soil right there</td></tr>
+  </table>
+  <p>The math was checked on 40 and 20 meters, up to 35° above the horizon, at ten real places from Kansas to Yosemite. It doesn't know about trees, buildings, wet or dry spells, or your feed line. There's no site score for the vertical.</p>
+  <div class="intro-foot"><button class="btn primary" id="vert-go">I understand, unlock it</button><button class="btn" id="vert-no">Not now</button></div>
 </dialog>
 
 <dialog id="intro" aria-labelledby="intro-title">
@@ -333,10 +358,10 @@
       <p>HF Terrain Assessment, the program Dean Straw, N6BV, wrote so hams could see what their land does to their signal. This site runs on OpenHFTA, a free, open-source rebuild of it.</p></section>
   </div>
   <details class="tech" id="why-vert"><summary>Why not verticals?</summary>
-    <p>Verticals work, and the land matters for them too: a downhill slope toward your target can help a vertical, and a hill in the way hurts it. We just can't put an honest number on it from a terrain map alone.</p>
+    <p>Verticals work, and the land matters for them too: a downhill slope toward your target can help a vertical, and a hill in the way hurts it. But a terrain map alone can't give an honest number, so they aren't part of the main tool.</p>
     <p>At low angles, a horizontal signal bounces well off almost any ground, so the shape of the land decides most of the result. For a 20 m dipole 30 ft up over flat ground, going from poor soil to good soil changes the signal at 5° by less than half a dB.</p>
     <p>A vertical is different. Ordinary soil cancels part of its low-angle signal, and how much depends on the soil. The same change from poor to good soil is worth about 6 dB at 5°, and salt water beats poor soil by about 14 dB. The radial wires under it matter as well, because a poor set wastes power heating the ground.</p>
-    <p>Soil is hard to know for a given spot. HFTA only does horizontal antennas, so we also have nothing trusted to compare a vertical with. We'd rather leave verticals out than show numbers we haven't been able to check.</p></details>
+    <p>Soil is hard to know for a given spot, and HFTA only does horizontal antennas, so there's nothing proven to compare a vertical with. If you're curious, there is <button type="button" class="linkbtn" id="vert-from-intro" aria-haspopup="dialog">an experimental vertical you can unlock</button>. It starts by telling you how far to trust it.</p></details>
   <details class="tech"><summary>Words used on this page</summary>
     <dl class="gloss">
       <dt>Angle above the horizon</dt><dd>How steeply your signal leaves. 0° is level with the horizon and 90° is straight up. Also called the takeoff angle or elevation angle. Low angles usually reach farther.</dd>
@@ -438,7 +463,7 @@
 
 <script src="/static/vendor/leaflet/leaflet.js"></script>
 <script src="/static/vendor/plotly.min.js"></script>
-<script src="/static/help.js?v=14"></script>
-<script src="/static/app.js?v=50"></script>
+<script src="/static/help.js?v=15"></script>
+<script src="/static/app.js?v=51"></script>
 </body>
 </html>
