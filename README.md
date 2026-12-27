@@ -37,7 +37,7 @@ See it in 3D, turn it around, and click any spot to score it toward each part of
 - **Best height for the path:** the site score at about 25 heights, over your terrain and flat ground, with the heights that come within 0.5 dB of the best.
 - **Long path:** a button beside Quick aim turns the antenna the other way around the world and scores it with long-path arrival angles.
 - **Plan my station:** one tower height scored on every band and toward every region you pick, over the real terrain in each direction. It names the lowest height whose average is within 1 dB of the best, and shows what each path gives up. Click a cell to open that path.
-- **Compare setups:** saved setups are drawn on the pattern and on the arrival-angle chart, each with its Figure of Merit.
+- **Compare setups:** saved setups are drawn on the pattern and on the arrival-angle chart, each with its Figure of Merit. After you move or turn, the saved land is drawn on the terrain chart too.
 - **Terrain profile chart:** the ground slice along the heading.
 - **All around the tower:** a sweep every 5° (72 headings) that shows where your terrain helps or hurts at each elevation angle.
 - **More antennas:** besides HFTA's dipole and 2- to 8-element Yagis, the list has an inverted V, a delta loop fed at the bottom, Moxon, 2- and 3-element quads, a log-periodic, and 7- and 10-element long-boom Yagis. Each is our own NEC model in free space, shown with its gain ([ANTENNAS.md](ANTENNAS.md), which also compares HFTA's built-in shapes with NEC models).
