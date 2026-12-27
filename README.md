@@ -2,7 +2,7 @@
 
 See how the land around you helps or hurts your HF signal. Click a spot on a map, pick an antenna, band and height, and HF Terrain Lab shows what the ground does to your signal in the direction you aim, compared with flat ground.
 
-**For horizontal antennas only:** dipoles, other wires strung level, and Yagis. The results don't apply to verticals.
+**Made for horizontal antennas:** dipoles, other wires strung level, and Yagis. Terrain matters for a vertical too, but so does the soil around it, so these results can't tell you how a vertical will do.
 
 **Try it now: https://hfta-lab.web.app** (nothing to install)
 

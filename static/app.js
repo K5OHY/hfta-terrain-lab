@@ -1082,6 +1082,10 @@ async function init() {
   window.addEventListener("hashchange", () => { if (/(^#|&)(lat|ant|band)=/.test(location.hash)) location.reload(); });
   options = await (await fetch("/api/options")).json();
   $("area-open").hidden = !options.area;                 // only the copy on your own computer can do whole areas
+  $("home-open").hidden = $("intro-home").hidden = !!options.area;   // so the website says where to get that copy
+  $("home-open").onclick = () => $("run-home").showModal();
+  $("home-open2").onclick = () => { $("intro").close(); $("run-home").showModal(); };
+  ["run-home-x", "run-home-close"].forEach((id) => { $(id).onclick = () => $("run-home").close(); });
   const groups = [["wire", "Simple wire antennas"], ["hfta", "Yagi beams"], ["modeled", "Other beams"],
     ["import", "Your own"], ["vertical", "Vertical (experimental)"]];
   const groupOf = (a) => (WIRE_ANTENNAS.includes(a.id) ? "wire" : a.group || "hfta");
