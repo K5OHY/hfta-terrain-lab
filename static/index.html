@@ -39,7 +39,7 @@
     <div class="bands" id="band"></div>
   </div>
   <div class="grp grp-ant">
-    <span class="lbl"><label for="ant">Antenna</label> <span class="only" title="Wires strung level, and beams with level elements. The results don't apply to verticals.">Horizontal only</span> <button class="info" data-help="antenna"></button></span>
+    <span class="lbl"><label for="ant">Antenna</label> <span class="only" title="Wires strung level, and beams with level elements. Terrain matters for a vertical too, but so does the soil around it, so these results can't tell you how a vertical will do.">Horizontal only</span> <button class="info" data-help="antenna"></button></span>
     <select id="ant"></select>
       <p class="hint simple-only" id="ant-hint"></p>
       <div id="pat-field" hidden>
@@ -277,7 +277,7 @@
   <button class="iconbtn" id="intro-x" aria-label="Close"><svg viewBox="0 0 24 24" class="ico"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
   <h2 id="intro-title">What is HF Terrain Lab?</h2>
   <p class="intro-lead">The land around your antenna changes where your radio signal goes. This free tool shows whether your hills, valleys and slopes help or hurt, before you put anything up.</p>
-  <p class="intro-eg"><b>For horizontal antennas only.</b> The results fit dipoles, other wires strung level, and Yagis. They don’t apply to verticals.</p>
+  <p class="intro-eg"><b>Made for horizontal antennas.</b> That means dipoles, other level wires, and Yagis. <a href="#why-vert" onclick="event.preventDefault();const d=document.getElementById('why-vert');d.open=true;d.scrollIntoView()">Why not verticals?</a></p>
   <h3>How the ground helps your signal</h3>
   <p class="intro-how">Part of your signal goes straight out from the antenna. Part of it hits the ground in front of you and bounces. The two mix, and the shape of the land decides whether they help each other or cancel out. The antenna and its aim are the same in all three drawings, and the dashed line is level.</p>
   <p class="intro-how">The plot under each one shows how strong your signal is from the horizon (0°) to straight up (90°), worked out by the model for a 20 m dipole 30 ft up. Farther out is stronger. The dashed orange curve is flat ground, and blue is a real park with that kind of land. The green wedge is the low angles that distant stations usually need. Dotted parts are estimates. The big number is that spot’s score on POTA Terrain, where −12 is the lowest.</p>
@@ -319,9 +319,11 @@
     <section><h3>What is HFTA?</h3>
       <p>HF Terrain Assessment, the program Dean Straw, N6BV, wrote so hams could see what their land does to their signal. This site runs on OpenHFTA, a free, open-source rebuild of it.</p></section>
   </div>
-  <details class="tech"><summary>Why aren't vertical antennas included?</summary>
-    <p>This tool works with horizontal antennas: wires strung sideways, and beams with sideways elements. A horizontal signal bounces off almost any ground about equally well, so the shape of the land decides most of the result.</p>
-    <p>A vertical is different. How well it works depends heavily on the soil around it and the radial wires under it, and those are hard to know for a given spot. We'd rather leave verticals out than show numbers we haven't been able to check.</p></details>
+  <details class="tech" id="why-vert"><summary>Why not verticals?</summary>
+    <p>Verticals work, and the land matters for them too: a downhill slope toward your target can help a vertical, and a hill in the way hurts it. We just can't put an honest number on it from a terrain map alone.</p>
+    <p>At low angles, a horizontal signal bounces well off almost any ground, so the shape of the land decides most of the result. For a 20 m dipole 30 ft up over flat ground, going from poor soil to good soil changes the signal at 5° by less than half a dB.</p>
+    <p>A vertical is different. Ordinary soil cancels part of its low-angle signal, and how much depends on the soil. The same change from poor to good soil is worth about 6 dB at 5°, and salt water beats poor soil by about 14 dB. The radial wires under it matter as well, because a poor set wastes power heating the ground.</p>
+    <p>Soil is hard to know for a given spot. HFTA only does horizontal antennas, so we also have nothing trusted to compare a vertical with. We'd rather leave verticals out than show numbers we haven't been able to check.</p></details>
   <details class="tech"><summary>Words used on this page</summary>
     <dl class="gloss">
       <dt>Angle above the horizon</dt><dd>How steeply your signal leaves. 0° is level with the horizon and 90° is straight up. Also called the takeoff angle or elevation angle. Low angles usually reach farther.</dd>
