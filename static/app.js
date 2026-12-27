@@ -443,7 +443,7 @@ function stackNote() {
   else if (S.custom.trim()) note.textContent = "Custom heights from More settings are in use.";
   else if (S.n > 1 && hs.some((h, i) => i && h - hs[i - 1] < lamFt / 2 - 0.5))
     note.textContent = `Spacing is under a half wavelength on ${S.band.toUpperCase()} (${fmtLen(lamFt / 2)} ${u()}). Coupling between antennas isn't modeled, so treat this as rough.`;
-  else if (S.n > 1) note.textContent = "Fed together, with equal power.";
+  else if (S.n > 1) note.textContent = "Fed in phase, with equal power.";
   else if (antInfo(S.ant)?.loop_wl) {   // a loop's height is a point inside it, so say where its wires are
     const [below, above] = antInfo(S.ant).loop_wl.map((x) => x * lamFt), len = (ft) => `${Math.round(toDisp(ft))} ${u()}`;
     note.textContent = S.hs[0] - below < 6.5 ? `Too low for ${S.band.toUpperCase()}: use ${Math.ceil(toDisp(below + 7))} ${u()} or more.`
