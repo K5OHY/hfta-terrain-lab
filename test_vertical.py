@@ -100,6 +100,24 @@ class Api(unittest.TestCase):
                 self.ask(**bad)
             self.assertEqual(e.exception.status_code, 400)
 
+    def test_any_ground_constants(self):
+        flat = (np.arange(0, 4411, 30.0), np.zeros(148), "test", {})
+        ask = lambda **k: model.analyze(model.Request(ant="vert", lat=39.0, lon=-98.0, **k))
+        with unittest.mock.patch.object(model, "_profile", return_value=flat):
+            named = ask(soil="average")
+            same = ask(soil="usda", eps=13, sigma_ms=5)
+            np.testing.assert_allclose(same["gain"], named["gain"], atol=1e-6)
+            self.assertEqual(same["soil"], "USDA estimate")
+            good, mid = ask(soil="very-good"), ask(soil="usda", eps=16, sigma_ms=12)
+            at = named["angles"].index(5)
+            self.assertTrue(named["gain"][at] < mid["gain"][at] < good["gain"][at])
+            self.assertTrue(any("poorer" in w for w in ask(soil="usda", eps=3.6, sigma_ms=.3)["warnings"]))
+            for bad in ({}, {"eps": 13}, {"eps": 0, "sigma_ms": 5}, {"eps": float("nan"), "sigma_ms": 5}):
+                with self.assertRaises(model.InputError):
+                    ask(soil="usda", **bad)
+            with self.assertRaises(model.InputError):
+                model.analyze(model.Request(ant="dipole", lat=39.0, lon=-98.0, soil="usda", eps=13, sigma_ms=5))
+
     def test_every_direction_uses_the_low_angles(self):
         flat = (np.arange(0, 4411, 30.0), np.zeros(148), "test", {})
         with unittest.mock.patch.object(model, "_profile", return_value=flat), unittest.mock.patch.object(model.terrain, "prefetch_area"):

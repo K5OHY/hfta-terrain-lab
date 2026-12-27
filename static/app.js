@@ -9,6 +9,8 @@ const RINGS = [0, -3, -6, -10, -20, -30];
 const COMPASS = ["N", "NNE", "NE", "ENE", "E", "ESE", "SE", "SSE", "S", "SSW", "SW", "WSW", "W", "WNW", "NW", "NNW"];
 const BAND_MHZ = { "160m": 1.83, "80m": 3.65, "60m": 5.36, "40m": 7.1, "30m": 10.1, "20m": 14.2, "17m": 18.1, "15m": 21.2, "12m": 24.9, "10m": 28.4 };
 const DISTANCES = [2, 3, 4.4, 6, 8, 10];
+const USDA = "usda";       // soil choice: estimate it from the USDA soil survey (soil.js)
+const WETNESS = [["bone", "Bone dry"], ["dry", "Dry"], ["moist", "Moist"], ["wet", "Wet"], ["sat", "Saturated"]];
 const VERT = "vert";       // the experimental vertical; locked until the visitor has read why (vertical-info in index.html)
 const isVert = (id) => id === VERT;
 const antInfo = (id) => (options && options.antennas.find((a) => a.id === id)) || { kind: "horizontal", height: "Height" };
@@ -28,6 +30,7 @@ const S = {
   lp: false,                          // long path: aim and score the other way around the globe
   to: null,                           // the Quick aim button in use; two can share a heading, so the heading can't identify it
   nr: 2,                              // radials under the vertical
+  wet: "dry",                         // ground condition for the USDA soil estimate (soil "usda", the vertical only)
   pattern_text: null, pattern_name: null,   // imported antenna pattern (ant "custom"); never put in links
 };
 let last = null;          // last /api/analyze result, with .req = the settings it was computed for
@@ -64,6 +67,8 @@ function readHash() {
     if (hs.length) { S.hs = hs.sort((a, b) => a - b); S.n = hs.length; }
   }
   if (p.get("soil")) S.soil = p.get("soil");
+  if (["bone", "dry", "moist", "wet", "sat"].includes(p.get("wet"))) S.wet = p.get("wet");
+  if (S.soil === USDA && !isVert(S.ant)) S.soil = "average";
   if (num("dist") !== null && DISTANCES.includes(num("dist"))) S.dist = num("dist");
   if (p.has("custom")) S.custom = p.get("custom");
   if (num("move") !== null) S.move = Math.max(0, num("move"));
@@ -85,6 +90,7 @@ function writeHash(state = S) {
   if (S.src === "map") { p.set("lat", S.lat.toFixed(5)); p.set("lon", S.lon.toFixed(5)); p.set("brg", S.brg); }
   p.set("ant", S.ant); p.set("band", S.band); p.set("h", S.hs.map((h) => Number(h.toFixed(3))).join(","));
   if (S.soil !== "average") p.set("soil", S.soil);
+  if (S.soil === USDA && S.wet !== "dry") p.set("wet", S.wet);
   if (S.dist !== 4.4) p.set("dist", S.dist);
   if (S.custom.trim()) p.set("custom", S.custom);
   if (S.move) p.set("move", S.move);
@@ -118,7 +124,7 @@ function schedule(delay = 250) {
 function snapshot() {
   return {
     src: S.src, lat: S.lat, lon: S.lon, brg: S.brg, ant: S.ant, band: S.band, n: S.n, hs: S.hs.slice(),
-    soil: S.soil, dist: S.dist, low: S.low.slice(), high: S.high.slice(), custom: S.custom, move: S.move,
+    soil: S.soil, wet: S.wet, dist: S.dist, low: S.low.slice(), high: S.high.slice(), custom: S.custom, move: S.move,
     diff: S.diff, profile_text: S.profile_text, profile_name: S.profile_name, units: S.units, mhz: S.mhz, region: S.region, to: S.to, lp: S.lp, nr: S.nr,
     pattern_text: S.pattern_text, pattern_name: S.pattern_name,
   };
@@ -131,6 +137,7 @@ function payload(R) {
   };
   if (isVert(R.ant)) {
     body.base_ft = R.hs[0]; body.radials = R.nr;   // one vertical: no stack or custom heights
+    if (R.ground) { body.eps = +R.ground.eps.toFixed(2); body.sigma_ms = +R.ground.sig.toFixed(3); }
   } else if (R.custom.trim()) {
     body.custom = R.custom.replace(/,/g, " ").split(/\s+/).filter(Boolean)
       .map((t) => {
@@ -155,6 +162,13 @@ async function analyze() {
   inflight = new AbortController();
   setBusy(true);
   try {
+    if (req.soil === USDA) {
+      const said = soilNote;
+      req.ground = await usdaGround(req);
+      if (my !== seq) return;
+      if (!req.ground) { req.soil = S.soil = "average"; $("soil").value = S.soil; writeHash(); }
+      if (!req.ground || soilNote !== said) buildHeights();
+    }
     const r = await fetch("/api/analyze", {
       method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify(payload(req)), signal: inflight.signal,
@@ -434,6 +448,25 @@ function buildHeights() {
   stackNote();
 }
 
+// The vertical's ground constants from the USDA soil survey, by the method of K5OHY's Ground Constants page (soil.js).
+// null, with the reason in soilNote, where there is no answer.
+let soilNote = "";
+async function usdaGround(R) {
+  if (R.src !== "map") { soilNote = "The estimate needs a spot on the map, so this uses average soil."; return null; }
+  if (!inUS(R.lat, R.lon)) { soilNote = "The USDA survey only covers the US, so this uses average soil."; return null; }
+  try {
+    const soil = await import("/static/soil.js?v=1"), found = await soil.soilAt(R.lat, R.lon);
+    if (!found) { soilNote = "The survey has no soil for this spot, so this uses average soil."; return null; }
+    const g = soil.groundConstants(found, R.wet, R.mhz || BAND_MHZ[R.band]);
+    soilNote = "";
+    return { ...g, name: found.name, nearby: found.nearby };
+  } catch {
+    soilNote = "The USDA soil service didn't answer, so this uses average soil. Try again in a minute.";
+    return null;
+  }
+}
+const groundText = (g) => `${g.sig < 10 ? g.sig.toFixed(1) : Math.round(g.sig)} mS/m, dielectric constant ${Math.round(g.eps)}`;
+
 // The vertical: how high its base is and how many radials, from the setups Antenna Bench has numbers for.
 function buildVertical(box) {
   const V = options.vertical;
@@ -447,7 +480,17 @@ function buildVertical(box) {
   };
   pick("Base", "Height of the base", V.bases_ft, S.hs[0], (v) => (v ? `${fmtLen(v)} ${u()} up` : "Ground"), (v) => { S.hs = [+v]; });
   pick("Radials", "Number of radials", V.radials, S.nr, (v) => v, (v) => { S.nr = +v; });
-  pick("Soil", "Soil", V.soils, S.soil, (v) => options.soils.find((s) => s.id === v).label, (v) => { S.soil = v; $("soil").value = v; });
+  const usda = S.soil === USDA, setSoil = (v) => { S.soil = v; $("soil").value = v; soilNote = ""; buildHeights(); box.querySelector("select[aria-label=Soil]").focus(); };
+  pick("Soil", "Soil", usda ? [...V.soils, USDA] : V.soils, S.soil, (v) => (v === USDA ? "USDA estimate" : options.soils.find((s) => s.id === v).label), setSoil);
+  if (usda) pick("Ground", "How wet the ground is", WETNESS.map((w) => w[0]), S.wet, (v) => WETNESS.find((w) => w[0] === v)[1], (v) => { S.wet = v; });
+  else {
+    const b = document.createElement("button");
+    b.type = "button"; b.className = "linkbtn vert-usda"; b.id = "soil-usda";
+    b.textContent = "Estimate it from the USDA soil survey";
+    b.onclick = () => { setSoil(USDA); schedule(); };
+    box.appendChild(b);
+  }
+  if (soilNote) { const p = document.createElement("p"); p.className = "hint"; p.textContent = soilNote; box.appendChild(p); }
 }
 
 function stackNote() {
@@ -477,7 +520,7 @@ function setAntenna(id) {
   if (now) { if (!was) S.hs = [4]; fitVertical(); }
   else if (was) {
     S.n = horizSaved?.n || 1; S.hs = horizSaved?.hs || [40]; segment("stack", S.n, (v) => setStack(+v));
-    if (horizSaved) { S.soil = horizSaved.soil; $("soil").value = S.soil; }
+    S.soil = horizSaved?.soil || (S.soil === USDA ? "average" : S.soil); $("soil").value = S.soil; soilNote = "";
   }
   kindUI();
   buildHeights();
@@ -488,7 +531,7 @@ function setAntenna(id) {
 function fitVertical() {
   const V = options.vertical, near = (list, v) => list.reduce((a, b) => (Math.abs(b - v) < Math.abs(a - v) ? b : a));
   S.n = 1; S.hs = [near(V.bases_ft, S.hs[0] ?? 4)]; S.nr = near(V.radials, S.nr);
-  if (!V.soils.includes(S.soil)) { S.soil = "average"; $("soil").value = S.soil; }
+  if (!V.soils.includes(S.soil) && S.soil !== USDA) { S.soil = "average"; $("soil").value = S.soil; }
   if (!V.bands.includes(S.band)) { S.band = S.band === "160m" || S.band === "80m" || S.band === "60m" ? "40m" : "20m"; S.mhz = null; mhzBox(); markBand(); }
 }
 const markBand = () => document.querySelectorAll("#band button").forEach((b) => b.classList.toggle("on", b.dataset.v === S.band));
@@ -556,7 +599,7 @@ function kindUI() {
   tabAvailable();
   const V = options.vertical;
   document.querySelectorAll("#band button").forEach((b) => { b.disabled = vert && !V.bands.includes(b.dataset.v); });
-  document.querySelectorAll("#soil option").forEach((o) => { o.disabled = vert && !V.soils.includes(o.value); });
+  document.querySelectorAll("#soil option").forEach((o) => { o.disabled = o.value === USDA ? !vert : vert && !V.soils.includes(o.value); });
 }
 
 function setStack(n) {
@@ -706,7 +749,7 @@ function render() {
   const srcCls = /^(USGS|Canada)/.test(d.source) ? "badge src dep" : "badge src";
   $("badges").innerHTML = `<span class="badge">${R.band.toUpperCase()} · ${d.freq} MHz</span>` +
     `<span class="${srcCls}" title="Terrain data source">${d.source}</span>` +
-    `<span class="badge">${d.soil} ground</span>` +
+    `<span class="badge">${R.ground ? groundText(R.ground) : `${d.soil} ground`}</span>` +
     (d.kind === "vertical" ? `<span class="badge vert" title="OpenHFTA is horizontal only; the vertical uses our own model">Experimental vertical</span>` : "");
   $("ant-hint").textContent = d.kind === "vertical"
     ? "A whip a quarter wave long. Equally strong all around over flat ground, so any difference by direction is your land or water."
@@ -798,7 +841,9 @@ function drawAnswer() {
   if (d.vertical) {
     const w = d.vertical.water_m, far = w.length && w[0][0] * FT_PER_M;
     if (w.length) facts.push(`Salt water ahead, ${far < 60 ? "right in front of you" : `about <b>${Math.round(toDisp(far) / 10) * 10} ${u()}</b> away`}. It helps a vertical at low angles, and it's counted here. The shoreline can be off by about ${S.units === "m" ? "30 m" : "100 ft"}.`);
-    facts.push(`These numbers assume <b>${d.soil.toLowerCase()}</b> soil. A wrong guess can move the low angles by several dB, so try the others too.`);
+    const g = R.ground;
+    facts.push(g ? `Soil from the USDA survey: ${g.nearby ? `there's none to go by at this exact spot${g.name ? ` (${escapeHtml(g.name)})` : ""}, so this uses soils within ${fmtKm(g.nearby)}` : `<b>${escapeHtml(g.name)}</b>`}. On ${R.band.toUpperCase()} that's about <b>${groundText(g)}</b> when ${WETNESS.find((w) => w[0] === R.wet)[1].toLowerCase()}. It's an estimate, not a measurement. <a href="https://k5ohy.github.io/Ground_Constants/" target="_blank" rel="noopener">How it's worked out</a>`
+      : `These numbers assume <b>${d.soil.toLowerCase()}</b> soil. A wrong guess can move the low angles by several dB, so try the others${R.src === "map" && inUS(R.lat, R.lon) ? " or the USDA estimate" : ""} too.`);
   }
   facts.push(`Your signal is strongest at <b>${pk.deg}°</b> above the horizon${pk.at_edge && pk.deg < 90 ? " or higher" : ""}.`);
   if (q) facts.push(`Signals between here and ${escapeHtml(q.region_name)} on ${R.band.toUpperCase()} most often use about <b>${q.most_common_deg}°</b>.`);
@@ -1146,7 +1191,7 @@ async function runSensitivity() {
   const R = last.req, key = JSON.stringify(payload(R));
   const badge = $("sens-badge"), msg = $("sens-msg"), tbl = $("sens-table");
   if (last.kind !== "horizontal") {
-    badge.hidden = true; tbl.hidden = true; msg.textContent = "This check is for horizontal antennas. For the vertical, try another soil to see how much that guess matters."; return;
+    badge.hidden = true; tbl.hidden = true; msg.textContent = "This check is for horizontal antennas. For the vertical, try another soil or ground condition to see how much that matters."; return;
   }
   if (sensFor === key) return;
   sensFor = key;
@@ -1240,7 +1285,7 @@ async function init() {
   $("home-open").onclick = () => $("run-home").showModal();
   $("home-open2").onclick = () => { $("intro").close(); $("run-home").showModal(); };
   ["run-home-x", "run-home-close"].forEach((id) => { $(id).onclick = () => $("run-home").close(); });
-  $("soil").innerHTML = options.soils.map((s) => `<option value="${s.id}">${s.label}</option>`).join("");
+  $("soil").innerHTML = options.soils.map((s) => `<option value="${s.id}">${s.label}</option>`).join("") + `<option value="${USDA}">USDA estimate (vertical only)</option>`;
   if (!options.antennas.some((a) => a.id === S.ant)) S.ant = "dipole";
   // a link to a vertical shows the warning first, with a dipole behind it
   const linkedVert = isVert(S.ant) && !vertOpen() ? { hs: S.hs, nr: S.nr } : null;

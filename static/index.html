@@ -291,10 +291,11 @@
   <h2 id="vert-title">Experimental vertical: read this first</h2>
   <p class="vert-lead">Good for comparing spots, directions and radials. Not good for an exact number. <b>Nobody has checked it on the air.</b></p>
   <h3>Why it's experimental</h3>
-  <p>The rest of this site copies HFTA, which hams have used for years. HFTA only does horizontal antennas, so for the vertical we wrote our own model and there's nothing as proven to hold it up against.</p>
+  <p>The rest of this site uses established terrain calculations, run by the open-source OpenHFTA engine. That engine only does horizontal antennas, so for the vertical we wrote our own model and there's nothing as proven to hold it up against.</p>
   <h3>What the numbers are based on</h3>
   <ul>
-    <li><b>The antenna, radials and soil:</b> NEC-2 antenna models from <a href="https://k5ohy.github.io/antenna-bench/" target="_blank" rel="noopener">Antenna Bench</a>. It's a quarter-wave whip for 40 to 10 meters, on the ground or up to 8 ft up, with 2 to 32 radials over four soils.</li>
+    <li><b>The antenna and radials:</b> NEC-2 antenna models from <a href="https://k5ohy.github.io/antenna-bench/" target="_blank" rel="noopener">Antenna Bench</a>. It's a quarter-wave whip for 40 to 10 meters, on the ground or up to 8 ft up, with 2 to 32 radials.</li>
+    <li><b>Your soil:</b> pick very poor, average, very good or salt water. In the US you can also estimate it from the USDA soil survey at your spot, the same way as the <a href="https://k5ohy.github.io/Ground_Constants/" target="_blank" rel="noopener">Ground Constants</a> page.</li>
     <li><b>The land:</b> the same elevation map as the rest of the site, with a calculation that follows the radio wave along the ground.</li>
     <li><b>Salt water:</b> counted where the map shows sea level next to the ocean. Lakes and rivers count as land.</li>
   </ul>
@@ -302,7 +303,7 @@
   <table class="vert-acc">
     <tr><th>The math, on flat to hilly land</th><td>Within about 1 dB of a much slower, fuller calculation</td></tr>
     <tr><th>The math, in steep hills and mountains</th><td>Usually within 2 dB where the signal is strong, worse where it's weak. Near cliffs it can miss by 10 dB or more, and you'll get a warning</td></tr>
-    <tr><th>Your soil</th><td>The biggest unknown. Going from poor to good soil adds about 6 dB at 5° on 20 meters, and you have to guess which you have</td></tr>
+    <tr><th>Your soil</th><td>The biggest unknown. Going from poor to good soil adds about 6 dB at 5° on 20 meters. The USDA estimate uses the soil mapped at your spot, but it isn't a measurement and hasn't been checked against one</td></tr>
     <tr><th>2 or 4 radials on the ground</th><td>Rough. The loss depends a lot on the soil right there</td></tr>
   </table>
   <p>The math was checked on 40 and 20 meters, up to 35° above the horizon, at ten real places from Kansas to Yosemite. It doesn't know about trees, buildings, wet or dry spells, or your feed line. There's no site score for the vertical.</p>

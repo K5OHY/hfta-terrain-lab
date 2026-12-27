@@ -577,6 +577,7 @@ button.only:hover { background: #f0a63a24; }
 .vert-row { display: flex; align-items: center; gap: 10px; margin-bottom: 4px; }
 .vert-row .caps { min-width: 58px; }
 .vert-row select { flex: 1; min-width: 132px; padding-right: 30px; min-height: 32px; padding-block: 3px; }
+.vert-usda { display: block; padding: 2px 0; text-align: left; font-size: 12.5px; }
 #band button:disabled { opacity: .35; cursor: not-allowed; }
 @media (max-width: 700px) { #vertical-info { padding: 18px 16px 0; } }
 

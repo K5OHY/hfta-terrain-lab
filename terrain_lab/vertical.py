@@ -4,11 +4,12 @@ Two parts are put together:
   * the antenna, its radials and the soil under it: NEC-2 results over level ground from Antenna Bench (data/verticals.json);
   * what the shape of the land and salt water in front change: wave.py.
 
-Soil is one kind for all the land. Salt water is found where the elevation map is dead level (or below zero) next to the sea.
+Soil is one kind for all the land: one of Antenna Bench's four, or any dielectric constant and conductivity (the USDA estimate). Salt water is found where the elevation map is dead level (or below zero) next to the sea.
 See VERTICALS.md for what was checked and what wasn't.
 """
 
 import json
+import math
 from functools import lru_cache
 from pathlib import Path
 
@@ -42,15 +43,43 @@ def _db(f):
     return 20 * np.log10(np.maximum(np.abs(f), 1e-6))
 
 
+def constants(soil):
+    """(dielectric constant, conductivity in S/m) of a soil, given by name or already as that pair."""
+    return engine.SOIL_TYPES[_name(soil)] if isinstance(soil, str) else soil
+
+
+def _size(soil, freq):
+    return math.log(abs(complex(soil[0], -soil[1] / (2 * math.pi * freq * 1e6 * 8.854e-12))))
+
+
+def poorer_than_known(soil, freq):
+    """Whether a soil is clearly poorer than the poorest one there are radial losses for."""
+    return _size(soil, freq) < _size(constants("very-poor"), freq) - .15
+
+
+KNOWN = np.arange(4, 62, 2)                                # NEC's table is coarse below this; above it there is little signal to compare
+
+
+def _fix(band, soil, base_ft, radials, freq):
+    """Antenna Bench's gain less wave.py's level-ground field, dB at KNOWN: the radial and soil loss, for one of its four soils."""
+    z, w = source(base_ft, freq)
+    nec = np.array(DATA["gain"][band][SOILS[soil]][str(base_ft)][str(radials)])[KNOWN // 2]
+    return nec - _db(wave.flat_field(z, w, freq, wave.impedance(freq, *constants(soil)), KNOWN))
+
+
 @lru_cache(maxsize=512)
 def _level(band, soil, base_ft, radials, freq):
-    """(dB to add to wave.py's level-ground field, that field in dB) at SOLVE. The first holds the radial and soil loss."""
+    """(dB to add to wave.py's level-ground field, that field in dB) at SOLVE."""
     z, w = source(base_ft, freq)
-    s = wave.impedance(freq, *engine.SOIL_TYPES[_name(soil)])
-    known = np.arange(4, 62, 2)                            # NEC's table is coarse below this; above it there is little signal to compare
-    nec = np.array(DATA["gain"][band][SOILS[soil]][str(base_ft)][str(radials)])[known // 2]
-    fix = nec - _db(wave.flat_field(z, w, freq, s, known))
-    return np.interp(SOLVE, known, fix), _db(wave.flat_field(z, w, freq, s, SOLVE))
+    if isinstance(soil, str):
+        fix = _fix(band, soil, base_ft, radials, freq)
+    else:                                                  # between the four soils, by the size of the complex dielectric constant
+        size = lambda s: _size(s, freq)
+        have = sorted(SOILS, key=lambda s: size(constants(s)))
+        fixes = np.array([_fix(band, s, base_ft, radials, freq) for s in have])
+        at = [size(constants(s)) for s in have]
+        fix = np.array([np.interp(size(soil), at, col) for col in fixes.T])
+    return np.interp(SOLVE, KNOWN, fix), _db(wave.flat_field(z, w, freq, wave.impedance(freq, *constants(soil)), SOLVE))
 
 
 def _name(soil):
@@ -65,7 +94,7 @@ def pattern(d_m, h_m, water, band, freq, soil, base_ft, radials, angles):
     """
     fix, flat = _level(band, soil, base_ft, radials, freq)
     z, w = source(base_ft, freq)
-    land = wave.impedance(freq, *engine.SOIL_TYPES[_name(soil)])
+    land = wave.impedance(freq, *constants(soil))
     salt = wave.impedance(freq, *engine.SOIL_TYPES["Salt water"])
 
     def ground(x):

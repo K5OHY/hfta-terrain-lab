@@ -47,6 +47,7 @@ BAND_EDGES = {"160m": (1.8, 2.0), "80m": (3.5, 4.0), "60m": (5.25, 5.45), "40m":
               "30m": (10.1, 10.15), "20m": (14.0, 14.35), "17m": (18.068, 18.168), "15m": (21.0, 21.45),
               "12m": (24.89, 24.99), "10m": (28.0, 29.7)}
 MHZ_RANGE = (1.8, 30.0)  # the range this app accepts; OpenHFTA's documented scope is about 3-30 MHz
+USDA = "usda"           # soil estimated on the page from the USDA soil survey (static/soil.js), sent as eps and sigma_ms
 SOILS = {k.lower().replace(", ", "-").replace(" ", "-"): k for k in engine.SOIL_TYPES}
 SELECTED_ANGLES = [1, 2, 3, 5, 7, 10, 15, 20, 25, 30, 35, 45, 60, 90]
 ANGLES = highangle.FULL  # 0.25-90° in 0.25° steps
@@ -92,6 +93,8 @@ class Request:
     pattern_name: str | None = None
     base_ft: float = vertical.DEFAULT_BASE_FT   # the vertical only: height of its base, and how many radials
     radials: int = vertical.DEFAULT_RADIALS
+    eps: float | None = None         # with soil "usda", the vertical only: the estimated dielectric constant
+    sigma_ms: float | None = None    # ... and conductivity, mS/m
 
     @classmethod
     def from_dict(cls, d):
@@ -185,7 +188,7 @@ def _curves(r, d_m, h_m, heights, phases, freq, soil, water=()):
     """(terrain dB, flat dB, info) at ANGLES for the request's antenna over a profile that already has any setback."""
     if r.ant not in vertical.VERTICALS:
         return _full(tuple(d_m), tuple(h_m), tuple(heights), tuple(phases), freq, _ant_key(r), soil, r.diffraction, 0.0)
-    g, f = vertical.pattern(tuple(map(float, d_m)), tuple(map(float, h_m)), water, r.band, freq, r.soil, int(r.base_ft), r.radials, tuple(ANGLES))
+    g, f = vertical.pattern(tuple(map(float, d_m)), tuple(map(float, h_m)), water, r.band, freq, (r.eps, r.sigma_ms / 1000) if r.soil == USDA else r.soil, int(r.base_ft), r.radials, tuple(ANGLES))
     return g, f, {"kind": "vertical", "used_ft": r.base_ft, "note": ""}
 
 
@@ -284,7 +287,10 @@ def antenna_setup(r: Request):
     if r.ant in vertical.VERTICALS:   # one vertical; its height is the height of its base
         if r.band not in vertical.BANDS:
             raise InputError(f"The vertical covers {', '.join(b.upper() for b in vertical.BANDS)}. Pick one of those bands.")
-        if r.soil not in vertical.SOILS:
+        if r.soil == USDA:
+            if r.eps is None or r.sigma_ms is None or not (1 <= r.eps <= 90 and 0.01 <= r.sigma_ms <= 6000):
+                raise InputError("The soil estimate needs a dielectric constant from 1 to 90 and a conductivity from 0.01 to 6000 mS/m.")
+        elif r.soil not in vertical.SOILS:
             raise InputError(f"The vertical has numbers for these soils: {', '.join(SOILS[x] for x in vertical.SOILS)}. Pick one of those.")
         if r.base_ft not in vertical.BASES_FT or r.radials not in vertical.RADIALS:
             raise InputError(f"The vertical's base can be at {', '.join(map(str, vertical.BASES_FT))} ft, with {', '.join(map(str, vertical.RADIALS))} radials.")
@@ -321,6 +327,8 @@ def frequency(r: Request):
 
 
 def soil_name(r: Request):
+    if r.soil == USDA and r.ant in vertical.VERTICALS:
+        return "USDA estimate"
     if r.soil not in SOILS:
         raise InputError("Choose a listed ground type.")
     return SOILS[r.soil]
@@ -455,6 +463,9 @@ def analyze(r: Request):
         if steep > vertical.STEEP:
             warnings.append(f"Very steep ground on this heading (up to {math.degrees(math.atan(steep)):.0f}°). The vertical's numbers can be "
                             "off by several dB here, and by 10 dB or more near cliffs.")
+        if r.soil == USDA and vertical.poorer_than_known((r.eps, r.sigma_ms / 1000), freq):
+            warnings.append("This soil is poorer than any there are radial losses for, so the signal strength is probably shown "
+                            + ("up to 3 dB too high." if r.base_ft == 0 and r.radials < 8 else "up to about 1 dB too high."))
     if info["note"]:
         warnings.append(info["note"])
     if len(heights) > 1:

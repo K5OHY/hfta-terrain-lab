@@ -56,6 +56,8 @@ class Settings(BaseModel):
     pattern_name: str | None = Field(None, max_length=200)
     base_ft: float = Field(4, ge=0, le=50)     # the experimental vertical only: height of its base, and its radials
     radials: int = Field(2, ge=1, le=200)
+    eps: float | None = None                   # and with soil "usda", its estimated ground constants
+    sigma_ms: float | None = None
 
     @model_validator(mode="after")
     def valid_windows(self):
