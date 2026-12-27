@@ -8,7 +8,7 @@
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 28 28'%3E%3Crect width='28' height='28' rx='6' fill='%230e151c'/%3E%3Cpath d='M3 22 L10 13 L14 17 L19 9 L25 22 Z' fill='none' stroke='%23f0a63a' stroke-width='2.4' stroke-linejoin='round'/%3E%3C/svg%3E">
   <link rel="stylesheet" href="/static/vendor/leaflet/leaflet.css">
   <link rel="stylesheet" href="/static/style.css?v=21">
-  <link rel="stylesheet" href="/static/workbench.css?v=19">
+  <link rel="stylesheet" href="/static/workbench.css?v=20">
 </head>
 <body>
 <a class="skip-link" href="#results">Skip to results</a>
@@ -23,6 +23,7 @@
   <button class="info" data-help="location"></button>
   <span class="grow"></span>
   <a class="btn small" id="area-open" href="/area" hidden>Analyze an area</a>
+  <button class="btn small" id="home-open" aria-haspopup="dialog" hidden>Run it at home</button>
   <button class="btn small" id="intro-open">What is this?</button>
   <div class="level"><div class="seg" id="level" role="group" aria-label="How much detail to show">
     <button data-v="simple" class="on">Simple</button><button data-v="advanced">Advanced</button>
@@ -273,11 +274,21 @@
 </div>
 
 
+<dialog id="run-home" aria-labelledby="run-home-title">
+  <button class="iconbtn" id="run-home-x" aria-label="Close"><svg viewBox="0 0 24 24" class="ico"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+  <h2 id="run-home-title">Run it at home, for any land in the world</h2>
+  <p>This site checks one spot at a time. The free app for your own computer does that too, and it can also score a whole area. Draw a box around any land and it marks the best and worst places to set up.</p>
+  <p>Then turn the land around in 3D, or <b>save it as an STL file for a 3D printer</b>. One area can be up to about 1,000 square miles. You need an internet connection for the maps and elevation.</p>
+  <img src="/static/run-at-home.jpg" width="980" height="580" loading="lazy" alt="The Guadalupe Mountains in 3D in the app, colored by score, with the best spots and the ones to avoid marked">
+  <div class="intro-foot"><a class="btn primary" href="https://github.com/K5OHY/hfta-terrain-lab#run-it-on-your-own-computer" target="_blank" rel="noopener">Get it for Windows, Mac or Linux</a><button class="btn" id="run-home-close">Close</button></div>
+</dialog>
+
 <dialog id="intro" aria-labelledby="intro-title">
   <button class="iconbtn" id="intro-x" aria-label="Close"><svg viewBox="0 0 24 24" class="ico"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
   <h2 id="intro-title">What is HF Terrain Lab?</h2>
   <p class="intro-lead">The land around your antenna changes where your radio signal goes. This free tool shows whether your hills, valleys and slopes help or hurt, before you put anything up.</p>
   <p class="intro-eg"><b>For horizontal antennas only.</b> The results fit dipoles, other wires strung level, and Yagis. They don’t apply to verticals.</p>
+  <p class="intro-eg" id="intro-home" hidden><b>Want to check a whole area, or 3D print the land?</b> <button class="linkbtn" id="home-open2" aria-haspopup="dialog">Run it at home</button>, on your own computer.</p>
   <h3>How the ground helps your signal</h3>
   <p class="intro-how">Part of your signal goes straight out from the antenna. Part of it hits the ground in front of you and bounces. The two mix, and the shape of the land decides whether they help each other or cancel out. The antenna and its aim are the same in all three drawings, and the dashed line is level.</p>
   <p class="intro-how">The plot under each one shows how strong your signal is from the horizon (0°) to straight up (90°), worked out by the model for a 20 m dipole 30 ft up. Farther out is stronger. The dashed orange curve is flat ground, and blue is a real park with that kind of land. The green wedge is the low angles that distant stations usually need. Dotted parts are estimates. The big number is that spot’s score on POTA Terrain, where −12 is the lowest.</p>
@@ -424,6 +435,6 @@
 <script src="/static/vendor/leaflet/leaflet.js"></script>
 <script src="/static/vendor/plotly.min.js"></script>
 <script src="/static/help.js?v=11"></script>
-<script src="/static/app.js?v=46"></script>
+<script src="/static/app.js?v=47"></script>
 </body>
 </html>
