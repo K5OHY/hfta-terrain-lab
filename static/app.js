@@ -1256,6 +1256,11 @@ async function runSweep() {
   try {
     const req = snapshot(), generation = seq;
     const step = $("sweep-step").value;
+    if (isVert(req.ant) && req.soil === USDA) {     // already looked up for the result on screen, so this is instant
+      req.ground = await usdaGround(req);
+      if (!req.ground) throw new Error(soilNote);
+      if (generation !== seq) return;
+    }
     if (sweepAbort) sweepAbort.abort();
     sweepAbort = new AbortController();
     const r = await fetch(`/api/sweep?step=${step}`, { method: "POST", headers: { "Content-Type": "application/json" },
