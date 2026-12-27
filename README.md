@@ -85,6 +85,14 @@ cd ~ && curl -L https://github.com/K5OHY/hfta-terrain-lab/releases/latest/downlo
 
 Your browser opens the app by itself. Click **Analyze an area** at the top to score a whole area. Leave the black window open while you use it, and close it to stop. Next time, on a Mac or Linux, run `~/HF-Terrain-Lab/HF-Terrain-Lab`. Finished areas are saved, so you can open them again later.
 
+### Update to the newest version
+
+Your saved areas stay. Close the app first, then:
+
+- **Windows:** delete the old `HF-Terrain-Lab` folder and [download it again](https://github.com/K5OHY/hfta-terrain-lab/releases/latest/download/HF-Terrain-Lab-Windows.zip), following the same steps.
+- **Mac or Linux:** delete the `HF-Terrain-Lab` folder in your home folder, then paste the same line again.
+- **Copies made with `git clone`:** in the `hfta-terrain-lab` folder, run `git pull && bash setup.sh`, then start it as usual.
+
 The elevation comes from the best map that covers the area: Canada's MRDEM, USGS in the United States, IGN in France, then worldwide estimates. The estimates carry a warning that says how far off a score could be.
 
 ## Set it up from the code
