@@ -239,7 +239,8 @@ class WholeRun(unittest.TestCase):
                 self.cover, self.cover_ok, self.failed = np.full((ny, nx), 10, np.uint8), True, {}
 
         with tempfile.TemporaryDirectory() as d, mock.patch.object(ground, "Ground", Fake), \
-                mock.patch.object(area, "SAVED", ground.Path(d)), mock.patch.dict(os.environ, HFTA_AREA_CORES="2"):
+                mock.patch.object(area, "SAVED", ground.Path(d) / "new"), mock.patch.object(area, "_learn"), \
+                mock.patch.dict(os.environ, HFTA_AREA_CORES="2"):      # "new": a first run, nothing saved yet
             job = area.Job(area.check(ring, "20m", 30, ["EU", "JA"], "quick", 14.2), "ridge").start()
             t = time.time()
             job.thread.join(120)
