@@ -49,6 +49,7 @@
 .pin.road { background: #8fc7ff; }
 .pin.trail { background: #ffe45c; }
 .spots:empty::after { content: attr(data-none); color: var(--muted); font-size: 12.5px; }
+.peak { font-size: 18px; line-height: 22px; text-align: center; color: #fff; text-shadow: 0 0 3px #000, 0 0 3px #000, 0 0 3px #000; }
 .find-park { display: flex; gap: 8px; margin-top: 10px; }
 .find-park input { flex: 1; min-width: 0; }
 .parks { list-style: none; margin: 6px 0 0; padding: 0; }

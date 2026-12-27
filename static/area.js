@@ -69,11 +69,10 @@ function draw(m) {
   map.doubleClickZoom[mode ? "disable" : "enable"]();
   $("draw-hint").textContent = mode === "box" ? "Press on one corner, drag to the opposite corner and let go."
     : mode === "line" ? "Click each corner of the area. Double-click the last one to finish."
-      : S.park ? `${S.park.id} ${S.park.name}` : S.ring ? "Draw again to change it." : "Move the map to your area first, then press Draw a box and drag across it.";
+      : S.park ? S.park.say || `${S.park.id} ${S.park.name}` : S.ring ? "Draw again to change it." : "Move the map to your area first, then press Draw a box and drag across it.";
 }
 function setRing(ring) {
-  S.ring = ring.map((p) => [p.lat, p.lng]); S.park = null;
-  outline.setLatLngs(ring);
+  setPlace(ring.map((p) => [p.lat, p.lng]), null);
   if (mode) draw(mode);
   plan();
 }
@@ -107,35 +106,42 @@ $("find").onsubmit = async (e) => {
   const q = $("q").value.trim();
   if (!q) return;
   fail();
-  if (/^[a-z0-9]{1,2}-\d{4,5}$/i.test(q)) { if (!$("setup").hidden) { usePark(q); return; } }
+  if (/^([a-z0-9]{1,2}-\d{4,5}|[a-z0-9]{1,4}ff-\d{4}|[a-z0-9]{1,4}\/[a-z]{2}-\d{3})$/i.test(q)) { if (!$("setup").hidden) { usePark(q); return; } }
   try { const p = await api("/api/find?q=" + encodeURIComponent(q)); map.setView([p.lat, p.lon], 14); } catch (err) { $("setup").hidden ? alertLine(err.message) : fail(err); }
 };
-/** Marks a park by its own outline, or goes there when it has none. */
+let peak = null;                                           // the marker on a summit
+/** Marks a park by its outline or a rough circle, or a summit by its activation zone. */
 async function usePark(id) {
-  fail(); $("parks").replaceChildren();
+  fail(); $("parks").replaceChildren(); $("draw-hint").textContent = "Looking it up…";
   try {
     const p = await api("/api/park/" + encodeURIComponent(id));
-    if (!p.rings.length) {
-      if (p.lat) map.setView([p.lat, p.lon], 13);
-      throw new Error(`${p.id} ${p.name} has no outline here yet. Draw around it instead.`);
-    }
     if (mode) draw(mode);
-    S.ring = p.rings; S.park = { id: p.id, name: p.name };
-    outline.setLatLngs(S.ring); map.fitBounds(outline.getBounds(), { padding: [30, 30] });
+    const say = { zone: `${p.id} ${p.name}. The outline is the activation zone: up to 25 m (82 ft) below the top. It's an estimate${p.bare ? "" : " that may count trees"}, so check your height there.`,
+      rough: `${p.id} ${p.name}. There's no outline for it, so this is 1 mile around its listed place. Draw your own if you know better.` }[p.shape];
+    setPlace(p.rings, { id: p.id, name: p.name, say });
+    if (p.top) peak = L.marker(p.top, { icon: L.divIcon({ className: "", html: '<div class="peak">▲</div>', iconSize: [22, 22] }), title: `${p.name}, ${Math.round(p.high_m * 3.28084).toLocaleString()} ft`, interactive: false }).addTo(map);
+    map.fitBounds(outline.getBounds(), { padding: [30, 30], maxZoom: 17 });
     $("park").value = p.id; draw(null); plan();
-  } catch (e) { fail(e); }
+  } catch (e) { draw(null); fail(e); }
+}
+/** The area to analyze: rings, with the park or summit they belong to, or null for a drawn one. */
+function setPlace(rings, park) {
+  S.ring = rings; S.park = park;
+  if (peak) { map.removeLayer(peak); peak = null; }
+  outline.setLatLngs(rings);
 }
 $("find-park").onsubmit = async (e) => {
   e.preventDefault();
   const q = $("park").value.trim();
   if (!q) return;
-  fail(); $("parks").replaceChildren();
+  fail(); $("parks").replaceChildren(); $("draw-hint").textContent = "Searching. The first time takes longer, to get the lists…";
   try {
     const found = await api("/api/parks?q=" + encodeURIComponent(q));
-    if (!found.length) throw new Error("No park by that number or name.");
+    if (!found.length) throw new Error("No park or summit by that number or name.");
     if (found.length === 1) { usePark(found[0].id); return; }
-    $("parks").replaceChildren(...found.map((p) => { const li = el("li"), b = el("button", "", p.name); b.type = "button"; b.append(el("small", "", `${p.id}, ${p.where}${p.outline ? "" : " (no outline)"}`)); b.onclick = () => usePark(p.id); li.append(b); return li; }));
-  } catch (err) { fail(err); }
+    draw(null);
+    $("parks").replaceChildren(...found.map((p) => { const li = el("li"), b = el("button", "", p.name); b.type = "button"; b.append(el("small", "", `${p.kind} ${p.id}, ${p.where}`)); b.onclick = () => usePark(p.id); li.append(b); return li; }));
+  } catch (err) { draw(null); fail(err); }
 };
 const alertLine = (t) => { $("res-sub").textContent = t; };
 
@@ -658,7 +664,7 @@ $("sat3d").onchange = async () => {
 };
 document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !$("view3d").hidden) close3d(); });
 
-$("new").onclick = () => { close3d(); current = null; showTrails(false); showRated(false); clear(); outline.setLatLngs([]); S.ring = S.park = null; $("park").value = ""; $("parks").replaceChildren(); show("setup"); draw(null); times(null); $("plan").textContent = HINT; $("go").disabled = true; };
+$("new").onclick = () => { close3d(); current = null; showTrails(false); showRated(false); clear(); setPlace([], null); S.ring = null; $("park").value = ""; $("parks").replaceChildren(); show("setup"); draw(null); times(null); $("plan").textContent = HINT; $("go").disabled = true; };
 
 function save(name, type, text) {
   const a = el("a");

@@ -1,14 +1,24 @@
-"""Outlines, roads and trails of POTA parks, from the files POTA Terrain (https://k5ohy.github.io/pota-terrain) draws its pictures from.
+"""Places to analyze by their number or name: POTA parks, WWFF areas and SOTA summits.
 
-There are files for parks in the US and Canada. They come from the web once and are then kept on this computer.
+Parks in the US and Canada come with their outline, roads and trails, from the files POTA Terrain (https://k5ohy.github.io/pota-terrain)
+draws its pictures from. Any other park gets a rough circle around its listed place, and a summit its activation zone, worked out from the
+elevation. The lists come from their own programs' sites once a month and are kept on this computer: SOTA asks that its data isn't copied
+to other websites, so nothing of it is in this repository, and the hosted site doesn't offer this.
 """
 
+import csv
 import gzip
+import io
 import json
+import math
 import re
+import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
+from datetime import date
 from functools import lru_cache
 
+import numpy as np
 import requests
 
 from . import ground
@@ -18,6 +28,11 @@ SITE = "https://k5ohy.github.io/pota-terrain/"
 POTA = "https://api.pota.app/park/"
 KEEP_S = 30 * 86400                     # look for new parks after a month
 GX, GY = 2880, 1840                     # the grid the lines are drawn on (pota-terrain, scoring/lines.py)
+SOTA = "https://storage.sota.org.uk/summitslist.csv"
+WWFF = "https://wwff.co/wwff-data/wwff_directory.csv"
+SUMMIT, AREA = re.compile(r"[A-Z0-9]{1,4}/[A-Z]{2}-\d{3}"), re.compile(r"[A-Z0-9]{1,4}FF-\d{4}")
+ZONE_M = 25                             # SOTA general rules 3.5: the activation zone normally reaches this far down from the top
+ROUGH_KM = 1.6                          # radius of the circle around a park without an outline
 NUMBER = re.compile(r"([A-Z0-9]{1,2})-?(\d{4,5})")
 OLD = {"K": "US", "VE": "CA"}           # how the numbers used to begin
 # parks in several states whose file isn't under the state their entry in the list has
@@ -29,18 +44,18 @@ class NoPark(ValueError):
 
 
 def _fetch(path, keep=None):
-    """A file of the site, from this computer if it's there and not older than keep seconds."""
-    f = ground.CACHE.parent / "parks" / path.replace("/", "-")
+    """A file of the site, or of another one by its whole address, from this computer if it's there and not older than keep seconds."""
+    f = ground.CACHE.parent / "parks" / (path.rsplit("/", 1)[-1] if path.startswith("http") else path.replace("/", "-"))
     fresh = f.exists() and (keep is None or time.time() - f.stat().st_mtime < keep)
     if not fresh:
         try:
-            r = requests.get(SITE + path, headers=HEADERS, timeout=30)
+            r = requests.get(path if path.startswith("http") else SITE + path, headers=HEADERS, timeout=60)
             if r.status_code == 404:
                 return None
             r.raise_for_status()
         except requests.RequestException:
             if not f.exists():
-                raise NoPark("The park list couldn't be reached. Check the internet connection, or draw the area yourself.")
+                raise NoPark("The list of places couldn't be reached. Check the internet connection, or draw the area yourself.")
         else:
             f.parent.mkdir(parents=True, exist_ok=True)
             tmp = f.with_name(f.name + ".tmp")
@@ -61,26 +76,166 @@ def _all():
     return _list(int(time.time() // 86400))
 
 
+def _rows(raw, first):
+    """The rows of a list, whose heading is the line that starts with `first`."""
+    text = raw.decode("utf-8-sig", "replace")
+    return csv.DictReader(io.StringIO(text[max(0, text.find(first)):]))
+
+
+def _place(row, lat, lon):
+    try:
+        at = float(row[lat]), float(row[lon])
+    except (TypeError, ValueError, KeyError):
+        return None
+    return at if any(at) and abs(at[0]) <= 90 and abs(at[1]) <= 180 else None
+
+
+def read_sota(raw, today=None):
+    """{number: (name, region, lat, lon, height in m)} of the summits that count today."""
+    out, today = {}, today or date.today()
+    for r in _rows(raw, "SummitCode"):
+        at = _place(r, "Latitude", "Longitude")
+        try:
+            d, m, y = (r.get("ValidTo") or "").split("/")
+            if at and date(int(y), int(m), int(d)) >= today:
+                out[r["SummitCode"].upper()] = (r["SummitName"], r["AssociationName"], *at, float(r["AltM"]))
+        except (ValueError, KeyError):
+            continue
+    return out
+
+
+def read_wwff(raw):
+    """{number: (name, program, lat, lon, None)} of the areas in use."""
+    out = {}
+    for r in _rows(raw, "reference"):
+        at = _place(r, "latitude", "longitude")
+        if at and r.get("status") == "active":
+            out[r["reference"].upper()] = (r["name"], r.get("program") or "", *at, None)
+    return out
+
+
+_other, _other_lock = {}, {"SOTA": threading.Lock(), "WWFF": threading.Lock()}
+
+
+def _others(kind):
+    """The list of SOTA summits or WWFF areas. A list that couldn't be reached isn't asked for again for five minutes."""
+    with _other_lock[kind]:
+        old = _other.get(kind)
+        if old and time.time() < old[0]:
+            if isinstance(old[1], NoPark):
+                raise old[1]
+            return old[1]
+        try:
+            raw = _fetch(SOTA if kind == "SOTA" else WWFF, KEEP_S)
+            got = (read_sota if kind == "SOTA" else read_wwff)(raw or b"")
+            if not got:
+                raise NoPark(f"The {kind} list couldn't be read. Draw the area yourself.")
+        except NoPark as e:
+            _other[kind] = time.time() + 300, e
+            raise
+        _other[kind] = time.time() + 86400, got
+        return got
+
+
+def _kind(key):
+    return "SOTA" if SUMMIT.fullmatch(key) else "WWFF" if AREA.fullmatch(key) else "POTA"
+
+
 def number(q):
-    """'us 0035', 'K-0035' or 'US-0035' as US-0035, or None."""
+    """'us 0035', 'K-0035' or 'US-0035' as US-0035, a WWFF or SOTA number in capitals, or None."""
+    plain = q.strip().upper()
+    if _kind(plain) != "POTA":
+        return plain
     m = NUMBER.fullmatch(re.sub(r"\s+", "-", q.strip().upper()))
     return f"{OLD.get(m[1], m[1])}-{m[2]}" if m else None
 
 
 def _entry(p):
-    return {"id": p[0], "name": p[1], "where": p[2].split("-")[-1], "outline": p[0].startswith(("US-", "CA-"))}
+    return {"kind": "POTA", "id": p[0], "name": p[1], "where": p[2].split("-")[-1], "outline": p[0].startswith(("US-", "CA-"))}
 
 
-def find(q, most=8):
-    """Parks by number or by words of their name, those with an outline first."""
+def _listed(kind, key, r):
+    return {"kind": kind, "id": key, "name": r[0], "where": r[1], "outline": False, "lat": r[2], "lon": r[3], "high_m": r[4]}
+
+
+def find(q, most=6):
+    """Places by number or by words of their name: parks first, then summits and WWFF areas."""
     n = number(q)
+    if n and _kind(n) != "POTA":
+        r = _others(_kind(n)).get(n)
+        return [_listed(_kind(n), n, r)] if r else []
     if n:
         return [_entry(p) for p in _all() if p[0] == n]
     words = q.lower().split()
     if not words or len(q.strip()) < 3:
         return []
     hits = [_entry(p) for p in _all() if all(w in p[1].lower() for w in words)]
-    return sorted(hits, key=lambda p: (not p["outline"], not p["name"].lower().startswith(words[0]), len(p["name"])))[:most]
+    out = sorted(hits, key=lambda p: (not p["outline"], not p["name"].lower().startswith(words[0]), len(p["name"])))[:most]
+
+    def more(kind):
+        try:
+            hits = [(k, r) for k, r in _others(kind).items() if all(w in r[0].lower() for w in words)]
+        except NoPark:                                      # the parks are still worth showing
+            return []
+        hits.sort(key=lambda h: (not h[1][0].lower().startswith(words[0]), len(h[1][0])))
+        return [_listed(kind, *h) for h in hits[:most]]
+    with ThreadPoolExecutor(2) as pool:
+        return out + [p for hits in pool.map(more, ("SOTA", "WWFF")) for p in hits]
+
+
+def circle(lat, lon, km=ROUGH_KM):
+    k = math.cos(math.radians(lat))
+    return [[round(lat + km / 111.32 * math.cos(a), 5), round(lon + km / 111.32 / k * math.sin(a), 5)] for a in np.linspace(0, 2 * math.pi, 48, endpoint=False)]
+
+
+def zone(lat, lon, high_m):
+    """The activation zone of a summit: (its rings, the top's latitude and longitude, whether the elevation is measured bare ground).
+
+    That is the ground around the top that is at most ZONE_M lower, without a break. Maps cut off sharp tops, so up to 15 m of what the
+    listed height has more than the map is added to the map's top: the zone then errs on the small side.
+    """
+    from rasterio.features import shapes
+    from rasterio.transform import from_origin
+    half = 700
+    while True:
+        dy, dx = half / 111320, half / 111320 / math.cos(math.radians(lat))
+        G = ground.Ground(lon - dx, lat - dy, lon + dx, lat + dy, pad=200, sharp=True)
+        step = 5 if half < 1500 else 10
+        n = 2 * half // step
+        la, lo = lat + dy - (np.arange(n) + .5) / n * 2 * dy, lon - dx + (np.arange(n) + .5) / n * 2 * dx
+        z = G.at(*np.meshgrid(la, lo, indexing="ij"))
+        off = np.hypot(*np.meshgrid((np.arange(n) + .5) * step - half, (np.arange(n) + .5) * step - half))
+        r, c = np.unravel_index(np.argmax(np.where(off <= 120, z, -np.inf)), z.shape)       # listed places are up to 100 m off
+        top = float(z[r, c]) + min(15.0, max(0.0, high_m - float(z[r, c])))
+        near = (z >= top - ZONE_M).astype(np.uint8)
+        at = from_origin(lon - dx, lat + dy, 2 * dx / n, 2 * dy / n)
+        for shape, _ in shapes(near, mask=near == 1, transform=at):
+            rings = [[[round(y, 6), round(x, 6)] for x, y in q[:-1]] for q in shape["coordinates"]]
+            if _holds(rings, la[r], lo[c]):
+                break
+        y, x = np.array(rings[0]).T
+        edge = max(abs(y - lat).max() / dy, abs(x - lon).max() / dx) > .99
+        if edge and half < 6000:                            # it goes on: look farther out
+            half *= 3
+            continue
+        i, j = G.index(np.array([lat]), np.array([lon]))
+        src = G.src[i, j][0]
+        return [_smooth(q, 2 * dy / n) for q in rings], (round(float(la[r]), 6), round(float(lo[c]), 6)), src < len(ground.ORDER) and ground.SOURCES[ground.ORDER[src]]["kind"] == "bare"
+
+
+def _smooth(ring, step):
+    """An outline that runs along square cells, without its stairs."""
+    pts = np.array(ring)
+    parts = [a + (b - a) * np.arange(k)[:, None] / k for a, b in zip(pts, np.roll(pts, -1, 0)) for k in [max(1, round(abs(b - a)[0] / step), round(abs(b - a)[1] / step))]]
+    pts = np.concatenate(parts)
+    if len(pts) > 11:
+        pts = sum(np.roll(pts, k, 0) for k in range(-2, 3)) / 5
+    return [[round(y, 6), round(x, 6)] for y, x in pts.tolist()]
+
+
+def _holds(rings, lat, lon):
+    from .area import inside
+    return bool(inside(rings, np.array([lat]), np.array([lon]))[0])
 
 
 def read(raw):
@@ -120,10 +275,35 @@ def read(raw):
     return view
 
 
-@lru_cache(maxsize=4)
+def _same(key, name):
+    """The POTA park with an outline that a WWFF area in the US or Canada is, or None. Most have the same number in both programs."""
+    twin = {"KFF": "US", "VEFF": "CA"}.get(key.split("-")[0])
+    p = twin and next((p for p in _all() if p[0] == f"{twin}-{key[-4:]}"), None)
+    if not p or not name or not p[1].lower().startswith(name.lower()[:8]):
+        return None
+    got = park(p[0])
+    return got if got["shape"] == "outline" else None
+
+
+@lru_cache(maxsize=8)
 def park(key):
-    """A park with its outline, roads and trails. Without an outline: only where it is, as far as POTA knows."""
+    """A place with what to analyze there: rings, and how they came about: shape "outline", "zone" or "rough".
+
+    lines are its roads and trails, None where they have to come from somewhere else."""
     key = number(key) or key
+    kind = _kind(key)
+    if kind != "POTA":
+        r = _others(kind).get(key)
+        if r is None:
+            raise NoPark(f"There's no {key} in the {kind} list.")
+        p = {**_listed(kind, key, r), "lines": None}
+        if kind == "SOTA":
+            rings, top, bare = zone(r[2], r[3], r[4])
+            return {**p, "rings": rings, "shape": "zone", "top": top, "bare": bare}
+        same = _same(key, r[0])
+        if same:
+            return {**p, **{k: same[k] for k in ("rings", "lines", "shape")}}
+        return {**p, "rings": [circle(r[2], r[3])], "shape": "rough"}
     p = next((_entry(p) for p in _all() if p[0] == key), None)
     if p is None:
         raise NoPark(f"There's no park {key} in the POTA list.")
@@ -131,12 +311,10 @@ def park(key):
         raw = _fetch(f"l/{ELSEWHERE.get(key, p['where'].lower())}-{key}.gz")
         rings, lines = read(raw) if raw else ([], [])
         if rings:
-            return {**p, "rings": rings, "lines": lines}
-    out = {**p, "outline": False, "rings": [], "lines": []}
+            return {**p, "rings": rings, "lines": lines, "shape": "outline"}
     try:
-        j = requests.get(POTA + key, headers=HEADERS, timeout=10).json()
-        if j and j.get("latitude"):
-            out.update(lat=float(j["latitude"]), lon=float(j["longitude"]))
-    except (requests.RequestException, ValueError, TypeError, AttributeError):
-        pass
-    return out
+        j = requests.get(POTA + key, headers=HEADERS, timeout=15).json()
+        lat, lon = float(j["latitude"]), float(j["longitude"])
+    except (requests.RequestException, ValueError, TypeError, KeyError):
+        raise NoPark(f"POTA's site didn't say where {key} is. Find it on the map and draw around it.")
+    return {**p, "outline": False, "lat": lat, "lon": lon, "rings": [circle(lat, lon)], "lines": None, "shape": "rough"}
