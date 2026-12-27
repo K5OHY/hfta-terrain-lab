@@ -105,15 +105,45 @@ class Sources(unittest.TestCase):
         self.assertLess(at(-110.1, 48.9), .1)
 
 
+    def test_finer_map_is_used_only_where_the_coarse_one_was(self):
+        """West half USGS at 5 m, east half Copernicus at 9 m. The finer USGS map says 7 m everywhere, with a hole."""
+        n, west = ground.BLOCK, lambda bx: np.arange(ground.BLOCK) + bx * ground.BLOCK < 320 * n + 450
+        z = lambda bx, by, order=None: (np.where(west(bx), 5, 9) * np.ones((n, n), np.float32),
+                                        np.where(west(bx), ground.ORDER.index("usgs"), ground.ORDER.index("cop30")) * np.ones((n, n), np.uint8), {})
+        finer = np.full((n, n), 7, np.float32)
+        finer[:10] = np.nan
+        lon, lat = (320 * n + 450) / 3600 - 180, 90 - (200 * n + 450) / 3600
+        with mock.patch.object(ground, "block", z), mock.patch.object(ground, "cover", lambda bx, by: np.zeros((n, n), np.uint8)), \
+                mock.patch.object(ground, "FINER", {"usgs": lambda bx, by: finer.copy()}):
+            G = ground.Ground(lon - .1, lat - .1, lon + .1, lat + .1, pad=100, sharp=True)
+            P = ground.Ground(lon - .1, lat - .1, lon + .1, lat + .1, pad=100)
+        at = lambda a, b: float(G.at(np.array([lat + a]), np.array([lon + b]))[0])
+        self.assertEqual((at(.02, -.05), at(.02, .05)), (7, 9))
+        self.assertEqual(float(G.fine[~G.sharp].min()), 5)
+        self.assertEqual(G.fine.shape, tuple(3 * k for k in P.z.shape))
+
+    def test_finer_map_that_is_down_stops_the_run(self):
+        n = ground.BLOCK
+        def down(bx, by):
+            raise OSError("down")
+        with mock.patch.object(ground, "block", lambda bx, by, order=None: (np.zeros((n, n), np.float32), np.zeros((n, n), np.uint8) + ground.ORDER.index("usgs"), {})), \
+                mock.patch.object(ground, "cover", lambda bx, by: np.zeros((n, n), np.uint8)), mock.patch.object(ground, "FINER", {"usgs": down}):
+            with self.assertRaisesRegex(ground.NotReached, "pick Fine"):
+                ground.Ground(-100.01, 40, -100, 40.01, pad=100, sharp=True)
+
+
 @unittest.skipIf(area.available(), "needs the area engine and rasterio")
 class View3D(unittest.TestCase):
     def test_heights_cover_the_area_and_a_margin(self):
         """North rises 1 m each arc-second: the rows come from the north, evenly, and stay within the size limit."""
         class Slope:
-            def __init__(self, w, s, e, n, pad):
+            def __init__(self, w, s, e, n, pad, sharp=False):
                 self.x0, self.y0 = int((w + 180) * 3600) - 5, int((90 - n) * 3600) - 5
                 ny, nx = int((n - s) * 3600) + 12, int((e - w) * 3600) + 12
                 self.z = np.repeat(1000 - np.arange(ny, dtype=np.float32)[:, None], nx, 1)
+
+            def at(self, lat, lon):
+                return ground.heights(self.z, self.x0, self.y0, lat, lon)
         for half in (.0006, .01, .4):                                # about 3 acres to 1,900 square miles
             with mock.patch.object(ground, "Ground", Slope):
                 (w, s, e, n), nx, ny, z = area.heights({"bounds": [-100 - half, 40 - half, -100 + half, 40 + half]})
@@ -194,7 +224,7 @@ class WholeRun(unittest.TestCase):
         ring = box(40, -100, .008)
 
         class Fake(ground.Ground):
-            def __init__(self, w, s, e, n, progress=None):
+            def __init__(self, w, s, e, n, progress=None, sharp=False):
                 self.x0, self.y0 = int((w + 180 - .07) * 3600), int((90 - n - .06) * 3600)
                 ny, nx = int((n - s + .12) * 3600), int((e - w + .14) * 3600)
                 x = np.linspace(-1, 1, nx)[None]
@@ -213,6 +243,12 @@ class WholeRun(unittest.TestCase):
             self.assertEqual(s["warning"]["off_db"], 3.2)
             self.assertEqual(area.load(s["id"])["best"], s["best"])
             self.assertEqual(area.saved()[0]["name"], "ridge")
+            paths = s["points"] * len(s["targets"])
+            self.assertEqual(s["work"], {"paths": paths, "heights": paths * 148, "strengths": paths * 140})
+            self.assertGreater(s["ground"]["points"], 0)
+            old = {k: v for k, v in s.items() if k != "work"}          # saved by an earlier version
+            area.save(old)
+            self.assertEqual(area.load(s["id"])["work"], s["work"])
 
 
 if __name__ == "__main__":

@@ -245,7 +245,7 @@ def _area_plan(s: AreaSettings):
 def area_check(s: AreaSettings):
     """How many spots, how far apart and about how long, before anything runs."""
     p = _area_plan(s)
-    return {k: p[k] for k in ("km2", "spacing_m", "points", "seconds", "missing", "cores")}
+    return {k: p[k] for k in ("km2", "spacing_m", "points", "seconds", "times", "finer", "skip", "missing", "cores")}
 
 
 @app.post("/api/area")

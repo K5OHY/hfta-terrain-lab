@@ -828,20 +828,72 @@ const baseLayout = () => ({
 });
 const axis = (title, extra = {}) => ({ title: { text: title, font: { size: 12.5, color: "#9fb0bf" } }, gridcolor: "#24323f", zerolinecolor: "#33475a", linecolor: "#33475a", fixedrange: true, ...extra });
 
+// The land of a saved setup, when it isn't the land already on the chart (another place or heading).
+const sameLand = (a, b) => a.d_m.length === b.d_m.length && a.h_m.every((h, i) => Math.abs(h - b.h_m[i]) < 0.05);
+function savedLands() {
+  const out = [];
+  pins.forEach((p, i) => {
+    if (sameLand(p.land, last.profile)) return;
+    const twin = out.findIndex((o) => sameLand(o.p.land, p.land));
+    if (twin >= 0) out.splice(twin, 1);   // saved twice on the same land: one line, in the newer color
+    out.push({ p, color: PIN_COLORS[i % PIN_COLORS.length] });
+  });
+  return out;
+}
+// Ground height d meters out, straight between the profile's points.
+function landAt(land, d) {
+  const D = land.d_m, H = land.h_m, i = D.findIndex((x) => x >= d);
+  return i < 0 ? H.at(-1) : i === 0 ? H[0] : H[i - 1] + (H[i] - H[i - 1]) * (d - D[i - 1]) / (D[i] - D[i - 1]);
+}
+function metersApart(a, b) {
+  const rad = Math.PI / 180, s = (x) => Math.sin(x * rad / 2) ** 2;
+  return 12742000 * Math.asin(Math.sqrt(s(b.lat - a.lat) + Math.cos(a.lat * rad) * Math.cos(b.lat * rad) * s(b.lon - a.lon)));
+}
+// What sets the two pieces of land apart, in words. The first few hundred feet and the hills on the
+// horizon are what move the low angles.
+const NOTE_M = 150;
+function landNote(p) {
+  const R = last.req, metric = S.units === "m", k = metric ? 1 : FT_PER_M, near = metric ? "150 m" : "500 ft";
+  const does = (land, hor) => {
+    // the biggest rise or fall on the way, so a hilltop right in front counts even if the land drops again behind it
+    const steps = land.d_m.filter((m) => m < NOTE_M).map((m) => landAt(land, m)).concat(landAt(land, NOTE_M)).map((h) => h - land.h_m[0]);
+    const dh = Math.round(steps.reduce((a, b) => (Math.abs(b) > Math.abs(a) ? b : a), 0) * k);
+    return `${Math.abs(dh) < 3 * k ? "stays about level" : `${dh < 0 ? "drops" : "climbs"} ${Math.abs(dh)} ${u()}`} in the first ${near}, ` +
+      (hor > 0 ? `and hills hide everything below ${hor}°` : "and no hills block the horizon");
+  };
+  let where = "";
+  if (R.src === "map" && p.req.src === "map") {
+    const m = metersApart(R, p.req), short = Math.round(m * k / 10) * 10;
+    where = m < 5 ? `, same place aimed ${p.req.brg}° ${compassName(p.req.brg)}`
+      : `, ${m < 1000 ? `${short || "under 10"} ${u()}` : fmtKm(+(m / 1000).toFixed(1))} away`;
+  }
+  return `<b>Now:</b> the ground ${does(last.profile, last.summary.horizon_deg)}. <b>Saved${where}:</b> it ${does(p.land, p.horizon)}.`;
+}
+
+let landView = "near";   // while comparing: the close-up, where two spots differ most, or the whole slice
+const NEAR_M = 1000;
 function drawTerrain() {
   const d = last, R = d.req, metric = S.units === "m";
   const div = metric ? 1000 : 1609.344, du = metric ? "km" : "mi", k = metric ? 1 : FT_PER_M;
   const x = d.profile.d_m.map((m) => m / div);
   const base = d.profile.h_m[0] * k;
   const rel = d.profile.h_m.map((h) => h * k - base);
+  const far = d.profile.d_m.at(-1), others = savedLands(), comparing = others.length > 0;
+  const near = comparing && landView === "near" && far > NEAR_M, end = near ? NEAR_M : far;
+  // every line starts at the ground under its own antenna
+  const saved = others.map(({ p, color }) => {
+    const ms = p.land.d_m.filter((m) => m < end && m < p.land.d_m.at(-1)).concat(Math.min(end, p.land.d_m.at(-1)));
+    return { p, color, x: ms.map((m) => m / div), y: ms.map((m) => (landAt(p.land, m) - p.land.h_m[0]) * k) };
+  });
+  const shown = rel.filter((_, i) => d.profile.d_m[i] <= end).concat((landAt(d.profile, end) - d.profile.h_m[0]) * k, ...saved.map((o) => o.y));
   const tops = d.heights_ft.map((h) => toDisp(h));
   const top = Math.max(...tops);
   const tx = 0;   // the returned profile already includes any setback, with the tower at 0
   // On big terrain (a mountain falling 3,000 ft) a 30 ft tower would be a flat stub, so draw it
   // at least 8% of the terrain span tall; the label and hover keep the real heights.
-  const span0 = Math.max(...rel, 0) - Math.min(0, ...rel);
+  const span0 = Math.max(...shown, 0) - Math.min(0, ...shown);
   const drawTop = Math.max(top, span0 * 0.08), sc = top > 0 ? drawTop / top : 1, notToScale = sc > 1.05;
-  const lo = Math.min(0, ...rel), hi = Math.max(drawTop, ...rel), pad = (hi - lo) * 0.12 + 5;
+  const lo = Math.min(0, ...shown), hi = Math.max(drawTop, ...shown), pad = (hi - lo) * 0.12 + 5;
   const range = [lo - pad * 0.6, hi + pad];
   // grey: the detailed profile; navy: the reduced profile the engine actually used
   const src = d.profile_source;
@@ -850,23 +902,35 @@ function drawTerrain() {
       line: { color: "#6f8294", width: 1 }, hoverinfo: "skip" }] : []),
     { x, y: rel, type: "scatter", mode: "lines", fill: "tozeroy", line: { color: NAVY, width: 2.2 },
       fillcolor: "rgba(94,200,216,0.13)", hovertemplate: `%{x:.2f} ${du}: %{y:+.0f} ${u()}<extra></extra>` },
-    { x, y: rel.map((r) => r + base), yaxis: "y2", type: "scatter", mode: "lines", line: { width: 0 }, hoverinfo: "skip", opacity: 0 },
+    ...saved.map((o) => ({ x: o.x, y: o.y, type: "scatter", mode: "lines", line: { color: o.color, width: 2.4, dash: "dot" }, hoverinfo: "skip" })),
+    // the sea-level scale only fits the current land, so it goes while saved land is drawn too
+    ...(comparing ? [] : [{ x, y: rel.map((r) => r + base), yaxis: "y2", type: "scatter", mode: "lines", line: { width: 0 }, hoverinfo: "skip", opacity: 0 }]),
     { x: [tx, tx], y: [0, drawTop], type: "scatter", mode: "lines", line: { color: TOWER, width: 3 }, hoverinfo: "skip" },
     { x: tops.map(() => tx), y: tops.map((t) => t * sc), customdata: tops, type: "scatter", mode: "markers",
       hovertemplate: `%{customdata:.0f} ${u()} above the tower base<extra></extra>`,
       marker: { symbol: "line-ew", size: 18, line: { width: 4, color: TOWER } } },
   ];
   const layout = {
-    ...baseLayout(),
-    xaxis: axis(`Distance from your antenna (${du})`, { zeroline: false }),
-    yaxis: axis(`Height vs. you (${u()})`, { range }),
-    yaxis2: axis(`Above sea level (${u()})`, { overlaying: "y", side: "right", range: [range[0] + base, range[1] + base], showgrid: false, tickformat: ",.0f" }),
-    annotations: [{ x: tx, y: drawTop, xanchor: "left", xshift: 10, showarrow: false,
+    ...baseLayout(), ...(comparing ? { margin: { t: 12, r: 18, b: 52, l: 64 } } : {}),
+    xaxis: axis(`Distance from your antenna (${du})`, { zeroline: false, ...(comparing ? { range: [-0.07 * end / div, end / div] } : {}) }),
+    yaxis: axis(comparing ? `Height vs. antenna (${u()})` : `Height vs. you (${u()})`, { range }),
+    ...(comparing ? {} : { yaxis2: axis(`Above sea level (${u()})`, { overlaying: "y", side: "right", range: [range[0] + base, range[1] + base], showgrid: false, tickformat: ",.0f" }) }),
+    annotations: comparing ? [
+      // to the left of the tower, where neither piece of land runs through it
+      { x: tx, y: drawTop, xanchor: "right", xshift: -12, showarrow: false, text: `<b>${Math.round(top)} ${u()}</b>`, font: { color: TOWER, size: 12.5 } },
+      ...(notToScale ? [{ xref: "paper", yref: "paper", x: 1, y: 1, xanchor: "right", yanchor: "top", showarrow: false, text: "tower drawn taller than scale", font: { color: TOWER, size: 11 } }] : []),
+    ] : [{ x: tx, y: drawTop, xanchor: "left", xshift: 10, showarrow: false,
       text: `<b>${Math.round(top)} ${u()}</b> (${Math.round(top + base).toLocaleString()} ${u()} above sea level)` +
         (notToScale ? `<br><span style="font-size:11px">tower drawn taller than scale</span>` : ""),
       font: { color: TOWER, size: 12.5 } }],
   };
-  terrCtx = { x, rel, base, du };
+  terrCtx = { x, rel, base, du, div, k, end: end / div, saved: others };
+  $("land-legend").innerHTML = others.map(({ p, color }) => `<span class="pin-sw" style="border-color:${color}"></span>${others.length > 1 ? `Saved: ${escapeHtml(p.label)}` : "Saved land"}`).join(" ");
+  $("land-view").hidden = far <= NEAR_M;
+  segment("land-view", landView, (v) => { landView = v; drawTerrain(); });
+  $("land-compare").hidden = !comparing;
+  $("terrain-chart").classList.toggle("comparing", comparing);
+  $("land-note").innerHTML = comparing ? landNote(others.at(-1).p) : "";
   Plotly.react("terrain-chart", traces, layout, PLOT_CONFIG).then(() => terrainCursor(null));
   const gm = d.profile.h_m[0];
   $("terrain-cap").textContent = (R.src === "map" ? `Tower at ${R.lat.toFixed(5)}, ${R.lon.toFixed(5)}, ` : "") +
@@ -988,7 +1052,7 @@ function renderPins() {
       (p.core ? `peak ${p.core.dbi.toFixed(1)} dBi at ${p.core.deg}° (OpenHFTA range)` : `≈${p.full.dbi.toFixed(1)} dBi at ${p.full.deg}° (experimental)`) +
       `${p.core && p.full && p.full.deg !== p.core.deg ? `, full range ≈${p.full.dbi.toFixed(1)} at ${p.full.deg}°` : ""}. ` +
       `Current minus saved at low angles (${R.low[0]}–${R.low[1]}°): ${sign(v.lowDb)} dB.</p></details>`;
-    li.querySelector("button").onclick = () => { pins.splice(i, 1); drawPattern(); drawScore(); drawAnswer(); renderPins(); };
+    li.querySelector("button").onclick = () => { pins.splice(i, 1); drawPattern(); drawTerrain(); drawScore(); drawAnswer(); renderPins(); };
     $("pins").appendChild(li);
   });
 }
@@ -1286,8 +1350,9 @@ async function init() {
     const hs = last.heights_ft.slice().sort((a, b) => a - b).map(fmtLen).join(" & ");
     const where = R.src === "map" ? `${R.brg}° ${compassName(R.brg)}` : R.profile_name;
     pins.push({ label: `${last.label} ${hs} ${u()}, ${R.band.toUpperCase()}, ${where}`, gain: last.gain.slice(), req: structuredClone(R),
+      land: { d_m: last.profile.d_m.slice(), h_m: last.profile.h_m.slice() }, horizon: last.summary.horizon_deg,
       core: last.summary.core_peak, full: last.summary.full_peak, fom: last.aoa && last.aoa.fom_terrain_dbi, fomRegion: last.aoa && last.aoa.region, fomBand: R.band });
-    drawPattern(); drawScore(); drawAnswer(); renderPins();
+    drawPattern(); drawTerrain(); drawScore(); drawAnswer(); renderPins();
   };
   $("sweep-go").onclick = runSweep;
   bindSweepDisc();
@@ -1493,11 +1558,19 @@ function terrainCursor(x) {
   }
   const xa = fl.xaxis, ya = fl.yaxis, v = xa.p2l(x - xa._offset), X = terrCtx.x;
   let i = 0;
-  for (let j = 1; j < X.length; j++) if (Math.abs(X[j] - v) < Math.abs(X[i] - v)) i = j;
+  for (let j = 1; j < X.length && X[j] <= terrCtx.end; j++) if (Math.abs(X[j] - v) < Math.abs(X[i] - v)) i = j;
   const px = xa._offset + xa.l2p(X[i]), py = ya._offset + ya.l2p(terrCtx.rel[i]);
   svgEl(svg, "line", { x1: px, y1: ya._offset, x2: px, y2: ya._offset + ya._length, stroke: "#e6edf2", "stroke-width": 1.2, "stroke-dasharray": "2 4", opacity: 0.75 });
   svgEl(svg, "circle", { cx: px, cy: py, r: 5, fill: NAVY, stroke: "#0e151c", "stroke-width": 2 });
   const rel = terrCtx.rel[i];
+  const o = terrCtx.saved.at(-1), m = X[i] * terrCtx.div;
+  if (o && m <= o.p.land.d_m.at(-1)) {
+    const dh = (landAt(o.p.land, m) - o.p.land.h_m[0]) * terrCtx.k;
+    svgEl(svg, "circle", { cx: px, cy: ya._offset + ya.l2p(dh), r: 4.5, fill: o.color, stroke: "#0e151c", "stroke-width": 2 });
+    const say = (v) => `${v < 0 ? "−" : "+"}${Math.abs(Math.round(v))} ${u()}`;
+    out.innerHTML = `<b>${X[i].toFixed(2)} ${terrCtx.du}:</b> now ${say(rel)}, saved ${say(dh)}`;
+    return;
+  }
   out.innerHTML = `<b>${X[i].toFixed(2)} ${terrCtx.du}:</b> ${Math.abs(Math.round(rel))} ${u()} ${rel >= 0 ? "above" : "below"} the ground at your antenna` +
     ` <span class="muted">(${Math.round(rel + terrCtx.base).toLocaleString()} ${u()} above sea level)</span>`;
 }

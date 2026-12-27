@@ -20,7 +20,7 @@ Check all 72 directions at once. Bars pointing outward mean the land helps that 
 
 ## Where should you set up?
 
-**Analyze an area** scores every spot in an area you draw, anywhere in the world, and marks the best and worst places. It uses all of your computer's processor cores, so this part runs on [your own computer](#run-it-on-your-own-computer): Windows, Mac or Linux.
+**Analyze an area** scores every spot in an area you draw, anywhere in the world, and marks the best and worst places. Pick how closely to look, from Quick to Ultra fine, and it tells you how long each one will take. It uses all of your computer's processor cores, so this part runs on [your own computer](#run-it-on-your-own-computer): Windows, Mac or Linux.
 
 ![84 square miles of the Guadalupe Mountains, 27,048 spots scored in Fine mode in about 3 minutes](docs/area-map.jpg)
 
@@ -37,7 +37,7 @@ See it in 3D, turn it around, and click any spot to score it toward each part of
 - **Best height for the path:** the site score at about 25 heights, over your terrain and flat ground, with the heights that come within 0.5 dB of the best.
 - **Long path:** a button beside Quick aim turns the antenna the other way around the world and scores it with long-path arrival angles.
 - **Plan my station:** one tower height scored on every band and toward every region you pick, over the real terrain in each direction. It names the lowest height whose average is within 1 dB of the best, and shows what each path gives up. Click a cell to open that path.
-- **Compare setups:** saved setups are drawn on the pattern and on the arrival-angle chart, each with its Figure of Merit.
+- **Compare setups:** saved setups are drawn on the pattern and on the arrival-angle chart, each with its Figure of Merit. After you move or turn, the saved land is drawn on the terrain chart too.
 - **Terrain profile chart:** the ground slice along the heading.
 - **All around the tower:** a sweep every 5° (72 headings) that shows where your terrain helps or hurts at each elevation angle.
 - **More antennas:** besides HFTA's dipole and 2- to 8-element Yagis, the list has an inverted V, a delta loop fed at the bottom, Moxon, 2- and 3-element quads, a log-periodic, and 7- and 10-element long-boom Yagis. Each is our own NEC model in free space, shown with its gain ([ANTENNAS.md](ANTENNAS.md), which also compares HFTA's built-in shapes with NEC models).
@@ -84,6 +84,14 @@ cd ~ && curl -L https://github.com/K5OHY/hfta-terrain-lab/releases/latest/downlo
 ```
 
 Your browser opens the app by itself. Click **Analyze an area** at the top to score a whole area. Leave the black window open while you use it, and close it to stop. Next time, on a Mac or Linux, run `~/HF-Terrain-Lab/HF-Terrain-Lab`. Finished areas are saved, so you can open them again later.
+
+### Update to the newest version
+
+Your saved areas stay. Close the app first, then:
+
+- **Windows:** delete the old `HF-Terrain-Lab` folder and [download it again](https://github.com/K5OHY/hfta-terrain-lab/releases/latest/download/HF-Terrain-Lab-Windows.zip), following the same steps.
+- **Mac or Linux:** delete the `HF-Terrain-Lab` folder in your home folder, then paste the same line again.
+- **Copies made with `git clone`:** in the `hfta-terrain-lab` folder, run `git pull && bash setup.sh`, then start it as usual.
 
 The elevation comes from the best map that covers the area: Canada's MRDEM, USGS in the United States, IGN in France, then worldwide estimates. The estimates carry a warning that says how far off a score could be.
 
