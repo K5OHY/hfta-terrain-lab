@@ -20,7 +20,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 import terrain_lab
-from terrain_lab import area, model
+from terrain_lab import area, model, parks
 from terrain_lab.model import Cancelled, InputError, TerrainUnavailable
 
 # Re-exported for tools and tests that used the old single-file server.
@@ -211,10 +211,11 @@ def options():
 # ------------------------------------------------------------------ Analyze an area (only on your own computer)
 class AreaSettings(BaseModel):
     model_config = ConfigDict(allow_inf_nan=False)
-    ring: list[tuple[float, float]] = Field(..., min_length=3, max_length=500)   # the outline: latitude, longitude
+    ring: list[tuple[float, float]] | None = Field(None, min_length=3, max_length=500)   # the outline: latitude, longitude
+    park: str = Field("", max_length=12)                    # or the number of a park, for its own outline
     band: str = "20m"
     height_ft: float = Field(30, ge=6, le=200)
-    regions: list[str] = Field(..., min_length=1, max_length=7)
+    regions: list[str] = Field(..., min_length=1, max_length=8)
     detail: str = "normal"
     name: str = Field("", max_length=80)
 
@@ -236,7 +237,43 @@ def _area_plan(s: AreaSettings):
         raise HTTPException(503, why)
     if s.band not in BANDS:
         raise HTTPException(400, "Unknown band.")
-    return _area(area.check, [list(p) for p in s.ring], s.band, s.height_ft, s.regions, s.detail, BANDS[s.band])
+    if s.park:
+        p = _park(s.park)
+        if not p["rings"]:
+            raise HTTPException(400, "There's no outline for this park yet. Draw around it instead.")
+        s.name = s.name or f"{p['id']} {p['name']}"[:80]
+        ring, park = p["rings"], p["id"]
+    elif s.ring:
+        ring, park = [list(q) for q in s.ring], None
+    else:
+        raise HTTPException(400, "Draw an area first.")
+    return _area(area.check, ring, s.band, s.height_ft, s.regions, s.detail, BANDS[s.band], park)
+
+
+def _park(key):
+    return _parks(parks.park, key)
+
+
+def _parks(fn, arg):
+    why = area.available()
+    if why:
+        raise HTTPException(503, why)
+    try:
+        return fn(arg)
+    except parks.NoPark as e:
+        raise HTTPException(404, str(e))
+
+
+@app.get("/api/parks")
+def park_find(q: str = Query(..., max_length=80)):
+    """Parks by number or by words of their name."""
+    return _parks(parks.find, q)
+
+
+@app.get("/api/park/{key}")
+def park_shape(key: str):
+    """A park's outline, roads and trails."""
+    return _park(key)
 
 
 @app.post("/api/area/check")
@@ -305,6 +342,22 @@ def area_spot(key: str, lat: float = Query(..., ge=-90, le=90), lon: float = Que
         raise HTTPException(503, why)
     try:
         return _area(area.spot, _area(area.load, key), lat, lon)
+    except area.ground.NotReached as e:
+        raise HTTPException(502, str(e))
+
+
+class Places(BaseModel):
+    places: list[tuple[float, float]] = Field(..., min_length=1, max_length=20)      # latitude, longitude
+
+
+@app.post("/api/area/{key}/spots")
+def area_spots(key: str, p: Places):
+    """The same for a few places at once, on the quick engine: the best ones along roads and trails."""
+    why = area.available()
+    if why:
+        raise HTTPException(503, why)
+    try:
+        return _area(area.spots, _area(area.load, key), p.places)
     except area.ground.NotReached as e:
         raise HTTPException(502, str(e))
 

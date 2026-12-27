@@ -9,6 +9,8 @@ const PIC = 2048;                                          // width of the pictu
 const PLAIN = [[0, 74, 92, 84], [.35, 108, 116, 92], [.7, 142, 130, 108], [1, 186, 180, 168]];      // drawn land, low to high
 const SKY = "#0e151c";
 
+const rings = (d) => (typeof d.ring[0][0] === "number" ? [d.ring] : d.ring);      // a park can have several outlines, with holes and islands
+
 /** Elevation of the area and a margin around it, or of the box [west, south, east, north], from the app: {bounds, nx, ny, h}. */
 async function heights(id, box) {
   const r = await fetch(`/api/area/${id}/heights` + (box ? `?box=${box}` : ""));
@@ -39,11 +41,11 @@ async function photo([W, S, E, N], width, height) {
 }
 
 /**
- * Draw area `d` into `box`. o: {color(dB) -> [r, g, b], pins: [{lat, lon, text, bad, spot}],
+ * Draw area `d` into `box`. o: {color(dB) -> [r, g, b], pins: [{lat, lon, text, kind: "bad", "road", "trail" or none, spot}],
  * pick(place): called with a pin, or with {lat, lon, m: elevation in meters, db: score or null} for a click on the ground}.
  * o.aims: [{deg, text, line}], headings to point out: line for one long arrow from the best spot, else a short one at the edge.
  * o.keep: an element their labels stay off. o.turn(deg): called with the way the view faces.
- * Returns {face(deg): turn that way, target({cells, pins, aims}): the same view scored toward somewhere else, land(): the land itself, for stl.js, auto, height(k), scores(on), satellite(on), trails(module, data) or trails() for none, say(text), north(), look(lat, lon), free()}.
+ * Returns {face(deg): turn that way, target({cells, pins, aims}): the same view scored toward somewhere else, land(): the land itself, for stl.js, auto, height(k), scores(on), satellite(on), trails(module, data, bands) with either left out, bands: roads and trails by score, say(text), north(), look(lat, lon), free()}.
  */
 export async function open(box, d, o) {
   const { bounds: B, nx: NX, ny: NY, h: H } = await heights(d.id);
@@ -81,7 +83,7 @@ export async function open(box, d, o) {
     g.drawImage(sky || land, 0, 0, pic.width, pic.height);
     const [x0, y0] = frac(d.bounds[3], d.bounds[0]), [x1, y1] = frac(d.bounds[1], d.bounds[2]);
     if (scored) { g.globalAlpha = sky ? .5 : .8; g.imageSmoothingEnabled = false; g.drawImage(tint, x0 * pic.width, y0 * pic.height, (x1 - x0) * pic.width, (y1 - y0) * pic.height); g.globalAlpha = 1; }
-    g.beginPath(); for (const [la, lon] of d.ring) { const [x, y] = frac(la, lon); g.lineTo(x * pic.width, y * pic.height); } g.closePath();
+    g.beginPath(); for (const q of rings(d)) { q.forEach(([la, lon], i) => { const [x, y] = frac(la, lon); g[i ? "lineTo" : "moveTo"](x * pic.width, y * pic.height); }); g.closePath(); }
     g.lineWidth = 5; g.strokeStyle = "#f0a63a"; g.stroke();
   };
   paint();
@@ -122,7 +124,7 @@ export async function open(box, d, o) {
     return { p, m, e, y0 };
   };
   const erase = (q) => { scene.remove(q.m); q.m.traverse((c) => { c.geometry?.dispose(); c.material?.dispose(); }); q.e.remove(); };
-  const pin = (p) => mark(p, p.bad ? "bad" : "", p.bad ? "#ff9d6e" : "#7fe3c4"), marks = o.pins.map(pin);
+  const pin = (p) => mark(p, p.kind || "", { bad: "#ff9d6e", road: "#8fc7ff", trail: "#ffe45c" }[p.kind] || "#7fe3c4"), marks = o.pins.map(pin);
   const drop = (p) => { if (here) { erase(here); marks.splice(marks.indexOf(here), 1); here = null; } if (p) marks.push(here = mark(p, "here", "#f0a63a")); redraw(); };
   // Which way the targets lie. One target gets a long level arrow on the best spot's pole, clear of the land under it; several get a short one each at the edge.
   const arrows = (pins, aims) => aims.map(({ deg, text, line }) => {
@@ -236,26 +238,36 @@ export async function open(box, d, o) {
   });
 
   const DRAWN = [[true, 2.4, "#0a1218"], [false, 3.2, "#0a1218"], [true, 1.1, "#e3c08f"], [false, 1.6, "#ffe45c"]];      // dirt tracks or not, width on the screen, color
-  const lines = (trails) => {                               // laid on the land, and as thin close up as far away
-    for (const l of ways) { block.remove(l); l.geometry.dispose(); l.material.dispose(); }
-    ways = [];
-    if (!trails) return;
-    const cell = Math.max(w / (NX - 1), dep / (NY - 1)), pts = { true: [], false: [] }, in1 = (q) => q >= 0 && q <= 1;
-    for (const t of trails) {
-      const to = pts[t.track]; let last = null;
-      const step = (x, y) => { const p = in1(x) && in1(y) ? [(x - .5) * w, at(x, y), (y - .5) * dep] : null; if (p && last) to.push(...last, ...p); last = p; };
-      t.line.forEach(([la, lo], i) => {
-        const [x, y] = frac(la, lo);
-        if (!i) { step(x, y); return; }
-        const [x0, y0] = frac(...t.line[i - 1]), n = Math.min(400, Math.max(1, Math.ceil(Math.hypot((x - x0) * w, (y - y0) * dep) / cell)));
-        for (let k = 1; k <= n; k++) step(x0 + (x - x0) * k / n, y0 + (y - y0) * k / n);
-      });
-    }
-    DRAWN.forEach(([track, width, color], i) => {
-      if (!pts[track].length) return;
-      const l = new LineSegments2(new LineSegmentsGeometry().setPositions(pts[track]), new LineMaterial({ color, linewidth: width, transparent: true, depthWrite: false, fog: true }));
-      l.renderOrder = i + 1; l.frustumCulled = false; l.position.y = .06 / ex; block.add(l); ways.push(l);
+  const cell = Math.max(w / (NX - 1), dep / (NY - 1)), in1 = (q) => q >= 0 && q <= 1;
+  const laid = (to, line) => {                              // a line laid on the land, added to `to` as pairs of points
+    let last = null;
+    const step = (x, y) => { const p = in1(x) && in1(y) ? [(x - .5) * w, at(x, y), (y - .5) * dep] : null; if (p && last) to.push(...last, ...p); last = p; };
+    line.forEach(([la, lo], i) => {
+      const [x, y] = frac(la, lo);
+      if (!i) { step(x, y); return; }
+      const [x0, y0] = frac(...line[i - 1]), n = Math.min(400, Math.max(1, Math.ceil(Math.hypot((x - x0) * w, (y - y0) * dep) / cell)));
+      for (let k = 1; k <= n; k++) step(x0 + (x - x0) * k / n, y0 + (y - y0) * k / n);
     });
+    return to;
+  };
+  let order = 0;
+  const lay = (pts, width, color) => {                      // as thin close up as far away
+    if (!pts.length) return;
+    const l = new LineSegments2(new LineSegmentsGeometry().setPositions(pts), new LineMaterial({ color, linewidth: width, transparent: true, depthWrite: false, fog: true }));
+    l.renderOrder = ++order; l.frustumCulled = false; l.position.y = .06 / ex; block.add(l); ways.push(l);
+  };
+  const lines = (trails, bands) => {                        // trails in their own colors, or roads and trails by score: [color, lines] each
+    for (const l of ways) { block.remove(l); l.geometry.dispose(); l.material.dispose(); }
+    ways = []; order = 0;
+    if (bands) {
+      const all = bands.map(([color, list]) => [color, list.reduce(laid, [])]);
+      for (const [, pts] of all) lay(pts, 5, "#0a1218");
+      for (const [color, pts] of all) lay(pts, 3, color);
+    } else if (trails) {
+      const pts = { true: [], false: [] };
+      for (const t of trails) laid(pts[t.track], t.line);
+      for (const [track, width, color] of DRAWN) lay(pts[track], width, color);
+    }
   };
 
   let asked = 0;
@@ -285,12 +297,12 @@ export async function open(box, d, o) {
       },
       outline(width, high) {
         const p = new Path2D();
-        d.ring.forEach(([la, lon], i) => { const [x, y] = frac(la, lon); p[i ? "lineTo" : "moveTo"](x * width, y * high); });
-        p.closePath(); return p;
+        for (const q of rings(d)) { q.forEach(([la, lon], i) => { const [x, y] = frac(la, lon); p[i ? "lineTo" : "moveTo"](x * width, y * high); }); p.closePath(); }
+        return p;
       },
     }),
     auto, height,
-    trails(m, data) { board?.free(); board = null; lines(data?.trails); if (data) board = m.board(box, m.signs(data)); redraw(); },
+    trails(m, data, bands) { board?.free(); board = null; lines(data?.trails, bands); if (data) board = m.board(box, m.signs(data)); redraw(); },
     scores(on) { scored = on; paint(); tex.needsUpdate = true; redraw(); },
     async satellite(on) {
       const n = ++asked, got = on ? await photo(B, pic.width, pic.height) : null;

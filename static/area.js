@@ -4,7 +4,7 @@ const store = {
   get(k) { try { return JSON.parse(localStorage.getItem("hfta.area." + k)); } catch { return null; } },
   set(k, v) { try { localStorage.setItem("hfta.area." + k, JSON.stringify(v)); } catch { /* private mode */ } },
 };
-const REGIONS = [["EU", "Europe"], ["JA", "Japan"], ["SA", "South America"], ["AF", "Southern Africa"], ["OC", "Australia / Pacific"], ["AS", "South Asia"], ["US", "USA"]];
+const REGIONS = [["EU", "Europe"], ["JA", "Japan"], ["SA", "South America"], ["AF", "Southern Africa"], ["OC", "Australia / Pacific"], ["AS", "South Asia"], ["US", "USA"], ["POP", "US population"]];
 const NAMES = Object.fromEntries(REGIONS);
 const sign = (x) => (Math.abs(x) < .05 ? "0.0" : (x > 0 ? "+" : "−") + Math.abs(x).toFixed(1));
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; };
@@ -19,7 +19,7 @@ function rangeText([a, b]) {
 }
 
 const saved = store.get("setup") || {};
-const S = { ring: null, band: saved.band || "20m", h: saved.h || 30, regions: saved.regions || ["EU", "JA", "SA", "AF", "OC", "AS", "US"], detail: saved.detail || "normal" };
+const S = { ring: null, park: null, band: saved.band || "20m", h: saved.h || 30, regions: saved.regions || ["EU", "JA", "SA", "AF", "OC", "AS", "US"], detail: saved.detail || "normal" };
 let current = null, polling = null;
 
 async function api(path, body, method) {
@@ -69,10 +69,10 @@ function draw(m) {
   map.doubleClickZoom[mode ? "disable" : "enable"]();
   $("draw-hint").textContent = mode === "box" ? "Press on one corner, drag to the opposite corner and let go."
     : mode === "line" ? "Click each corner of the area. Double-click the last one to finish."
-      : S.ring ? "Draw again to change it." : "Move the map to your area first, then press Draw a box and drag across it.";
+      : S.park ? `${S.park.id} ${S.park.name}` : S.ring ? "Draw again to change it." : "Move the map to your area first, then press Draw a box and drag across it.";
 }
 function setRing(ring) {
-  S.ring = ring.map((p) => [p.lat, p.lng]);
+  S.ring = ring.map((p) => [p.lat, p.lng]); S.park = null;
   outline.setLatLngs(ring);
   if (mode) draw(mode);
   plan();
@@ -107,12 +107,42 @@ $("find").onsubmit = async (e) => {
   const q = $("q").value.trim();
   if (!q) return;
   fail();
+  if (/^[a-z0-9]{1,2}-\d{4,5}$/i.test(q)) { if (!$("setup").hidden) { usePark(q); return; } }
   try { const p = await api("/api/find?q=" + encodeURIComponent(q)); map.setView([p.lat, p.lon], 14); } catch (err) { $("setup").hidden ? alertLine(err.message) : fail(err); }
+};
+/** Marks a park by its own outline, or goes there when it has none. */
+async function usePark(id) {
+  fail(); $("parks").replaceChildren();
+  try {
+    const p = await api("/api/park/" + encodeURIComponent(id));
+    if (!p.rings.length) {
+      if (p.lat) map.setView([p.lat, p.lon], 13);
+      throw new Error(`${p.id} ${p.name} has no outline here yet. Draw around it instead.`);
+    }
+    if (mode) draw(mode);
+    S.ring = p.rings; S.park = { id: p.id, name: p.name };
+    outline.setLatLngs(S.ring); map.fitBounds(outline.getBounds(), { padding: [30, 30] });
+    $("park").value = p.id; draw(null); plan();
+  } catch (e) { fail(e); }
+}
+$("find-park").onsubmit = async (e) => {
+  e.preventDefault();
+  const q = $("park").value.trim();
+  if (!q) return;
+  fail(); $("parks").replaceChildren();
+  try {
+    const found = await api("/api/parks?q=" + encodeURIComponent(q));
+    if (!found.length) throw new Error("No park by that number or name.");
+    if (found.length === 1) { usePark(found[0].id); return; }
+    $("parks").replaceChildren(...found.map((p) => { const li = el("li"), b = el("button", "", p.name); b.type = "button"; b.append(el("small", "", `${p.id}, ${p.where}${p.outline ? "" : " (no outline)"}`)); b.onclick = () => usePark(p.id); li.append(b); return li; }));
+  } catch (err) { fail(err); }
 };
 const alertLine = (t) => { $("res-sub").textContent = t; };
 
+const marked = (d) => { S.ring = d.ring; S.park = d.park ? { id: d.park, name: d.name.replace(d.park, "").trim() } : null; };
+
 // ------------------------------------------------------------------ settings
-const request = () => ({ ring: S.ring, band: S.band, height_ft: S.h, regions: S.regions, detail: S.detail });
+const request = () => ({ ...(S.park ? { park: S.park.id } : { ring: S.ring }), band: S.band, height_ft: S.h, regions: S.regions, detail: S.detail });
 const HINT = "Draw an area to see how long each one takes.";
 let planning = null, planNo = 0;
 function plan() {
@@ -129,7 +159,7 @@ function plan() {
       if (no !== planNo) return;
       times(p);
       $("plan").textContent = `${sizeText(p.km2)}, ${p.points.toLocaleString()} spots` + (p.finer === false ? ". There is no finer land map here, so Fine may be enough." : "");
-      $("regions").querySelectorAll("button").forEach((x) => { const no = p.skip.includes(x.dataset.v); x.classList.toggle("none", no); x.title = no ? "No signal data toward here from this area, so it's left out" : ""; });
+      $("regions").querySelectorAll("button").forEach((x) => { const no = p.skip.includes(x.dataset.v); x.classList.toggle("none", no); x.title = no ? x.dataset.v === "POP" ? "Only on 20 m, from North America" : "No signal data toward here from this area, so it's left out" : ""; });
       fail();
       $("go").disabled = false;
     } catch (e) { if (no === planNo) { fail(e); times(null); $("plan").textContent = ""; } }
@@ -154,6 +184,7 @@ chooser("detail", () => S.detail, (v) => { S.detail = v; });
 for (const [k, n] of REGIONS) {
   const b = el("button", "", n);
   b.type = "button"; b.dataset.v = k;
+  if (k === "POP") b.title = "54 US metro areas, each counted by its people. 20 m only. Takes longer.";
   const show = () => { b.classList.toggle("on", S.regions.includes(k)); b.setAttribute("aria-pressed", S.regions.includes(k)); };
   b.onclick = () => { S.regions = S.regions.includes(k) ? S.regions.filter((r) => r !== k) : [...S.regions, k]; show(); plan(); };
   show();
@@ -212,7 +243,7 @@ function used(d) {
   $("res-calcs").textContent = many(d.work.strengths);
   const ft = (m) => `${Math.round(m * 3.2808)} ft`, rows = [
     ["Spots scored", `${d.points.toLocaleString()}, ${ft(d.spacing_m)} apart`],
-    ["Directions from each", d.targets.length],
+    ["Directions from each", d.work.paths / d.points],
     ["Strips of land checked", `${many(d.work.paths)}, 2.7 miles each`],
     ["Land heights read", many(d.work.heights)],
     ["Signal strengths", `${many(d.work.strengths)} (${Math.round(d.work.strengths / d.work.paths)} angles)`]];
@@ -251,7 +282,7 @@ async function follow(id) {
     polling = null;
     if (d.status === "done") { result(d); list(); return; }
     show("setup");
-    S.ring = d.ring;
+    marked(d);
     fail(d.status === "failed" ? new Error(d.error) : null);
     plan();
   }
@@ -259,7 +290,7 @@ async function follow(id) {
 
 // ------------------------------------------------------------------ results
 function labLink(d, s, t) {
-  const p = new URLSearchParams({ lat: s.lat, lon: s.lon, brg: t.deg, ant: "dipole", band: d.band, h: d.height_ft, region: t.id });
+  const p = new URLSearchParams({ lat: s.lat, lon: s.lon, brg: t.deg, ant: "dipole", band: d.band, h: d.height_ft, region: t.id === "POP" ? "US" : t.id });
   return "/#" + p;
 }
 const off = (s) => (s.off_db ? ` ±${s.off_db}` : "");
@@ -282,7 +313,7 @@ function saltNote(box, d, q) {
   box.hidden = false;
   if (q.high) { box.append(el("b", "", "Salt water is close"), el("div", "", "This spot is too high above it to estimate what it does for a vertical.")); return; }
   box.append(el("b", "", q.ft ? `Salt water about ${q.ft} ft away` : "At the edge of salt water"), el("div", "", `It helps a vertical's low angles toward: ${saltWay(q.gain)}.`));
-  const T = d.targets.filter((t) => q.each[t.id][0] >= 1), g = el("div", "salt-dirs");
+  const T = d.targets.filter((t) => q.each[t.id]?.[0] >= 1), g = el("div", "salt-dirs");
   if (T.length) {
     g.append(el("i", "", "A vertical here"), el("i", "", "from water"), el("i", "", `vs dipole at ${d.height_ft} ft`));
     for (const t of T) { const [up, lead] = q.each[t.id]; g.append(el("span", "", NAMES[t.id] || t.name), el("span", "", `${sign(up)} dB`), el("span", lead >= 1 ? "good" : "", `${sign(lead)} dB`)); }
@@ -322,7 +353,7 @@ function drawTrails() {
   paths.clearLayers();
   if (trails) {
     const { m, data } = trails;
-    for (const under of [true, false]) for (const t of data.trails) {
+    if (!rated) for (const under of [true, false]) for (const t of data.trails) {
       const p = L.polyline(t.line, { renderer: ink, interactive: !under && !!t.name, color: under ? "#0a1218" : t.track ? "#e3c08f" : "#ffe45c", weight: (t.track ? 1 : 1.5) + (under ? 1.6 : 0), opacity: under ? .6 : 1 }).addTo(paths);
       if (!under && t.name) p.bindTooltip(t.name, { sticky: true });
     }
@@ -331,7 +362,8 @@ function drawTrails() {
       L.marker([p.lat, p.lon], { icon: L.divIcon({ className: "", html: m.sign(p), iconSize: [0, 0] }), title: m.title(p), interactive: false, zIndexOffset: -500 }).addTo(paths);
     }
   }
-  view3d?.trails(trails?.m, trails?.data);
+  if (rated) for (const [width, dark] of [[6, true], [3.5, false]]) for (const [v, list] of rated.r.bands) L.polyline(list, { renderer: ink, interactive: false, color: dark ? "#0a1218" : css(v), weight: width, opacity: 1 }).addTo(paths);
+  view3d?.trails(trails?.m, trails?.data, bands3());
   document.querySelectorAll(".hud .near").forEach(nearby);
 }
 async function showTrails(on) {
@@ -353,6 +385,53 @@ async function showTrails(on) {
   }
 }
 for (const id of ["trails", "trails3d"]) $(id).onchange = () => { store.set("trails", $(id).checked); showTrails($(id).checked); };
+// ------------------------------------------------------------------ roads and trails colored by score
+const css = (v) => `rgb(${color(v)})`, bands3 = () => rated && [...rated.r.bands].map(([v, list]) => [css(v), list]);
+let rated = null, rateNo = 0;                              // {id: the area's, m: roads.js, lines, r: what rate() gave, best: {road, trail}}
+/** Turns the coloring on or off. On, the land's own colors step aside. */
+async function showRated(on) {
+  const d = current, no = ++rateNo, say = (t) => { $("rated-note").textContent = t; if (view3d && t) $("note3d").textContent = t; };
+  $("rated").checked = $("rated3d").checked = on;
+  if (!on || !d) { rated = null; say(""); landColors(true); if (d) { drawTrails(); lists(d); pins3(d); } return; }
+  say("Getting roads and trails…");
+  try {
+    const m = await import("/static/roads.js?v=1");
+    let lines = d.park && (await api("/api/park/" + d.park)).lines;
+    if (!lines) {
+      const t = await import(TRAILS), roads = await m.load(d.bounds), foot = await t.load(d.bounds);
+      lines = [...roads, ...foot.trails.map((x) => ({ road: x.track, line: x.line }))];
+    }
+    if (no !== rateNo || current !== d) return;
+    rated = { id: d.id, m, lines };
+    landColors(false);
+    say(rate(d) ? (d.park ? "Roads and trails © OpenStreetMap contributors, Overture Maps." : "Roads and trails © OpenStreetMap contributors.") + " Some are rough. Check that you may stop there." : "No roads or trails are mapped here.");
+  } catch (e) {
+    console.error(e);
+    if (no === rateNo) { showRated(false); say(e.message); }
+  }
+}
+function landColors(on) {
+  colors?.setOpacity(on ? 1 : 0);
+  $("scores3d").checked = on; view3d?.scores(on);
+}
+/** Colors the lines for the chosen target and has the best places on them scored like any clicked spot. */
+function rate(d) {
+  const r = rated.m.rate(d, shown, rated.lines), mine = rated, no = ++mine.no || (mine.no = 1);
+  Object.assign(mine, { r, best: { road: [], trail: [] }, busy: { road: !!r.road.length, trail: !!r.trail.length } });
+  drawTrails(); lists(d); pins3(d);
+  (async () => {
+    for (const k of ["road", "trail"]) {
+      const at = mine.m.best(r[k], 12, Math.max(250, 1.5 * d.spacing_m)).map((p) => [p.lat, p.lon]);
+      const got = at.length ? await api(`/api/area/${d.id}/spots`, { places: at }).catch((e) => { console.error(e); return []; }) : [];
+      if (rated !== mine || mine.no !== no) return;
+      mine.best[k] = got.sort((a, b) => score(b) - score(a)).slice(0, 3); mine.busy[k] = false;
+      lists(d); pins3(d);
+    }
+  })();
+  return r.road.length + r.trail.length;
+}
+for (const id of ["rated", "rated3d"]) $(id).onchange = () => showRated($(id).checked);
+
 // ------------------------------------------------------------------ one target or all of them
 let to = "", scoredBy = null, picking = 0;                 // the target the scores are for, "" for all; the scores toward each one
 const score = (s) => (to ? s.each[to] : s.db);
@@ -374,11 +453,14 @@ async function cellsFor(d, k) {
 }
 /** What the 3D view needs to show the chosen target. */
 function look3(d, cells) {
-  const L0 = leaders(d), on = d.targets.filter((t) => !to || t.id === to);
-  return { cells, pins: [...L0.best.map((s, i) => [s, `Best ${i + 1}`, `Best spot ${i + 1}`, false]), ...L0.worst.map((s, i) => [s, `Avoid ${i + 1}`, `Avoid ${i + 1}`, true])]
-    .map(([s, n, title, bad]) => ({ lat: s.lat, lon: s.lon, bad, text: `${n}: ${sign(score(s))} dB`, spot: s, title })),
-  aims: on.map((t) => ({ deg: t.deg, line: on.length === 1, text: `${SHORT[t.id] || t.name} ${t.deg}°` })) };
+  const L0 = leaders(d), on = d.targets.filter((t) => !to || t.id === to), many = on.length === 1 && on[0].ways;
+  const pins = rated?.best ? [...rated.best.road.map((s, i) => [s, `Road ${i + 1}`, `Best by road ${i + 1}`, "road"]), ...rated.best.trail.map((s, i) => [s, `Trail ${i + 1}`, `Best on a trail ${i + 1}`, "trail"])]
+    : [...L0.best.map((s, i) => [s, `Best ${i + 1}`, `Best spot ${i + 1}`, ""]), ...L0.worst.map((s, i) => [s, `Avoid ${i + 1}`, `Avoid ${i + 1}`, "bad"])];
+  return { cells, pins: pins.map(([s, n, title, kind]) => ({ lat: s.lat, lon: s.lon, kind, text: `${n}: ${sign(score(s))} dB`, spot: s, title })),
+  // the US population lies many ways: the ones that count for a tenth or more
+  aims: many ? many.filter((q) => q.share >= .1).map((q) => ({ deg: q.deg, text: `US ${q.deg}° (${Math.round(q.share * 100)}%)` })) : on.map((t) => ({ deg: t.deg, line: on.length === 1, text: `${SHORT[t.id] || t.name} ${t.deg}°` })) };
 }
+const pins3 = (d) => { if (view3d) view3d.target(look3(d, shown)); };
 async function choose(k) {
   const d = current, no = ++picking, v = view3d;
   let cells = d.cells, note = "";
@@ -386,7 +468,8 @@ async function choose(k) {
   if (no !== picking || d !== current) return;
   to = k; $("to").value = $("to3d").value = k;
   $("to-note").hidden = !note; $("to-note").textContent = note;
-  shown = cells; paint({ ...d, cells }); lists(d);
+  shown = cells; paint({ ...d, cells });
+  if (rated) rate(d); else lists(d);
   if (!view3d || v !== view3d) return;
   view3d.target(look3(d, cells)); globe(d);
   if (note) $("note3d").textContent = note;
@@ -398,14 +481,16 @@ for (const id of ["to", "to3d"]) $(id).onchange = () => { store.set("to", $(id).
 function lists(d) {
   const L1 = leaders(d);
   spots.clearLayers();
-  for (const [id, L0, cls] of [["best", L1.best, ""], ["worst", L1.worst, " bad"]]) {
+  $("by-road").hidden = !rated;
+  for (const k of ["road", "trail"]) $("best-" + k).dataset.none = rated?.busy?.[k] ? "Working…" : "None here";
+  for (const [id, L0, cls, name] of [["best", L1.best, "", "Best spot"], ["worst", L1.worst, " bad", "Avoid"], ["best-road", rated?.best?.road || [], " road", "Best by road"], ["best-trail", rated?.best?.trail || [], " trail", "Best on a trail"]]) {
     $(id).replaceChildren(...L0.map((s, i) => {
-      const title = id === "best" ? `Best spot ${i + 1}` : `Avoid ${i + 1}`;
-      const m = L.marker([s.lat, s.lon], { icon: L.divIcon({ className: "", html: `<div class="pin${cls}">${i + 1}</div>`, iconSize: [22, 22] }), title, zIndexOffset: id === "best" ? 500 - i : 0 }).addTo(spots);
+      const title = `${name} ${i + 1}`;
+      const m = L.marker([s.lat, s.lon], { icon: L.divIcon({ className: "", html: `<div class="pin${cls}">${i + 1}</div>`, iconSize: [22, 22] }), title, zIndexOffset: id === "worst" ? 0 : id === "best" ? 500 - i : 900 - i }).addTo(spots);
       m.bindPopup(() => popup(d, s, title), { minWidth: 230 });
       const li = el("li"), b = el("button"), t = el("span");
-      const top = Object.entries(s.each).sort((a, b) => (id === "best" ? b[1] - a[1] : a[1] - b[1]))[0];
-      t.append(`${s.lat.toFixed(4)}, ${s.lon.toFixed(4)}`, el("small", "", to ? `${sign(s.db)} dB averaged over all` : d.targets.length > 1 ? `${id === "best" ? "Strongest" : "Weakest"} to ${NAMES[top[0]]}, ${sign(top[1])} dB` : `${s.ground_ft.toLocaleString()} ft above sea level`));
+      const top = Object.entries(s.each).sort((a, b) => (id === "worst" ? a[1] - b[1] : b[1] - a[1]))[0];
+      t.append(`${s.lat.toFixed(4)}, ${s.lon.toFixed(4)}`, el("small", "", to ? `${sign(s.db)} dB averaged over all` : d.targets.length > 1 ? `${id === "worst" ? "Weakest" : "Strongest"} to ${NAMES[top[0]]}, ${sign(top[1])} dB` : `${s.ground_ft.toLocaleString()} ft above sea level`));
       b.append(el("span", "pin" + cls, i + 1), t, el("span", "db", `${sign(score(s))}${off(s)} dB`));
       b.onclick = () => {
         if (view3d) { asking++; view3d.look(s.lat, s.lon); info3d(popup(d, s, title)); last3d = { s, title }; return; }
@@ -418,8 +503,8 @@ function lists(d) {
 }
 
 // ------------------------------------------------------------------ the round world map beside the 3D view
-const SHORT = { EU: "Europe", JA: "Japan", SA: "S America", AF: "S Africa", OC: "Australia", AS: "S Asia", US: "USA" };
-const CENTER = { EU: [50, 12], JA: [36, 138], SA: [-18, -58], AS: [20, 80], AF: [-27, 25], OC: [-33, 150], US: [39, -96] };      // as in aoa.py
+const SHORT = { EU: "Europe", JA: "Japan", SA: "S America", AF: "S Africa", OC: "Australia", AS: "S Asia", US: "USA", POP: "US" };
+const CENTER = { EU: [50, 12], JA: [36, 138], SA: [-18, -58], AS: [20, 80], AF: [-27, 25], OC: [-33, 150], US: [39, -96], POP: [39, -90] };      // as in aoa.py
 let tags = [], faced = null, drawn = "";
 /** Marks the targets on the world map, the chosen ones in orange. */
 async function globe(d) {
@@ -431,7 +516,7 @@ async function globe(d) {
   tags = [];
   $("globe").querySelectorAll("b").forEach((x) => x.remove());
   const tag = (deg, r, down, text, size, color) => { const x = el("b", "", text); x.style.cssText = `color:${color};font-size:calc(var(--d)*${size / 260})`; tags.push({ deg, r, down, x }); $("globe").append(x); };
-  for (const q of L0) if (q.on) { const [x, y] = xy(q.t.deg, 130); h += `<path d="M0 0 ${x} ${y}" stroke="#f0a63a" stroke-width="2.5"/>`; }
+  for (const q of L0) if (q.on && on.length === 1 && q.t.ways) for (const y of q.t.ways) { const [a, b] = xy(y.deg, 130); h += `<path d="M0 0 ${a} ${b}" stroke="#f0a63a" stroke-width="${(1 + 6 * y.share).toFixed(1)}"/>`; } else if (q.on) { const [x, y] = xy(q.t.deg, 130); h += `<path d="M0 0 ${x} ${y}" stroke="#f0a63a" stroke-width="2.5"/>`; }
   for (const q of L0.sort((a, b) => a.on - b.on)) {
     const [x, y] = xy(q.t.deg, q.r);
     h += `<circle cx="${x}" cy="${y}" r="${q.on ? 5 : 3.5}" fill="${q.on ? "#f0a63a" : "#c6d3dd"}" stroke="#0b1219" stroke-width="1.5"/>`;
@@ -480,7 +565,7 @@ function result(d) {
   $("to-row").hidden = $("to3d").hidden = !many;
   for (const id of ["to", "to3d"]) $(id).replaceChildren(...[["", "All, averaged"], ...d.targets.map((t) => [t.id, NAMES[t.id] || t.name])].map(([k, n]) => { const e = el("option", "", n); e.value = k; return e; }));
   lists(d); choose(to);
-  showTrails(!!store.get("trails"));
+  showTrails(!!store.get("trails")); showRated(false);
   $("credit").textContent = "Scored with OpenHFTA. " + d.sources.map((s) => `${s.credit}.`).join(" ") + (d.sharp ? ` The finer elevation map covers ${d.sharp > .995 ? "all" : `${Math.max(1, Math.round(d.sharp * 100))}%`} of this area.` : "") + (d.cover ? " Land cover: © ESA WorldCover project 2021, contains modified Copernicus Sentinel data, CC BY 4.0." : "");
 }
 // ------------------------------------------------------------------ 3D
@@ -534,7 +619,7 @@ async function askSpot(d, lat, lon, show) {
 const ask3d = (d, q) => askSpot(d, q.lat, q.lon, (e, s) => { info3d(e); if (view3d && e.childNodes[0].textContent !== "Working out this spot…") { view3d.say(s ? `This spot: ${sign(score(s))} dB` : "No score"); last3d = s && { s, title: "This spot", free: true }; } });
 map.on("click", (e) => {                                   // the same on the flat map, once an area is finished
   const d = current;
-  if (!d || mode || !L.latLngBounds(d.ring).contains(e.latlng)) return;
+  if (!d || mode || !outline.getBounds().contains(e.latlng)) return;
   const p = L.popup({ minWidth: 230 }).setLatLng(e.latlng).openOn(map);
   askSpot(d, e.latlng.lat, e.latlng.lng, (c) => p.setContent(c));
 });
@@ -543,16 +628,17 @@ $("open3d").onclick = async () => {
   $("open3d").disabled = true;
   $("view3d").hidden = false;
   $("note3d").textContent = "Building the 3D view…";
-  $("scores3d").checked = true; $("sat3d").checked = false;
+  $("scores3d").checked = !rated; $("sat3d").checked = false;
   try {
-    const m = await import("/static/area3d.js?v=5");
-    const v = await m.open($("view3d"), d, { color, ...look3(d, shown), keep: $("globe"), turn: turned, label: (q) => (q.db === null ? "Working…" : `About ${sign(q.db)} dB`), pick: (q) => { if (q.spot) { asking++; info3d(popup(d, q.spot, q.title)); last3d = { s: q.spot, title: q.title }; } else { last3d = null; ask3d(d, q); } } });
+    const m = await import("/static/area3d.js?v=6");
+    const v = await m.open($("view3d"), d, { color, ...look3(d, shown), keep: $("comp"), turn: turned, label: (q) => (q.db === null ? "Working…" : `About ${sign(q.db)} dB`), pick: (q) => { if (q.spot) { asking++; info3d(popup(d, q.spot, q.title)); last3d = { s: q.spot, title: q.title }; } else { last3d = null; ask3d(d, q); } } });
     if (no !== opening) { v.free(); return; }
     view3d = v;
     globe(d);
     $("open-stl").disabled = false;
     $("tall3d").value = v.auto;
-    if (trails) v.trails(trails.m, trails.data);
+    if (rated) v.scores(false);
+    if (trails || rated) v.trails(trails?.m, trails?.data, bands3());
     $("note3d").textContent = "Drag to turn, scroll to zoom, right-drag to move. Click any spot to score it in every direction.";
   } catch (e) {
     if (no !== opening) return;
@@ -572,7 +658,7 @@ $("sat3d").onchange = async () => {
 };
 document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !$("view3d").hidden) close3d(); });
 
-$("new").onclick = () => { close3d(); current = null; showTrails(false); clear(); outline.setLatLngs([]); S.ring = null; show("setup"); draw(null); times(null); $("plan").textContent = HINT; $("go").disabled = true; };
+$("new").onclick = () => { close3d(); current = null; showTrails(false); showRated(false); clear(); outline.setLatLngs([]); S.ring = S.park = null; $("park").value = ""; $("parks").replaceChildren(); show("setup"); draw(null); times(null); $("plan").textContent = HINT; $("go").disabled = true; };
 
 function save(name, type, text) {
   const a = el("a");
@@ -580,7 +666,8 @@ function save(name, type, text) {
   a.download = name; a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 5000);
 }
-const all = (d) => [...leaders(d).best.map((s, i) => [`Best ${i + 1}`, s]), ...leaders(d).worst.map((s, i) => [`Avoid ${i + 1}`, s])];
+const all = (d) => [...leaders(d).best.map((s, i) => [`Best ${i + 1}`, s]), ...leaders(d).worst.map((s, i) => [`Avoid ${i + 1}`, s]),
+  ...(rated?.best?.road || []).map((s, i) => [`Road ${i + 1}`, s]), ...(rated?.best?.trail || []).map((s, i) => [`Trail ${i + 1}`, s])];
 $("csv").onclick = () => {
   const d = current, T = d.targets;
   const rows = [["Spot", "Latitude", "Longitude", "Average dB vs flat", "Could be off by dB", ...T.map((t) => `${NAMES[t.id]} dB`), "Ground ft", "Elevation source"],
@@ -602,7 +689,7 @@ async function list() {
     b.onclick = async () => {
       if (polling) return;
       const d = await api("/api/area/" + a.id);
-      clear(); outline.setLatLngs(d.ring); S.ring = d.ring;
+      clear(); outline.setLatLngs(d.ring); marked(d);
       const [w, s, e, n] = d.bounds;
       map.fitBounds([[s, w], [n, e]], { padding: [30, 30] });
       paint(d); result(d);

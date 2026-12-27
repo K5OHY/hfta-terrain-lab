@@ -46,6 +46,16 @@
 .spots .db { font-family: var(--mono); font-weight: 600; text-align: right; white-space: nowrap; }
 .pin { width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center; font: 700 12px/1 var(--mono); color: #06151a; background: #7fe3c4; border: 2px solid #06151a; box-sizing: border-box; }
 .pin.bad { background: #ff9d6e; }
+.pin.road { background: #8fc7ff; }
+.pin.trail { background: #ffe45c; }
+.spots:empty::after { content: attr(data-none); color: var(--muted); font-size: 12.5px; }
+.find-park { display: flex; gap: 8px; margin-top: 10px; }
+.find-park input { flex: 1; min-width: 0; }
+.parks { list-style: none; margin: 6px 0 0; padding: 0; }
+.parks button { all: unset; box-sizing: border-box; width: 100%; padding: 7px 4px; border-top: 1px solid var(--line); cursor: pointer; font-size: 13.5px; }
+.parks button:hover { background: var(--card-2); }
+.parks button:focus-visible { outline: 2px solid var(--accent); }
+.parks small { display: block; color: var(--muted); font-size: 12px; }
 .saved { list-style: none; margin: 0; padding: 0; }
 .saved li { display: flex; align-items: center; gap: 8px; border-top: 1px solid var(--line); padding: 6px 0; }
 .saved .open { all: unset; flex: 1; cursor: pointer; }
@@ -90,6 +100,8 @@
 .tag3d { padding: 3px 7px; border: 0; border-radius: 6px; font: 600 12px/1.3 var(--mono); color: #06151a; background: #7fe3c4; }
 button.tag3d { cursor: pointer; }
 .tag3d.bad { background: #ff9d6e; }
+.tag3d.road { background: #8fc7ff; }
+.tag3d.trail { background: #ffe45c; }
 .tag3d.here { background: #f0a63a; pointer-events: none; }
 .side3d { color: var(--muted); font-size: 15px; pointer-events: none; }
 .side3d.n { color: #f0a63a; }

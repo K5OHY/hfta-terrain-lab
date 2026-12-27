@@ -9,7 +9,7 @@
   <link rel="stylesheet" href="/static/vendor/leaflet/leaflet.css">
   <link rel="stylesheet" href="/static/style.css?v=21">
   <link rel="stylesheet" href="/static/workbench.css?v=24">
-  <link rel="stylesheet" href="/static/area.css?v=9">
+  <link rel="stylesheet" href="/static/area.css?v=10">
 </head>
 <body class="area-page">
 <header class="wb-top">
@@ -24,6 +24,8 @@
     <section id="setup" class="card">
       <h2>1. Mark the area</h2>
       <div class="row-inline"><button class="btn primary" id="draw-box" aria-pressed="false">Draw a box</button><button class="btn" id="draw-line" aria-pressed="false">Draw an outline</button></div>
+      <form id="find-park" class="find-park"><input id="park" type="text" placeholder="Or a US or Canada park: name or number" aria-label="Park name or number"><button class="btn">Find</button></form>
+      <ul class="parks" id="parks"></ul>
       <p class="caption" id="draw-hint">Move the map to your area first, then press Draw a box and drag across it.</p>
       <h2>2. Your antenna</h2>
       <div class="two"><label>Band<select id="band"></select></label><label>Height of the dipole<span class="unit-in"><input id="height" type="number" min="6" max="200" step="1" value="30"> ft</span></label></div>
@@ -52,9 +54,12 @@
       <button class="btn primary wide" id="open3d">See it in 3D</button>
       <label class="check"><input type="checkbox" id="trails"> Show trails, camping areas and peaks</label>
       <p class="caption" id="trail-note" role="status"></p>
+      <label class="check"><input type="checkbox" id="rated"> Color roads and trails by score</label>
+      <p class="caption" id="rated-note" role="status"></p>
       <div class="tree-warning" id="warning" hidden></div>
       <label class="toward" id="to-row">Score toward<select id="to"></select></label>
       <p class="caption" id="to-note" role="status" hidden></p>
+      <div id="by-road" hidden><h3>Best by road</h3><ol class="spots" id="best-road"></ol><h3>Best on a trail</h3><ol class="spots" id="best-trail"></ol></div>
       <h3>Best spots</h3><ol class="spots" id="best"></ol>
       <h3>Spots to avoid</h3><ol class="spots" id="worst"></ol>
       <p class="caption">Numbers are for a horizontal antenna, not a vertical: dB compared with the same antenna over flat ground, averaged over the places you picked. This looks at the land only. A good spot may be private or have no road to it.</p>
@@ -66,7 +71,7 @@
   <div class="area-map-wrap">
     <div id="map" aria-label="Map"></div>
     <div id="view3d" role="region" aria-label="3D view" hidden>
-      <div class="bar3d"><button class="btn small" id="close3d">Back to the map</button><label><input type="checkbox" id="scores3d" checked> Scores</label><label><input type="checkbox" id="sat3d"> Satellite photo</label><label><input type="checkbox" id="trails3d"> Trails and camps</label><label>Height <input type="range" id="tall3d" min="1" max="5" step="0.1" aria-label="How much to stretch the height"></label><button class="btn small" id="north3d">Start view</button><button class="btn small" id="open-stl" aria-expanded="false" aria-controls="stl" disabled>3D print</button></div>
+      <div class="bar3d"><button class="btn small" id="close3d">Back to the map</button><label><input type="checkbox" id="scores3d" checked> Scores</label><label><input type="checkbox" id="sat3d"> Satellite photo</label><label><input type="checkbox" id="trails3d"> Trails and camps</label><label><input type="checkbox" id="rated3d"> Roads by score</label><label>Height <input type="range" id="tall3d" min="1" max="5" step="0.1" aria-label="How much to stretch the height"></label><button class="btn small" id="north3d">Start view</button><button class="btn small" id="open-stl" aria-expanded="false" aria-controls="stl" disabled>3D print</button></div>
       <p class="note3d" id="note3d" role="status"></p>
       <div class="info3d" id="info3d" hidden></div>
       <div class="comp" id="comp"><div class="globe" id="globe"><canvas id="world" width="520" height="520" role="img" aria-label="World map centered on this area. A straight line from the middle is the true heading to a place."></canvas><svg id="ways3d" viewBox="-130 -130 260 260" aria-hidden="true"></svg></div>
@@ -77,6 +82,6 @@
   </div>
 </main>
 <script src="/static/vendor/leaflet/leaflet.js"></script>
-<script src="/static/area.js?v=10"></script>
+<script src="/static/area.js?v=11"></script>
 </body>
 </html>
