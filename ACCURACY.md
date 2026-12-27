@@ -6,7 +6,7 @@ The app uses the bundled OpenHFTA core for generic horizontal dipoles and Yagis.
 
 - 0.25–34.5°: existing OpenHFTA output, unchanged. Peak cards search the full 0.25–90° range; a peak above 34.5° comes from the experimental continuation and is marked ≈.
 - 34.75–90°: the pre-existing experimental ray-model extension. Displayed as dotted curves in the polar chart, shaded in the rectangular chart, and marked ≈ in tables. This continuation has not been independently validated. A smooth join does not establish physical accuracy.
-- Vertical antennas: the pre-existing experimental model at all angles. No measured radial efficiency, near-field ground loss or feed-system model is included. These results should be used for exploration rather than absolute gain predictions.
+- Vertical antenna: experimental at all angles, from our own model. What it was checked against, and what it wasn't, is in [VERTICALS.md](VERTICALS.md).
 
 The final two OpenHFTA bins are replaced by the existing experimental continuation. Their previous description as proven engine defects was too strong: a conclusive diagnosis requires comparison with the original program and investigation of the engine's output treatment.
 

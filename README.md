@@ -2,7 +2,7 @@
 
 See how the land around you helps or hurts your HF signal. Click a spot on a map, pick an antenna, band and height, and HF Terrain Lab shows what the ground does to your signal in the direction you aim, compared with flat ground.
 
-**Made for horizontal antennas:** dipoles, other wires strung level, and Yagis. Terrain matters for a vertical too, but so does the soil around it, so these results can't tell you how a vertical will do.
+**Made for horizontal antennas:** dipoles, other wires strung level, and Yagis. Terrain matters for a vertical too, but so does the soil around it, so the main results can't tell you how a vertical will do. There's an [experimental vertical](VERTICALS.md) you can unlock.
 
 **Try it now: https://hfta-lab.web.app** (nothing to install)
 
@@ -50,7 +50,7 @@ See it in 3D, turn it around, and click any spot to score it toward each part of
 
 Calculations up to 34.5° elevation use the **[OpenHFTA](https://github.com/RioDXGroup/openhfta)** core from RioDXGroup. It's an open-source rebuild of HFTA's YTWCore; side by side with the original engine it agrees within 0.1 dB ([VALIDATION.md](VALIDATION.md)). This app uses upstream commit `7d62e86` without changes. OpenHFTA is released under the BSD Zero Clause License.
 
-- **Horizontal polarization only,** as in HFTA. Verticals are not offered.
+- **Horizontal polarization only,** as in HFTA. There is one experimental vertical, locked until you've read how far to trust it: see [VERTICALS.md](VERTICALS.md).
 - **0.25–34.5° is OpenHFTA.** Above that, the app draws an experimental two-ray continuation (dotted, marked ≈). It hasn't been validated against HFTA or measurements. For low antennas the main lobe often falls in that range.
 - **Generic antenna patterns.** An element count doesn't describe any manufacturer's design.
 - **A single 2-D slice of terrain per heading.** Buildings, trees, other antennas and local ground conditions aren't modeled.

@@ -1,11 +1,9 @@
 """Regression checks for model provenance, profile integrity and input handling."""
-import os
 import unittest
 from unittest.mock import patch
 import numpy as np
 from pydantic import ValidationError
 from fastapi import HTTPException
-os.environ.setdefault("ENABLE_VERTICALS", "1")  # verticals are hidden in the app but still tested
 import engine  # noqa: E402
 import server  # noqa: E402
 import terrain  # noqa: E402
@@ -33,7 +31,7 @@ class PlanningChecks(unittest.TestCase):
         self.assertEqual(result["selected"][-1]["method"], "experimental")
 
     def test_flat_terrain_equals_reference(self):
-        for ant in ["dipole", "3el", "v_qw", "v_gp"]:
+        for ant in ["dipole", "3el", "vert"]:
             r = server.analyze(self.flat_request(ant=ant))
             np.testing.assert_allclose(r["gain"], r["flat"], atol=0.011)
 

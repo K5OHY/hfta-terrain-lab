@@ -54,6 +54,8 @@ class Settings(BaseModel):
     region: str | None = Field(None, max_length=4)   # Figure of Merit target region (EU, JA, ...)
     pattern_text: str | None = Field(None, max_length=2000000)   # imported free-space pattern (ant = "custom")
     pattern_name: str | None = Field(None, max_length=200)
+    base_ft: float = Field(4, ge=0, le=50)     # the experimental vertical only: height of its base, and its radials
+    radials: int = Field(2, ge=1, le=200)
 
     @model_validator(mode="after")
     def valid_windows(self):

@@ -3,9 +3,7 @@ import requests
 
 base = "http://127.0.0.1:8502"
 profile = "meters\n" + "\n".join(f"{i * 30} 100" for i in range(148))
-offered = {a["id"] for a in requests.get(base + "/api/options", timeout=5).json()["antennas"]}
-assert not offered & {"v_qw", "v_gp", "v_hw", "v_58"} or __import__("os").environ.get("ENABLE_VERTICALS") == "1"
-for ant, n in [(a, n) for a, n in [("dipole", 1), ("3el", 4), ("v_qw", 1), ("v_gp", 1), ("v_hw", 1), ("v_58", 1)] if a in offered]:
+for ant, n in [("dipole", 1), ("3el", 4), ("vert", 1)]:
     response = requests.post(base + "/api/analyze", json=dict(ant=ant, n=n, h_ft=140,
                             band="20m", profile_text=profile), timeout=15)
     response.raise_for_status()

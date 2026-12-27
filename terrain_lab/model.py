@@ -40,11 +40,8 @@ if engine.user_patterns_available():
     for _k, _v in LIBRARY.items():
         ANTENNAS[_k] = (_v["label"], None)
     ANTENNAS[CUSTOM] = ("Your antenna (import a pattern)", None)
-# Verticals (our own experimental model, vertical.py) are hidden unless ENABLE_VERTICALS=1.
-ENABLE_VERTICALS = os.environ.get("ENABLE_VERTICALS", "0") == "1"
-if ENABLE_VERTICALS:
-    for _k, (_label, _len, _mode) in vertical.VERTICALS.items():
-        ANTENNAS[_k] = (_label, None)
+# The vertical is our own experimental model (vertical.py). The page keeps it locked until the visitor has read why.
+ANTENNAS[vertical.ID] = (vertical.LABEL, None)
 # Amateur band edges (MHz, widest common allocation) for checking an exact frequency.
 BAND_EDGES = {"160m": (1.8, 2.0), "80m": (3.5, 4.0), "60m": (5.25, 5.45), "40m": (7.0, 7.3),
               "30m": (10.1, 10.15), "20m": (14.0, 14.35), "17m": (18.068, 18.168), "15m": (21.0, 21.45),
@@ -93,6 +90,8 @@ class Request:
     region: str | None = None        # target region for the Figure of Merit; None = the one the beam points at
     pattern_text: str | None = None  # imported free-space elevation pattern, used when ant == "custom"
     pattern_name: str | None = None
+    base_ft: float = vertical.DEFAULT_BASE_FT   # the vertical only: height of its base, and how many radials
+    radials: int = vertical.DEFAULT_RADIALS
 
     @classmethod
     def from_dict(cls, d):
@@ -119,6 +118,8 @@ class Request:
         for lo, hi in (self.low, self.high):
             if not 0.25 <= lo < hi <= 90:
                 raise InputError("Angle windows must increase from 0.25° to 90°.")
+        if not finite(self.base_ft):
+            raise InputError("Settings must be finite numbers.")
         if self.mhz is not None and not (finite(self.mhz) and MHZ_RANGE[0] <= self.mhz <= MHZ_RANGE[1]):
             raise InputError("Frequency must be 1.8 to 30 MHz.")
         if self.profile_text is not None and len(self.profile_text) > 1_000_000:
@@ -165,11 +166,6 @@ def _full(d_m, h_m, heights_ft, phases, freq, ant_id, soil, diff, move_ft):
     flat_m = np.full(len(h_m), h_m[0])
     epsr, sigma = engine.SOIL_TYPES[soil]
     dm, hm = _moved(d_m, h_m, move_ft / FT_PER_M)
-    if ant_id in vertical.VERTICALS:
-        h = heights_ft[0] / FT_PER_M
-        g, _, used, note = vertical.pattern_db(dm, hm, ant_id, h, freq, epsr, sigma, diff)
-        _, f, _, _ = vertical.pattern_db(d_m, flat_m, ant_id, h, freq, epsr, sigma, diff)
-        return g, f, {"kind": "vertical", "used_ft": round(used * FT_PER_M, 1), "note": note}
     d_ft, h_ft = tuple(d_m * FT_PER_M), tuple(h_m * FT_PER_M)
     if ant_id.startswith(CUSTOM + ":"):
         table, elem, _ = _PATTERNS[ant_id.split(":", 1)[1]]
@@ -183,6 +179,23 @@ def _full(d_m, h_m, heights_ft, phases, freq, ant_id, soil, diff, move_ft):
     g, f = highangle.extend(dm, hm, engine.ANGLES, ge, fe,
                             list(heights_ft), list(phases), freq, ant, epsr, sigma, elem=elem)
     return g, f, {"kind": "horizontal", "used_ft": None, "note": ""}
+
+
+def _curves(r, d_m, h_m, heights, phases, freq, soil, water=()):
+    """(terrain dB, flat dB, info) at ANGLES for the request's antenna over a profile that already has any setback."""
+    if r.ant not in vertical.VERTICALS:
+        return _full(tuple(d_m), tuple(h_m), tuple(heights), tuple(phases), freq, _ant_key(r), soil, r.diffraction, 0.0)
+    g, f = vertical.pattern(tuple(map(float, d_m)), tuple(map(float, h_m)), water, r.band, freq, r.soil, int(r.base_ft), r.radials, tuple(ANGLES))
+    return g, f, {"kind": "vertical", "used_ft": r.base_ft, "note": ""}
+
+
+def _water(r, d_m, h_m, brg=None):
+    """Salt water in front of the vertical, in meters from the antenna (after any setback)."""
+    if r.ant not in vertical.VERTICALS or r.profile_text or r.lat is None:
+        return ()
+    move = max(0.0, r.move_ft) / FT_PER_M
+    found = vertical.find_water(r.lat, r.lon, r.brg if brg is None else brg, d_m, h_m)
+    return tuple((a + move, b + move) for a, b in found)
 
 
 _PATTERNS = {}   # key -> (core amplitude table, continuation element function, what was read)
@@ -268,8 +281,14 @@ def antenna_setup(r: Request):
         raise InputError(f"Unknown antenna {r.ant}")
     if r.band not in BANDS:
         raise InputError(f"Unknown band {r.band}")
-    if r.ant in vertical.VERTICALS:   # one vertical; its height is the base or feedpoint height
-        return [max(0.0, r.h_ft)], [1]
+    if r.ant in vertical.VERTICALS:   # one vertical; its height is the height of its base
+        if r.band not in vertical.BANDS:
+            raise InputError(f"The vertical covers {', '.join(b.upper() for b in vertical.BANDS)}. Pick one of those bands.")
+        if r.soil not in vertical.SOILS:
+            raise InputError(f"The vertical has numbers for these soils: {', '.join(SOILS[x] for x in vertical.SOILS)}. Pick one of those.")
+        if r.base_ft not in vertical.BASES_FT or r.radials not in vertical.RADIALS:
+            raise InputError(f"The vertical's base can be at {', '.join(map(str, vertical.BASES_FT))} ft, with {', '.join(map(str, vertical.RADIALS))} radials.")
+        return [float(r.base_ft)], [1]
     if r.custom.strip():
         heights, phases = [], []
         for tok in r.custom.replace(",", " ").split():
@@ -353,14 +372,16 @@ def analyze(r: Request):
         raise InputError(str(e))
 
     d_src, h_src = np.asarray(d_m, dtype=float), np.asarray(h_m, dtype=float)
+    water = _water(r, d_src, h_src)
+    if water:
+        h_src = vertical.on_water(d_src, h_src, water, r.move_ft)
     d_m, h_m, red = engine_profile(d_src, h_src, heights, r.move_ft)
     d_src, h_src = _moved(d_src, h_src, red["setback_m"])   # same tower position as the engine's profile
     top_m = max(max(heights), 1) / FT_PER_M
     red["horizon_source_deg"] = round(profiles.horizon_deg(d_src, h_src, top_m), 2)
     red["horizon_engine_deg"] = round(profiles.horizon_deg(d_m, h_m, top_m), 2)
     # the setback is already in the geometry, so the core and continuation get move 0
-    gain, flat, info = _full(tuple(d_m), tuple(h_m), tuple(heights), tuple(phases), freq, _ant_key(r),
-                             soil, r.diffraction, 0.0)
+    gain, flat, info = _curves(r, d_m, h_m, heights, phases, freq, soil, water)
     angles = ANGLES
     if info["kind"] == "vertical":
         heights = [info["used_ft"]]
@@ -376,7 +397,7 @@ def analyze(r: Request):
     # the simpler continuation model and is flagged as an estimate.
     pk, fpk = int(np.argmax(gain)), int(np.argmax(flat))
     horiz = info["kind"] == "horizontal"
-    core = angles <= CORE_MAX_DEG if horiz else np.zeros(len(angles), dtype=bool)
+    core = angles <= CORE_MAX_DEG      # for the vertical: the angles it was checked at
 
     def method_at(a):
         return "experimental vertical" if not horiz else ("OpenHFTA" if a <= CORE_MAX_DEG else "continuation")
@@ -428,7 +449,12 @@ def analyze(r: Request):
         model_note = "Up to 34.5° the curve is OpenHFTA. The dotted continuation above 34.5° is experimental and has not been validated against HFTA or measurements; a peak found there is marked ≈."
     else:
         model_label = "Experimental vertical model"
-        model_note = "Exploratory estimate. Radial-system loss, feed-line effects, mutual coupling and nearby structures are not modeled. Not yet independently validated."
+        model_note = ("Our own wave model of the land, with the antenna, its radials and the soil under it from Antenna Bench's NEC-2 model. "
+                      "It agrees with other calculations; it has not been checked on the air. Feed-line current, trees and buildings are not modeled.")
+        steep = float((np.abs(np.diff(h_src)) / np.maximum(np.diff(d_src), 1e-6)).max())
+        if steep > vertical.STEEP:
+            warnings.append(f"Very steep ground on this heading (up to {math.degrees(math.atan(steep)):.0f}°). The vertical's numbers can be "
+                            "off by several dB here, and by 10 dB or more near cliffs.")
     if info["note"]:
         warnings.append(info["note"])
     if len(heights) > 1:
@@ -485,6 +511,9 @@ def analyze(r: Request):
                      for a, i in zip(SELECTED_ANGLES, idx)],
         "spacing_m": round(float(d_src[1] - d_src[0]), 1) if len(d_src) > 1 else 0,
     }
+    if not horiz:
+        out["vertical"] = {"base_ft": r.base_ft, "radials": r.radials,
+                           "water_m": [[round(a, 1), None if math.isinf(b) else round(b, 1)] for a, b in water]}
     if imported:
         out["pattern_import"] = {k: imported[k] for k in ("peak_dbi", "peak_deg", "gain_0_dbi", "half_power_deg",
                                                            "freq_mhz", "format", "elev_deg", "gain_dbi")}
@@ -671,16 +700,22 @@ def sweep(r: Request, step: int = 10, should_stop=None):
         hh = np.asarray(h_m, dtype=float)
         relief.append([round(float(x), 1) for x in
                        (np.array([c.mean() for c in np.array_split(hh, SWEEP_RELIEF_BINS)]) - hh[0])])
+        water = _water(r, d_m, h_m, float(b))
+        if water:
+            h_m = vertical.on_water(d_m, h_m, water, r.move_ft)
         d_m, h_m, _ = engine_profile(d_m, h_m, heights, r.move_ft)
-        g, f, _ = _full(tuple(d_m), tuple(h_m), tuple(heights), tuple(phases), frequency(r), _ant_key(r),
-                        soil_name(r), r.diffraction, 0.0)
+        g, f, _ = _curves(r, d_m, h_m, heights, phases, frequency(r), soil_name(r), water)
         g, f = np.asarray(g)[keep], np.asarray(f)[keep]
         delta = np.round(g - f, 1).astype(object)
         delta[f < f.max() - SWEEP_NULL_DB] = None
         rows.append([None if v is None else float(v) for v in delta])
         sc = _heading_score(r, b, g, f, pcts)
         score.append(sc)
-        dx.append(sc or _typical_score(r, g, f, pcts))
+        if r.ant in vertical.VERTICALS:     # no site score: the plain average over the low angles, as in "The short answer"
+            low = analysis.mean_delta(g, f, np.asarray(ANGLES)[keep], *r.low)
+            dx.append(None if low is None else {"region": None, "low_deg": list(r.low), "delta_db": round(low, 2)})
+        else:
+            dx.append(sc or _typical_score(r, g, f, pcts))
     return {"bearings": brs, "angles": _r(np.asarray(ANGLES)[keep]), "delta": rows, "sources": sorted(sources),
             "score": score, "dx": dx, "relief": relief, "regions": _sweep_regions(r),
             "null_db": SWEEP_NULL_DB, "model_version": MODEL_VERSION}
@@ -736,9 +771,10 @@ def options():
                           "gain_dbi": LIBRARY[k]["free_space_gain_dbi"] if k in LIBRARY else None,
                           "loop_wl": ([LIBRARY[k]["design"]["below_wl"], LIBRARY[k]["design"]["above_wl"]]
                                       if "below_wl" in LIBRARY.get(k, {}).get("design", {}) else None),
-                          "height": (vertical.HEIGHT_LABEL[vertical.VERTICALS[k][2]]
-                                     if k in vertical.VERTICALS else "Height")}
+                          "height": "Base height" if k in vertical.VERTICALS else "Height"}
                          for k, v in ANTENNAS.items()],
+            "vertical": {"id": vertical.ID, "bands": vertical.BANDS, "soils": list(vertical.SOILS), "bases_ft": vertical.BASES_FT,
+                         "radials": vertical.RADIALS},
             "bands": list(BANDS), "soils": [{"id": k, "label": v} for k, v in SOILS.items()],
             "band_info": {b: {"preset_mhz": BANDS[b], "min_mhz": BAND_EDGES[b][0], "max_mhz": BAND_EDGES[b][1]}
                           for b in BANDS}}
