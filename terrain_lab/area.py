@@ -19,6 +19,7 @@ import tempfile
 import threading
 import time
 from concurrent.futures import FIRST_COMPLETED, ProcessPoolExecutor, wait
+from functools import lru_cache
 from pathlib import Path
 
 import numpy as np
@@ -31,8 +32,9 @@ STEP_M = 30.0
 DIST = np.arange(0, 4411, STEP_M)       # the same 4.4 km slice of ground as the rest of the app
 BLOCKED = -12.0                         # a direction hidden behind a mountain counts as -12 dB, however deep the shadow
 SPACINGS = [10, 15, 20, 30, 45, 60, 90, 120, 180, 250, 400]     # meters between points
-DETAIL = {"quick": 4000, "normal": 15000, "fine": 60000}        # most points for each choice
-FINEST = {"quick": 20, "normal": 10, "fine": 10}
+DETAIL = {"quick": 4000, "normal": 15000, "fine": 60000, "ultra": 500000}      # most points for each choice
+FINEST = {"quick": 20, "normal": 10, "fine": 10, "ultra": 10}
+SHARP = "ultra"                         # the choice that also reads the finer elevation, where there is one
 MAX_KM2 = 2600.0                        # about 1,000 square miles
 LEADERS, SHOWN, ENDED = 14, 8, 5        # places run on the original engine, best and worst places shown
 CHUNK = 60
@@ -139,15 +141,20 @@ def check(ring, band, height_ft, wanted, detail, mhz):
     T, missing = targets((s + n) / 2, (w + e) / 2, band, wanted)
     if not T:
         raise AreaError("There's no signal data from here to the places you picked on this band. Pick another place or band.")
-    sp, nx, ny, lat, lon = grid(ring, detail)
-    k = int(inside(ring, lat, lon).sum())
+    cores, ms, times = workers(), speed(), {}
+    for x in DETAIL:                                       # how long each choice would take, for the page
+        g = grid(ring, x)
+        k = int(inside(ring, g[3], g[4]).sum())
+        times[x] = {"points": k, "seconds": [round(14 + k * len(T) * v / 1000 / cores) for v in ms]}
+        if x == detail:
+            sp, nx, ny = g[:3]
+    k = times[detail]["points"]
     if k == 0:
         raise AreaError("That area is too thin to analyze. Draw a wider one.")
-    runs = k * len(T)
-    cores = workers()
     return {"km2": km2, "spacing_m": sp, "nx": nx, "ny": ny, "points": k, "targets": T, "missing": missing, "cores": cores,
             "mhz": mhz, "band": band, "height_ft": height_ft, "detail": detail, "ring": ring,
-            "seconds": [round(8 + runs * lo / 1000 / cores + 6) for lo in speed()]}
+            "seconds": times[detail]["seconds"], "times": times,
+            "finer": ground.sharp_here((s + n) / 2, (w + e) / 2) if detail == SHARP else None}
 
 
 def workers():
@@ -156,13 +163,34 @@ def workers():
     return n if n > 0 else len(os.sched_getaffinity(0)) if hasattr(os, "sched_getaffinity") else os.cpu_count() or 1
 
 
+@lru_cache(maxsize=1)
+def _trial():
+    """Milliseconds for one engine run on this computer, on gentle and on mountainous made-up ground."""
+    lib = ctypes.CDLL(library())
+    lib.many.restype = None
+    x, out = np.arange(len(DIST)), []
+    eps, sigma = engine.SOIL_TYPES["Average"]
+    for size in (4, 120):
+        rng = np.random.default_rng(1)
+        P = np.array([200 + size * sum(np.sin(x / rng.uniform(3, 25) + rng.uniform(0, 6)) for _ in range(5)) for _ in range(40)])
+        P, g = np.ascontiguousarray(P * engine.FT_PER_M, float), np.zeros((len(P), 140))
+        p, d = lambda a: a.ctypes.data_as(ctypes.c_void_p), ctypes.c_double
+        t = time.perf_counter()
+        lib.many(len(P), P.shape[1], p(P), d(STEP_M * engine.FT_PER_M), d(30), d(14.2), d(eps), d(sigma), p(g))
+        out.append(1000 * (time.perf_counter() - t) / len(P))
+    return min(out), max(out)
+
+
 def speed():
-    """Milliseconds for one engine run, on easy and on mountainous ground, from this computer's own runs once there are some."""
+    """Milliseconds for one engine run on one core, on easy and on mountainous ground, from this computer's own runs once there are some."""
     try:
         v = sorted(json.loads((SAVED / "speed.json").read_text()))
-        return (v[0], v[-1]) if len(v) > 2 else (min(v[0], .5), max(v[-1], 2.2))
-    except (OSError, ValueError, IndexError):
-        return .5, 2.2
+    except (OSError, ValueError):
+        v = []
+    if len(v) > 2:
+        return v[0], v[-1]
+    lo, hi = _trial()
+    return min([lo, *v]), max([hi, *v])
 
 
 def _learn(ms):
@@ -204,7 +232,7 @@ def _profiles(lat, lon, deg):
     la, d, br = np.radians(lat)[:, None], DIST[None] / R_EARTH, math.radians(deg)
     p2 = np.arcsin(np.sin(la) * np.cos(d) + np.cos(la) * np.sin(d) * math.cos(br))
     l2 = np.radians(lon)[:, None] + np.arctan2(math.sin(br) * np.sin(d) * np.cos(la), np.cos(d) - np.sin(la) * np.sin(p2))
-    return ground.heights(_W["z"], _W["x0"], _W["y0"], np.degrees(p2), np.degrees(l2))
+    return ground.heights(_W["z"], _W["x0"], _W["y0"], np.degrees(p2), np.degrees(l2), _W["px"])
 
 
 def _quick(P):
@@ -237,9 +265,8 @@ def _score(lat, lon, run):
 
 
 def _chunk(k, lat, lon):
-    t = time.process_time()
     v = _score(lat, lon, _quick)
-    return k, v.mean(0), v, time.process_time() - t
+    return k, v.mean(0), v
 
 
 def _final(k, lat, lon):
@@ -263,20 +290,20 @@ def spot(d, lat, lon):
     T, _ = targets((s + n) / 2, (w + e) / 2, d["band"], ids)
     if [t["id"] for t in T] != ids:
         raise AreaError("This area was made with an older version. Run it again to score more spots.")
-    G = ground.Ground(lon, lat, lon, lat)
+    G = ground.Ground(lon, lat, lon, lat, sharp=bool(d.get("sharp")))
     at = np.array([lat]), np.array([lon])
     r, c = G.index(*at)
     if G.src[r, c][0] == ground.SEA or G.share((WATER,), *at, 0)[0] > 0:
         raise AreaError("That's water.")
     with _spot_lock:
-        _W.update(targets=T, height_ft=d["height_ft"], mhz=d["mhz"], x0=G.x0, y0=G.y0, z=G.z)
+        _W.update(targets=T, height_ft=d["height_ft"], mhz=d["mhz"], **dict(zip(("z", "x0", "y0", "px"), G.grid())))
         flat = np.full((1, len(DIST)), 100.0)
         _W["flat"] = {_original: [_fom(_original(flat)[0], t["pct"]) for t in T]}
         _, v = _final(0, lat, lon)
     source = ground.ORDER[G.src[r, c][0]]
     trees = float(G.share(TREES, *at, 500)[0]) if G.cover_ok else 1.0
     return {"lat": round(lat, 6), "lon": round(lon, 6), "db": round(sum(v) / len(T), 1), "each": {i: round(x, 1) for i, x in zip(ids, v)},
-            "ground_ft": round(float(ground.heights(G.z, G.x0, G.y0, *at)[0]) * engine.FT_PER_M),
+            "ground_ft": round(float(G.at(*at)[0]) * engine.FT_PER_M),
             "source": source, "off_db": error_db(ground.SOURCES[source]["kind"], trees, len(T) < 3)}
 
 
@@ -352,7 +379,8 @@ class Job:
     def _work(self):
         p, T = self.plan, self.plan["targets"]
         w, s, e, n = bounds(p["ring"])
-        G = ground.Ground(w, s, e, n, progress=lambda a, b: setattr(self, "message", f"Getting the elevation, part {a} of {b}"))
+        G = ground.Ground(w, s, e, n, progress=lambda a, b: setattr(self, "message", f"Getting the elevation, part {a} of {b}"),
+                          sharp=p["detail"] == SHARP)
         if self.stop.is_set():
             return
         sp, nx, ny, lat, lon = grid(p["ring"], p["detail"])
@@ -366,37 +394,40 @@ class Job:
         with self.lock:
             self.score = np.full(nx * ny, np.nan)
             self.result["sources"] = [{"id": k, **ground.SOURCES[k], "share": round(v, 3)} for k, v in kinds.items()]
+            if G.fine is not None:                         # the part of the area with finer elevation
+                self.result["sharp"] = round(float(G.sharp[r * ground.SHARP + 1, c * ground.SHARP + 1][use].mean()), 3)
             self.result["skipped"] = {ground.SOURCES[k]["name"]: v for k, v in G.failed.items()}
         todo = order(nx, ny)
         todo = todo[use[todo]]
         self.plan["points"] = len(todo)
         self.message = "Scoring spots"
         each = np.full((len(T), nx * ny), np.nan, np.float32)
-        cpu = 0.0
         folder = tempfile.mkdtemp(prefix="hfta-area-")
         # fresh processes, not copies of this one: the web server's threads don't survive being copied
         pool = ProcessPoolExecutor(p["cores"], mp_context=multiprocessing.get_context("spawn"), initializer=_start, initargs=(folder,))
         try:
-            np.save(Path(folder, "z.npy"), G.z)
-            Path(folder, "job.json").write_text(json.dumps({"lib": library(), "x0": G.x0, "y0": G.y0, "targets": T,
+            z, x0, y0, px = G.grid()
+            np.save(Path(folder, "z.npy"), z)
+            Path(folder, "job.json").write_text(json.dumps({"lib": library(), "x0": x0, "y0": y0, "px": px, "targets": T,
                                                             "height_ft": p["height_ft"], "mhz": p["mhz"]}))
             parts = [todo[i:i + CHUNK] for i in range(0, len(todo), CHUNK)]
-            waiting, k = set(), 0
+            waiting, k, began = set(), 0, None
             while (waiting or k < len(parts)) and not self.stop.is_set():
                 while k < len(parts) and len(waiting) < 3 * p["cores"]:
                     waiting.add(pool.submit(_chunk, k, lat[parts[k]], lon[parts[k]]))
                     k += 1
                 ready, waiting = wait(waiting, timeout=.5, return_when=FIRST_COMPLETED)
                 for f in ready:
-                    j, mean, v, t = f.result()
-                    cpu += t
+                    j, mean, v = f.result()
+                    began = began or time.time()           # the first result, once every worker has started
                     each[:, parts[j]] = v
                     with self.lock:
                         self.score[parts[j]] = mean
                         self.done += len(parts[j])
             if self.stop.is_set():
                 return
-            _learn(1000 * cpu / len(todo) / len(T))
+            if len(parts) > 8 * p["cores"]:                # long enough to say something about the next one
+                _learn(1000 * (time.time() - began) * p["cores"] / len(todo) / len(T))
             self.message = "Checking the leaders on the original engine"
             apart = max(60.0, 2.5 * sp)
             picks = {1: pick(self.score, lat, lon, LEADERS, apart, 1), -1: pick(self.score, lat, lon, ENDED, apart, -1)}
@@ -421,8 +452,7 @@ class Job:
 
         def spot(i):
             return {"lat": round(float(lat[i]), 6), "lon": round(float(lon[i]), 6), "db": round(sum(final[i]) / len(T), 1),
-                    "each": {t["id"]: round(v, 1) for t, v in zip(T, final[i])}, "ground_ft": round(float(ground.heights(
-                        G.z, G.x0, G.y0, lat[i:i + 1], lon[i:i + 1])[0]) * engine.FT_PER_M),
+                    "each": {t["id"]: round(v, 1) for t, v in zip(T, final[i])}, "ground_ft": round(float(G.at(lat[i:i + 1], lon[i:i + 1])[0]) * engine.FT_PER_M),
                     "source": ground.ORDER[G.src[r[i], c[i]]], "off_db": off(i)}
         best = sorted(picks[1], key=lambda i: -sum(final[i]))[:SHOWN]
         worst = [i for i in sorted(picks[-1], key=lambda i: sum(final[i])) if i not in best]
@@ -491,11 +521,12 @@ def heights(d, most=1000, box=None):
         w, s, e, n = w - mx, s - my, e + mx, n + my
     k = math.cos(math.radians((s + n) / 2))
     wide, high = (e - w) * 111320 * k, (n - s) * 111320
-    step = max(max(wide, high) / most, min(30.0, min(wide, high) / 60))      # as fine as the source, though a small area gets a smooth surface
+    source = 30.0 / ground.SHARP if d.get("sharp") else 30.0
+    step = max(max(wide, high) / most, min(source, min(wide, high) / 60))      # as fine as the source, though a small area gets a smooth surface
     nx, ny = max(2, round(wide / step) + 1), max(2, round(high / step) + 1)
-    G = ground.Ground(w, s, e, n, pad=200)
+    G = ground.Ground(w, s, e, n, pad=200, sharp=bool(d.get("sharp")))
     lon, lat = np.meshgrid(np.linspace(w, e, nx), np.linspace(n, s, ny))
-    return (w, s, e, n), nx, ny, ground.heights(G.z, G.x0, G.y0, lat, lon).astype("<f4")
+    return (w, s, e, n), nx, ny, G.at(lat, lon).astype("<f4")
 
 
 def forget(key):

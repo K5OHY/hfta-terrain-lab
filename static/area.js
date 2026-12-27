@@ -11,6 +11,13 @@ const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls)
 const sizeText = (km2) => (km2 / 2.58999 >= 1 ? `${(km2 / 2.58999).toFixed(km2 > 26 ? 0 : 1)} square miles` : `${Math.max(1, Math.round(km2 * 247.105))} acres`);
 const timeText = (s) => (s < 90 ? `${Math.max(5, Math.round(s / 5) * 5)} seconds` : s < 5400 ? `${Math.round(s / 60)} minutes` : `${(s / 3600).toFixed(1)} hours`);
 
+/** The same, short enough for a button, from the least to the most. */
+function rangeText([a, b]) {
+  const [k, unit, r] = b < 90 ? [1, "sec", (v) => Math.max(5, Math.round(v / 5) * 5)] : b < 5400 ? [60, "min", (v) => Math.max(1, Math.round(v))] : [3600, "hr", (v) => (v < 10 ? +v.toFixed(1) : Math.round(v))];
+  const lo = r(a / k), hi = r(b / k);
+  return lo === hi ? `${hi} ${unit}` : `${lo}–${hi} ${unit}`;
+}
+
 const saved = store.get("setup") || {};
 const S = { ring: null, band: saved.band || "20m", h: saved.h || 30, regions: saved.regions || ["EU", "JA", "SA", "AF", "OC", "AS", "US"], detail: saved.detail || "normal" };
 let current = null, polling = null;
@@ -112,7 +119,7 @@ function plan() {
   clearTimeout(planning);
   const no = ++planNo;
   $("go").disabled = true;
-  if (!S.ring) return;
+  if (!S.ring) { times(null); return; }
   planning = setTimeout(async () => {
     try {
       if (!S.regions.length) throw new Error("Pick at least one part of the world.");
@@ -120,17 +127,29 @@ function plan() {
       const p = await api("/api/area/check", request());
       if (no !== planNo) return;
       const [a, b] = p.seconds.map(timeText);
+      times(p);
       $("plan").textContent = `${sizeText(p.km2)}, ${p.points.toLocaleString()} spots about ${Math.round(p.spacing_m * 3.281)} ft apart. `
         + (a === b ? `About ${a}` : `About ${a} on gentle ground, up to ${b} in mountains`) + `, plus the first download of the elevation.`
+        + (p.finer === true ? " It also uses an elevation map 3 times finer (about 33 ft)." : p.finer === false ? " The elevation map here has a point about every 100 ft, so this adds more spots but no finer land than Fine." : "")
         + (p.missing.length ? ` Left out, because there's no signal data or you're already there: ${p.missing.join(", ")}.` : "");
       fail();
       $("go").disabled = false;
-    } catch (e) { if (no === planNo) { fail(e); $("plan").textContent = ""; } }
+    } catch (e) { if (no === planNo) { fail(e); times(null); $("plan").textContent = ""; } }
   }, 200);
+}
+/** The time under each choice, and a warning when the picked one is long. */
+function times(p) {
+  $("detail").querySelectorAll("button").forEach((b) => {
+    b.querySelector("small")?.remove();
+    if (p) b.append(el("small", "", rangeText(p.times[b.dataset.v].seconds)));
+  });
+  const long = p && p.seconds[1] >= 900;
+  $("long").hidden = !long;
+  if (long) $("long").replaceChildren(el("b", "", `This could take up to ${timeText(p.seconds[1])}`), `It uses all ${p.cores} processor cores, so the computer may feel slow until it's done. Keep HF Terrain Lab open and the computer awake. You can stop it at any time, but a stopped run isn't saved.`);
 }
 function chooser(id, get, set) {
   const show = () => $(id).querySelectorAll("button").forEach((b) => b.classList.toggle("on", b.dataset.v === get()));
-  $(id).onclick = (e) => { if (e.target.dataset.v) { set(e.target.dataset.v); show(); plan(); } };
+  $(id).onclick = (e) => { const b = e.target.closest("button"); if (b) { set(b.dataset.v); show(); plan(); } };
   show();
 }
 chooser("detail", () => S.detail, (v) => { S.detail = v; });
@@ -204,7 +223,7 @@ async function follow(id) {
       const left = part > .05 && part < 1 ? ` About ${timeText(d.seconds / part - d.seconds)} left.` : "";
       $("run-msg").textContent = `${d.message}.` + (d.done ? ` ${d.done.toLocaleString()} of ${d.points.toLocaleString()} spots.` : "") + left;
       await new Promise((r) => setTimeout(r, wait));
-      wait = d.points > 20000 ? 2500 : 1000;
+      wait = d.points > 100000 ? 6000 : d.points > 20000 ? 2500 : 1000;
       continue;
     }
     polling = null;
@@ -301,7 +320,7 @@ function result(d) {
       return li;
     }));
   }
-  $("credit").textContent = "Scored with OpenHFTA. " + d.sources.map((s) => `${s.credit}.`).join(" ") + (d.cover ? " Land cover: © ESA WorldCover project 2021, contains modified Copernicus Sentinel data, CC BY 4.0." : "");
+  $("credit").textContent = "Scored with OpenHFTA. " + d.sources.map((s) => `${s.credit}.`).join(" ") + (d.sharp ? ` The finer elevation map covers ${d.sharp > .995 ? "all" : `${Math.max(1, Math.round(d.sharp * 100))}%`} of this area.` : "") + (d.cover ? " Land cover: © ESA WorldCover project 2021, contains modified Copernicus Sentinel data, CC BY 4.0." : "");
 }
 // ------------------------------------------------------------------ 3D
 let view3d = null, opening = 0, asking = 0;
@@ -390,7 +409,7 @@ $("sat3d").onchange = async () => {
 };
 document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !$("view3d").hidden) close3d(); });
 
-$("new").onclick = () => { close3d(); current = null; clear(); outline.setLatLngs([]); S.ring = null; show("setup"); draw(null); $("plan").textContent = "Draw an area to see how long it will take."; $("go").disabled = true; };
+$("new").onclick = () => { close3d(); current = null; clear(); outline.setLatLngs([]); S.ring = null; show("setup"); draw(null); $("plan").textContent = "Draw an area to see how long each one will take."; $("go").disabled = true; };
 
 function save(name, type, text) {
   const a = el("a");

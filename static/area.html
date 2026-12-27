@@ -9,7 +9,7 @@
   <link rel="stylesheet" href="/static/vendor/leaflet/leaflet.css">
   <link rel="stylesheet" href="/static/style.css?v=21">
   <link rel="stylesheet" href="/static/workbench.css?v=15">
-  <link rel="stylesheet" href="/static/area.css?v=5">
+  <link rel="stylesheet" href="/static/area.css?v=6">
 </head>
 <body class="area-page">
 <header class="wb-top">
@@ -31,8 +31,9 @@
       <h2>3. Where you want to be heard</h2>
       <div class="chips" id="regions" role="group" aria-label="Parts of the world"></div>
       <h2>4. How closely to look</h2>
-      <div class="seg wide" id="detail" role="group" aria-label="Detail"><button data-v="quick">Quick</button><button data-v="normal" class="on">Normal</button><button data-v="fine">Fine</button></div>
-      <p class="caption" id="plan" role="status">Draw an area to see how long it will take.</p>
+      <div class="seg wide" id="detail" role="group" aria-label="Detail"><button data-v="quick">Quick</button><button data-v="normal" class="on">Normal</button><button data-v="fine">Fine</button><button data-v="ultra">Ultra fine</button></div>
+      <p class="caption" id="plan" role="status">Draw an area to see how long each one will take.</p>
+      <div class="tree-warning" id="long" role="status" hidden></div>
       <button class="btn primary wide" id="go" disabled>Analyze this area</button>
       <p class="error" id="error" role="alert" hidden></p>
     </section>
@@ -67,6 +68,6 @@
   </div>
 </main>
 <script src="/static/vendor/leaflet/leaflet.js"></script>
-<script src="/static/area.js?v=6"></script>
+<script src="/static/area.js?v=7"></script>
 </body>
 </html>
