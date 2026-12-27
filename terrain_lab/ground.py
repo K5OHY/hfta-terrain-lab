@@ -6,6 +6,9 @@ treetops and roofs as ground, is only used where nothing else has data, and its 
 Every source is read over the network with range requests, so only the ground around the area is downloaded.
 Heights land on one worldwide 1 arc-second grid, whose points sit where the USGS ones do (half an arc-second off
 the whole ones) so that those are used exactly as published. They are kept on disk in 0.25° blocks. Needs rasterio.
+
+With sharp=True the heights are put on a grid three times as fine (about 10 m) and read again from the finer maps
+of USGS and IGN where those have been used; elsewhere they are the same heights, drawn smoothly between the points.
 """
 
 import json
@@ -22,11 +25,13 @@ import requests
 from .places import HEADERS
 
 PX = 3600                       # points per degree
+SHARP = 3                       # times finer with sharp=True
 BLOCK = 900                     # points per side of a cached block: 0.25°
 CACHE = Path(os.environ.get("HFTA_AREA_CACHE", Path.home() / ".cache" / "hf-terrain-lab" / "ground"))
 GDAL = dict(GDAL_DISABLE_READDIR_ON_OPEN="EMPTY_DIR", GDAL_HTTP_MAX_RETRY="4", GDAL_HTTP_RETRY_DELAY="1",
             GDAL_HTTP_TIMEOUT="60", GDAL_HTTP_CONNECTTIMEOUT="15", VSI_CACHE="TRUE", GDAL_HTTP_USERAGENT=HEADERS["User-Agent"])
 
+USGS13 = "https://prd-tnm.s3.amazonaws.com/StagedProducts/Elevation/13/TIFF/current/{0}/USGS_13_{0}.tif"
 USGS = "https://prd-tnm.s3.amazonaws.com/StagedProducts/Elevation/1/TIFF/current/{0}/USGS_1_{0}.tif"
 MRDEM = "https://canelevation-dem.s3.ca-central-1.amazonaws.com/mrdem-30/mrdem-30-dtm.tif"
 IGN = "https://data.geopf.fr/wms-r/wms"
@@ -60,10 +65,10 @@ class NotReached(RuntimeError):
 
 
 # ------------------------------------------------------------------ reading one block from one source
-def _bounds(bx, by):
-    """West, south, east, north edges of the block; its points are half an arc-second inside them."""
-    w, n = bx * BLOCK / PX - 180, 90 - by * BLOCK / PX
-    return w, n - BLOCK / PX, w + BLOCK / PX, n
+def _bounds(bx, by, px=PX):
+    """West, south, east, north edges of the block; its points are half a step inside them."""
+    w, n = bx * BLOCK / px - 180, 90 - by * BLOCK / px
+    return w, n - BLOCK / px, w + BLOCK / px, n
 
 
 def _open(url):
@@ -81,14 +86,14 @@ def _blend(z, fy, fx):
     return up * (1 - b) + down * b
 
 
-def _degrees(url, bx, by, nodata=None, edge=False):
+def _degrees(url, bx, by, nodata=None, edge=False, px=PX):
     """The block read from a GeoTIFF in degrees, NaN where the file has nothing.
 
     edge: the tiles meet without overlapping, so a point between two of them takes the nearest height in this one."""
     import rasterio
     from rasterio.windows import Window
-    w, s, e, n = _bounds(bx, by)
-    mid = (np.arange(BLOCK) + .5) / PX
+    w, s, e, n = _bounds(bx, by, px)
+    mid = (np.arange(BLOCK) + .5) / px
     with rasterio.Env(**GDAL), _open(url) as d:
         t, bad = d.transform, d.nodata if d.nodata is not None else nodata
         fx, fy = (w + mid - t.c) / t.a - .5, (n - mid - t.f) / t.e - .5
@@ -129,19 +134,19 @@ def _there(url):
     return True
 
 
-def _corner(bx, by, step=1):
+def _corner(bx, by, step=1, px=PX):
     """South-west corner of the step-degree square that holds the block."""
-    w, s, e, n = _bounds(bx, by)
+    w, s, e, n = _bounds(bx, by, px)
     return math.floor((s + n) / 2 / step) * step, math.floor((w + e) / 2 / step) * step
 
 
-def _usgs(bx, by):
-    la, lo = _corner(bx, by)
+def _usgs(bx, by, url=USGS, px=PX):
+    la, lo = _corner(bx, by, px=px)
     if not (la >= 17 and -180 <= lo <= -64 or la in (13, 14, 15) and 144 <= lo <= 146 or la == -15 and lo in (-171, -170)):
         return None
     n = la + 1
-    u = USGS.format(f"{'n' if n >= 0 else 's'}{abs(n):02d}{'w' if lo < 0 else 'e'}{abs(lo):03d}")
-    return _degrees(u, bx, by, -999999) if _there(u) else None
+    u = url.format(f"{'n' if n >= 0 else 's'}{abs(n):02d}{'w' if lo < 0 else 'e'}{abs(lo):03d}")
+    return _degrees(u, bx, by, -999999, px=px) if _there(u) else None
 
 
 @lru_cache(maxsize=1)
@@ -172,8 +177,8 @@ def _mrdem(bx, by):
     return z
 
 
-def _ign(bx, by):
-    w, s, e, n = _bounds(bx, by)
+def _ign(bx, by, px=PX):
+    w, s, e, n = _bounds(bx, by, px)
     if e < -5.3 or w > 9.9 or n < 41.2 or s > 51.2:
         return None
     r = requests.get(IGN, headers=HEADERS, timeout=60, params={
@@ -202,6 +207,7 @@ def _cop(bx, by, res):
 
 READ = {"usgs": _usgs, "mrdem": _mrdem, "ign": _ign, "gedtm": _gedtm,
         "cop30": lambda x, y: _cop(x, y, 30), "cop90": lambda x, y: _cop(x, y, 90)}
+FINER = {"usgs": lambda x, y: _usgs(x, y, USGS13, PX * SHARP), "ign": lambda x, y: _ign(x, y, PX * SHARP)}
 
 
 # ------------------------------------------------------------------ blocks on disk
@@ -223,16 +229,16 @@ def _load(path):
         return None                                        # missing or damaged: fetch it again
 
 
-def _part(source, bx, by):
-    """One source's heights for a block, or None where it has nothing."""
-    f = CACHE / source / f"{bx}_{by}.npz"
+def _part(source, bx, by, finer=False):
+    """One source's heights for a block (of its finer map), or None where it has nothing."""
+    f = CACHE / (source + "-fine" * finer) / f"{bx}_{by}.npz"
     with _lock:
         guard = _locks.setdefault(f, threading.Lock())
     with guard:
         old = _load(f)
         if old is not None:
             return old["z"] if old["z"].size else None
-        a = READ[source](bx, by)
+        a = (FINER if finer else READ)[source](bx, by)
         if a is not None:
             a = a.astype(np.float32)
             a[~((a > -500) & (a < 9000))] = np.nan         # also catches each source's own "no data" value
@@ -262,6 +268,26 @@ def block(bx, by, order=None):
     return z, src, failed
 
 
+@lru_cache(maxsize=256)
+def _sharp_file(la, lo):
+    return bool(_there(USGS13.format(f"{'n' if la + 1 >= 0 else 's'}{abs(la + 1):02d}{'w' if lo < 0 else 'e'}{abs(lo):03d}")))
+
+
+def sharp_here(lat, lon):
+    """Whether there is a finer map at a place, as far as can be told before reading it."""
+    bx, by = int((lon + 180) * PX) // BLOCK, int((90 - lat) * PX) // BLOCK
+    r, c = int((90 - lat) * PX) % BLOCK, int((lon + 180) * PX) % BLOCK
+    if in_canada(bx, by)[r, c]:
+        return False
+    la, lo = math.floor(lat), math.floor(lon)
+    try:
+        if la >= 13 and (lo <= -64 or lo >= 144) and _sharp_file(la, lo):
+            return True
+        return -5.3 < lon < 9.9 and 41.2 < lat < 51.2 and bool((_part("ign", bx, by) is not None) and not np.isnan(_part("ign", bx, by)[r, c]))
+    except Exception:
+        return None
+
+
 def _classes(url, bx, by):
     """The commonest land cover class in every cell."""
     import rasterio
@@ -286,9 +312,14 @@ def cover(bx, by):
 
 # ------------------------------------------------------------------ an area
 class Ground:
-    """Heights (z), source numbers (src) and land cover for a box plus pad meters on every side."""
+    """Heights (z), source numbers (src) and land cover for a box plus pad meters on every side.
 
-    def __init__(self, w, s, e, n, pad=4600, order=None, progress=None):
+    at() gives the height of any place. grid() is what heights() needs, for a process that only has the numbers.
+    """
+
+    fine = None                                            # heights on the finer grid, with sharp=True
+
+    def __init__(self, w, s, e, n, pad=4600, order=None, progress=None, sharp=False):
         dy = pad / 111320
         dx = dy / math.cos(math.radians(max(abs(s), abs(n))))
         self.x0, self.y0 = math.floor((w - dx + 180) * PX), math.floor((90 - n - dy) * PX)      # first point, east and south from the corner
@@ -324,6 +355,52 @@ class Ground:
         if np.isnan(self.z).any():
             raise NotReached("The elevation service couldn't be reached. " + "; ".join(f"{SOURCES[k]['name']}: {v}" for k, v in self.failed.items()))
 
+        if sharp:
+            self.fine = self._sharpen(progress)
+
+    def _sharpen(self, progress):
+        """The heights on the finer grid, and which of its points come from a finer map."""
+        ny, nx = self.z.shape
+        fy, fx = ((np.clip((np.arange(k * SHARP) + .5) / SHARP - .5, 0, k - 1)) for k in (ny, nx))
+        z, new = _blend(self.z, fy, fx), np.zeros((ny * SHARP, nx * SHARP), bool)
+        x0, y0 = self.x0 * SHARP, self.y0 * SHARP
+        src = self.src.repeat(SHARP, 0).repeat(SHARP, 1)
+        jobs = []
+        for by in range(y0 // BLOCK, (y0 + len(z) - 1) // BLOCK + 1):
+            for bx in range(x0 // BLOCK, (x0 + z.shape[1] - 1) // BLOCK + 1):
+                a, b = max(y0, by * BLOCK), min(y0 + len(z), (by + 1) * BLOCK)
+                g, h = max(x0, bx * BLOCK), min(x0 + z.shape[1], (bx + 1) * BLOCK)
+                to = np.s_[a - y0:b - y0, g - x0:h - x0]
+                at = np.s_[a - by * BLOCK:b - by * BLOCK, g - bx * BLOCK:h - bx * BLOCK]
+                jobs += [(k, bx, by, to, at) for k in FINER if (src[to] == ORDER.index(k)).any()]
+
+        def one(j):
+            k, bx, by, to, at = j
+            try:
+                a = _part(k, bx, by, finer=True)
+            except Exception as e:                         # no quiet mix of two maps: the same area must score the same again
+                raise NotReached(f"The finer elevation couldn't be reached. Try again, or pick Fine. {SOURCES[k]['name']}: {str(e)[:200]}")
+            return k, to, None if a is None else a[at]
+
+        with ThreadPoolExecutor(4) as pool:
+            for i, (k, to, a) in enumerate(pool.map(one, jobs)):
+                if a is not None:
+                    m = (src[to] == ORDER.index(k)) & ~np.isnan(a)
+                    z[to][m], new[to][m] = a[m], True
+                if progress:
+                    progress(i + 1, len(jobs))
+        self.sharp = new
+        return z
+
+    def grid(self):
+        """Heights, first column and row, and points per degree of the finest grid there is."""
+        return (self.z, self.x0, self.y0, PX) if self.fine is None else (self.fine, self.x0 * SHARP, self.y0 * SHARP, PX * SHARP)
+
+    def at(self, lat, lon):
+        """Height (m) of arrays of places."""
+        z, x0, y0, px = self.grid()
+        return heights(z, x0, y0, lat, lon, px)
+
     def index(self, lat, lon):
         """Nearest grid row and column for arrays of places."""
         r = np.floor((90 - np.asarray(lat)) * PX - self.y0).astype(int)
@@ -341,9 +418,9 @@ class Ground:
         return (q[b, h] - q[a, h] - q[b, g] + q[a, g]) / ((b - a) * (h - g))
 
 
-def heights(z, x0, y0, lat, lon):
+def heights(z, x0, y0, lat, lon, px=PX):
     """Bilinear heights from a grid cut out of the worldwide one."""
-    fx, fy = (lon + 180) * PX - x0 - .5, (90 - lat) * PX - y0 - .5
+    fx, fy = (lon + 180) * px - x0 - .5, (90 - lat) * px - y0 - .5
     x = np.clip(np.floor(fx).astype(int), 0, z.shape[1] - 2)
     y = np.clip(np.floor(fy).astype(int), 0, z.shape[0] - 2)
     a, b = np.clip(fx - x, 0, 1), np.clip(fy - y, 0, 1)

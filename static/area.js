@@ -11,6 +11,13 @@ const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls)
 const sizeText = (km2) => (km2 / 2.58999 >= 1 ? `${(km2 / 2.58999).toFixed(km2 > 26 ? 0 : 1)} square miles` : `${Math.max(1, Math.round(km2 * 247.105))} acres`);
 const timeText = (s) => (s < 90 ? `${Math.max(5, Math.round(s / 5) * 5)} seconds` : s < 5400 ? `${Math.round(s / 60)} minutes` : `${(s / 3600).toFixed(1)} hours`);
 
+/** The same, short enough for a button, from the least to the most. */
+function rangeText([a, b]) {
+  const [k, unit, r] = b < 90 ? [1, "sec", (v) => Math.max(5, Math.round(v / 5) * 5)] : b < 5400 ? [60, "min", (v) => Math.max(1, Math.round(v))] : [3600, "hr", (v) => (v < 10 ? +v.toFixed(1) : Math.round(v))];
+  const lo = r(a / k), hi = r(b / k);
+  return lo === hi ? `${hi} ${unit}` : `${lo}–${hi} ${unit}`;
+}
+
 const saved = store.get("setup") || {};
 const S = { ring: null, band: saved.band || "20m", h: saved.h || 30, regions: saved.regions || ["EU", "JA", "SA", "AF", "OC", "AS", "US"], detail: saved.detail || "normal" };
 let current = null, polling = null;
@@ -106,37 +113,47 @@ const alertLine = (t) => { $("res-sub").textContent = t; };
 
 // ------------------------------------------------------------------ settings
 const request = () => ({ ring: S.ring, band: S.band, height_ft: S.h, regions: S.regions, detail: S.detail });
+const HINT = "Draw an area to see how long each one takes.";
 let planning = null, planNo = 0;
 function plan() {
   store.set("setup", { band: S.band, h: S.h, regions: S.regions, detail: S.detail });
   clearTimeout(planning);
   const no = ++planNo;
   $("go").disabled = true;
-  if (!S.ring) return;
+  if (!S.ring) { times(null); return; }
   planning = setTimeout(async () => {
     try {
       if (!S.regions.length) throw new Error("Pick at least one part of the world.");
       if (!(S.h >= 6 && S.h <= 200)) throw new Error("The height has to be between 6 and 200 ft.");
       const p = await api("/api/area/check", request());
       if (no !== planNo) return;
-      const [a, b] = p.seconds.map(timeText);
-      $("plan").textContent = `${sizeText(p.km2)}, ${p.points.toLocaleString()} spots about ${Math.round(p.spacing_m * 3.281)} ft apart. `
-        + (a === b ? `About ${a}` : `About ${a} on gentle ground, up to ${b} in mountains`) + `, plus the first download of the elevation.`
-        + (p.missing.length ? ` Left out, because there's no signal data or you're already there: ${p.missing.join(", ")}.` : "");
+      times(p);
+      $("plan").textContent = `${sizeText(p.km2)}, ${p.points.toLocaleString()} spots` + (p.finer === false ? ". There is no finer land map here, so Fine may be enough." : "");
+      $("regions").querySelectorAll("button").forEach((x) => { const no = p.skip.includes(x.dataset.v); x.classList.toggle("none", no); x.title = no ? "No signal data toward here from this area, so it's left out" : ""; });
       fail();
       $("go").disabled = false;
-    } catch (e) { if (no === planNo) { fail(e); $("plan").textContent = ""; } }
+    } catch (e) { if (no === planNo) { fail(e); times(null); $("plan").textContent = ""; } }
   }, 200);
+}
+/** The time under each choice, and a warning when the picked one is long. */
+function times(p) {
+  $("detail").querySelectorAll("button").forEach((b) => {
+    b.querySelector("small")?.remove();
+    if (p) b.append(el("small", "", rangeText(p.times[b.dataset.v].seconds)));
+  });
+  const long = p && p.seconds[1] >= 900;
+  $("long").hidden = !long;
+  if (long) $("long").textContent = `Up to ${timeText(p.seconds[1])}. Keep the app open and the computer awake.`;
 }
 function chooser(id, get, set) {
   const show = () => $(id).querySelectorAll("button").forEach((b) => b.classList.toggle("on", b.dataset.v === get()));
-  $(id).onclick = (e) => { if (e.target.dataset.v) { set(e.target.dataset.v); show(); plan(); } };
+  $(id).onclick = (e) => { const b = e.target.closest("button"); if (b) { set(b.dataset.v); show(); plan(); } };
   show();
 }
 chooser("detail", () => S.detail, (v) => { S.detail = v; });
 for (const [k, n] of REGIONS) {
   const b = el("button", "", n);
-  b.type = "button";
+  b.type = "button"; b.dataset.v = k;
   const show = () => { b.classList.toggle("on", S.regions.includes(k)); b.setAttribute("aria-pressed", S.regions.includes(k)); };
   b.onclick = () => { S.regions = S.regions.includes(k) ? S.regions.filter((r) => r !== k) : [...S.regions, k]; show(); plan(); };
   show();
@@ -204,7 +221,7 @@ async function follow(id) {
       const left = part > .05 && part < 1 ? ` About ${timeText(d.seconds / part - d.seconds)} left.` : "";
       $("run-msg").textContent = `${d.message}.` + (d.done ? ` ${d.done.toLocaleString()} of ${d.points.toLocaleString()} spots.` : "") + left;
       await new Promise((r) => setTimeout(r, wait));
-      wait = d.points > 20000 ? 2500 : 1000;
+      wait = d.points > 100000 ? 6000 : d.points > 20000 ? 2500 : 1000;
       continue;
     }
     polling = null;
@@ -349,7 +366,7 @@ function result(d) {
     }));
   }
   showTrails(!!store.get("trails"));
-  $("credit").textContent = "Scored with OpenHFTA. " + d.sources.map((s) => `${s.credit}.`).join(" ") + (d.cover ? " Land cover: © ESA WorldCover project 2021, contains modified Copernicus Sentinel data, CC BY 4.0." : "");
+  $("credit").textContent = "Scored with OpenHFTA. " + d.sources.map((s) => `${s.credit}.`).join(" ") + (d.sharp ? ` The finer elevation map covers ${d.sharp > .995 ? "all" : `${Math.max(1, Math.round(d.sharp * 100))}%`} of this area.` : "") + (d.cover ? " Land cover: © ESA WorldCover project 2021, contains modified Copernicus Sentinel data, CC BY 4.0." : "");
 }
 // ------------------------------------------------------------------ 3D
 let view3d = null, opening = 0, asking = 0;
@@ -440,7 +457,7 @@ $("sat3d").onchange = async () => {
 };
 document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !$("view3d").hidden) close3d(); });
 
-$("new").onclick = () => { close3d(); current = null; showTrails(false); clear(); outline.setLatLngs([]); S.ring = null; show("setup"); draw(null); $("plan").textContent = "Draw an area to see how long it will take."; $("go").disabled = true; };
+$("new").onclick = () => { close3d(); current = null; showTrails(false); clear(); outline.setLatLngs([]); S.ring = null; show("setup"); draw(null); times(null); $("plan").textContent = HINT; $("go").disabled = true; };
 
 function save(name, type, text) {
   const a = el("a");
