@@ -113,17 +113,22 @@ export async function open(box, d, o) {
   const wall = new T.BufferGeometry(); wall.setAttribute("position", new T.Float32BufferAttribute(side, 3)); wall.setIndex(ix);
   block.add(new T.Mesh(wall, new T.MeshBasicMaterial({ color: "#1d2a35", side: T.DoubleSide })));
 
+  const face1 = (x, y) => {                                 // height of the drawn land itself: its triangles, which cut across the rounder at()
+    const u = Math.min(1, Math.max(0, x)) * (NX - 1), v = Math.min(1, Math.max(0, y)) * (NY - 1), i = Math.min(NX - 2, Math.floor(u)), j = Math.min(NY - 2, Math.floor(v)), a = u - i, b = v - j, q = j * NX + i;
+    const h = a + b <= 1 ? H[q] + a * (H[q + 1] - H[q]) + b * (H[q + NX] - H[q]) : H[q + NX + 1] + (1 - a) * (H[q + NX] - H[q + NX + 1]) + (1 - b) * (H[q + 1] - H[q + NX + 1]);
+    return (h - lo) * unit;
+  };
   const lay1 = (list) => {                                  // each on a small mesh of its own, so that it stays sharp close up
     for (const m of sheets.splice(0)) { block.remove(m); m.geometry.dispose(); m.material.map.dispose(); m.material.dispose(); }
     for (const q of list || []) {
-      const [x0, y0] = frac(q.bounds[3], q.bounds[0]), [x1, y1] = frac(q.bounds[1], q.bounds[2]), n = (a) => Math.max(2, Math.min(80, Math.ceil(a)));
-      const a = new T.PlaneGeometry((x1 - x0) * w, (y1 - y0) * dep, n(3 * (x1 - x0) * NX), n(3 * (y1 - y0) * NY)); a.rotateX(-Math.PI / 2);
+      const [x0, y0] = frac(q.bounds[3], q.bounds[0]), [x1, y1] = frac(q.bounds[1], q.bounds[2]), n = (a) => Math.max(4, Math.min(120, Math.ceil(a))), up = .06 * w / (NX - 1);
+      const a = new T.PlaneGeometry((x1 - x0) * w, (y1 - y0) * dep, n(6 * (x1 - x0) * NX), n(6 * (y1 - y0) * NY)); a.rotateX(-Math.PI / 2);
       const V = a.attributes.position, X = ((x0 + x1) / 2 - .5) * w, Z = ((y0 + y1) / 2 - .5) * dep;
-      for (let i = 0; i < V.count; i++) V.setXYZ(i, V.getX(i) + X, at((V.getX(i) + X) / w + .5, (V.getZ(i) + Z) / dep + .5), V.getZ(i) + Z);
+      for (let i = 0; i < V.count; i++) V.setXYZ(i, V.getX(i) + X, face1((V.getX(i) + X) / w + .5, (V.getZ(i) + Z) / dep + .5) + up, V.getZ(i) + Z);
       a.computeVertexNormals();
       const t = new T.CanvasTexture(small(q.nx, q.ny, (i) => (q.cells[i] === null ? null : [...o.color(q.cells[i] / 10), 255])));
       t.colorSpace = T.SRGBColorSpace; t.magFilter = T.NearestFilter; t.generateMipmaps = false; t.minFilter = T.LinearFilter;
-      const m = new T.Mesh(a, new T.MeshLambertMaterial({ map: t, transparent: true, opacity: .85, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 }));
+      const m = new T.Mesh(a, new T.MeshLambertMaterial({ map: t, transparent: true, opacity: .85, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -16 }));
       m.visible = scored; m.renderOrder = .5; block.add(m); sheets.push(m);
     }
   };
