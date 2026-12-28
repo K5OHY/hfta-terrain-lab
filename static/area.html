@@ -9,7 +9,7 @@
   <link rel="stylesheet" href="/static/vendor/leaflet/leaflet.css">
   <link rel="stylesheet" href="/static/style.css?v=21">
   <link rel="stylesheet" href="/static/workbench.css?v=26">
-  <link rel="stylesheet" href="/static/area.css?v=16">
+  <link rel="stylesheet" href="/static/area.css?v=17">
 </head>
 <body class="area-page">
 <header class="wb-top">
@@ -21,7 +21,7 @@
   <button class="btn small" id="guide-open" aria-haspopup="dialog">How to use it</button>
 </header>
 <main class="area-body">
-  <aside class="area-side">
+  <aside class="area-side" id="side">
     <section id="setup" class="card">
       <h2>1. Pick the land</h2>
       <div class="row-inline"><button class="btn primary" id="draw-box" aria-pressed="false">Draw a box</button><button class="btn" id="draw-line" aria-pressed="false">Draw an outline</button></div>
@@ -79,6 +79,7 @@
     <section class="card" id="saved-card" hidden><h2>Your saved maps</h2><ul class="saved" id="saved"></ul></section>
   </aside>
   <div class="area-map-wrap">
+    <button id="fold" class="fold" aria-controls="side" aria-expanded="true" aria-label="Hide the sidebar" title="Hide the sidebar"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button>
     <div id="map" aria-label="Map"></div>
     <div id="view3d" role="region" aria-label="3D view" hidden>
       <div class="bar3d"><button class="btn small" id="close3d">Back to the map</button><label class="scored"><input type="checkbox" id="scores3d" checked> Scores</label><label><input type="checkbox" id="sat3d"> Satellite photo</label><label><input type="checkbox" id="trails3d"> Trails and camps</label><label class="scored whole"><input type="checkbox" id="rated3d"> Roads by score</label><label><input type="checkbox" id="sota3d"> SOTA</label><label>Height <input type="range" id="tall3d" min="1" max="5" step="0.1" aria-label="How much to stretch the height"></label><button class="btn small" id="north3d">Start view</button><button class="btn small" id="open-stl" aria-expanded="false" aria-controls="stl" disabled>3D print</button></div>
@@ -127,6 +128,6 @@
   <div class="help-foot"><button class="btn primary" data-close>Got it</button></div>
 </dialog>
 <script src="/static/vendor/leaflet/leaflet.js"></script>
-<script src="/static/area.js?v=19"></script>
+<script src="/static/area.js?v=20"></script>
 </body>
 </html>
