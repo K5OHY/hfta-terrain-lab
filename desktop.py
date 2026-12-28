@@ -28,7 +28,7 @@ def show_when_ready():
         if running():
             print(f"\nHF Terrain Lab is running at {URL}\nLeave this window open while you use it. Close it to stop.\n", flush=True)
             if not os.environ.get("HFTA_NO_BROWSER"):
-                webbrowser.open(URL)
+                webbrowser.open(URL + "/area")
             return
         time.sleep(.25)
     print("HF Terrain Lab didn't start. Close this window and try again.", flush=True)
@@ -36,7 +36,7 @@ def show_when_ready():
 
 def main():
     if running():                                          # a second double-click just opens the page again
-        webbrowser.open(URL)
+        webbrowser.open(URL + "/area")
         return
     print("Starting HF Terrain Lab…", flush=True)
     threading.Thread(target=show_when_ready, daemon=True).start()
