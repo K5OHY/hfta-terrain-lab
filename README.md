@@ -30,7 +30,7 @@ Draw a box anywhere in the world, or pick a park or summit, and turn its hills a
 
 **SOTA summits in 3D** makes the 3D map of an area, or of the land around one summit, and scores only the summits' activation zones, each on a fine grid of its own. A few summits take well under a minute.
 
-![84 square miles of the Guadalupe Mountains, 27,048 spots scored in Fine mode in about 3 minutes](docs/area-map.jpg)
+![85 square miles of the Guadalupe Mountains, 27,384 spots scored in Fine mode in about 2 minutes](docs/area-map.jpg)
 
 See it in 3D, turn it around, and click any spot to score it toward each part of the world. Turn on **Trails and camps** to see hiking trails, camping areas, peaks and water, with the satellite photo under them if you like. **Color roads and trails by score** shows the best places you can drive or hike to. You can also download the land as an STL file for a 3D printer.
 
