@@ -27,6 +27,7 @@ from .places import HEADERS
 SITE = "https://k5ohy.github.io/pota-terrain/"
 POTA = "https://api.pota.app/park/"
 KEEP_S = 30 * 86400                     # look for new parks after a month
+KEEP_SOTA_S = 7 * 86400                 # SOTA's list comes with who was on a summit last
 GX, GY = 2880, 1840                     # the grid the lines are drawn on (pota-terrain, scoring/lines.py)
 SOTA = "https://storage.sota.org.uk/summitslist.csv"
 WWFF = "https://wwff.co/wwff-data/wwff_directory.csv"
@@ -91,14 +92,22 @@ def _place(row, lat, lon):
 
 
 def read_sota(raw, today=None):
-    """{number: (name, region, lat, lon, height in m)} of the summits that count today."""
+    """{number: (name, region, lat, lon, height in m, stats)} of the summits that count today."""
+    def whole(v):
+        return int(v) if (v or "").strip().isdigit() else 0
+
+    def stats(r):
+        """What it's worth and how often it was activated. The last time as 2026-12-14, None if never."""
+        last = re.fullmatch(r"(\d\d)/(\d\d)/(\d{4})", (r.get("ActivationDate") or "").strip())
+        return {"points": whole(r.get("Points")), "bonus": whole(r.get("BonusPoints")), "count": whole(r.get("ActivationCount")),
+                "last": f"{last[3]}-{last[2]}-{last[1]}" if last else None, "by": (r.get("ActivationCall") or "").strip()}
     out, today = {}, today or date.today()
     for r in _rows(raw, "SummitCode"):
         at = _place(r, "Latitude", "Longitude")
         try:
             d, m, y = (r.get("ValidTo") or "").split("/")
             if at and date(int(y), int(m), int(d)) >= today:
-                out[r["SummitCode"].upper()] = (r["SummitName"], r["AssociationName"], *at, float(r["AltM"]))
+                out[r["SummitCode"].upper()] = (r["SummitName"], r["AssociationName"], *at, float(r["AltM"]), stats(r))
         except (ValueError, KeyError):
             continue
     return out
@@ -126,7 +135,7 @@ def _others(kind):
                 raise old[1]
             return old[1]
         try:
-            raw = _fetch(SOTA if kind == "SOTA" else WWFF, KEEP_S)
+            raw = _fetch(SOTA, KEEP_SOTA_S) if kind == "SOTA" else _fetch(WWFF, KEEP_S)
             got = (read_sota if kind == "SOTA" else read_wwff)(raw or b"")
             if not got:
                 raise NoPark(f"The {kind} list couldn't be read. Draw the area yourself.")
@@ -155,7 +164,7 @@ def _entry(p):
 
 
 def _listed(kind, key, r):
-    return {"kind": kind, "id": key, "name": r[0], "where": r[1], "outline": False, "lat": r[2], "lon": r[3], "high_m": r[4]}
+    return {"kind": kind, "id": key, "name": r[0], "where": r[1], "outline": False, "lat": r[2], "lon": r[3], "high_m": r[4], **({"stats": r[5]} if len(r) > 5 else {})}
 
 
 def find(q, most=6):

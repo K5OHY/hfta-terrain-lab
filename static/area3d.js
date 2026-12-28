@@ -141,8 +141,8 @@ export async function open(box, d, o) {
     const ring = new T.Mesh(new T.RingGeometry(.9, 1.4, 36), new T.MeshBasicMaterial({ color, side: T.DoubleSide, transparent: true, opacity: .9, depthTest: false })); ring.rotation.x = -Math.PI / 2;
     const pole = new T.Mesh(new T.CylinderGeometry(.11, .11, 7, 8), new T.MeshBasicMaterial({ color })); pole.position.y = 3.5;
     m.add(ring, pole); m.position.set((x - .5) * w, y0 * ex + .15, (y - .5) * dep); scene.add(m);
-    const e = document.createElement(p.spot ? "button" : "b"); e.className = "tag3d " + cls; e.textContent = p.text; box.append(e);
-    if (p.spot) e.onclick = () => { drop(null); o.pick(p); };
+    const e = document.createElement(p.spot || p.summit ? "button" : "b"); e.className = "tag3d " + cls; e.textContent = p.text; box.append(e);
+    if (p.spot || p.summit) e.onclick = () => { drop(null); o.pick(p); };
     return { p, m, e, y0 };
   };
   const erase = (q) => { scene.remove(q.m); q.m.traverse((c) => { c.geometry?.dispose(); c.material?.dispose(); }); q.e.remove(); };
