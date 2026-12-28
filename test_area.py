@@ -55,6 +55,13 @@ class Planning(unittest.TestCase):
     def test_home_region_is_left_out(self):
         self.assertIn("USA", area.check(box(40, -100), "20m", 30, ALL, "quick", 14.2)["missing"])
 
+    def test_a_map_needs_no_places(self):
+        p = area.check(box(40, -100), "20m", 30, [], "quick", 14.2, mode="map")
+        self.assertEqual((p["mode"], p["targets"], p["points"]), ("map", [], 0))
+        for bad in ({}, {"mode": "other"}):
+            with self.assertRaises(area.AreaError):
+                area.check(box(40, -100), "20m", 30, [], "quick", 14.2, **bad)
+
     def test_order_is_complete_and_coarse_first(self):
         o = area.order(20, 17)
         self.assertEqual(sorted(o), list(range(340)))
@@ -193,6 +200,29 @@ class OneSpot(unittest.TestCase):
             quick = area.spots(d, [(40.01, -100.01), (39.99, -100)])
         self.assertEqual((s["db"], s["each"], s["ground_ft"], s["off_db"]), (0, {"EU": 0, "JA": 0}, 984, None))
         self.assertEqual([q["each"] for q in quick], [{"EU": 0, "POP": 0}] * 2)
+
+    def test_a_map_without_scores(self):
+        """No engine, no scores: only where the elevation came from. If the finer map is down it uses the other one."""
+        flat, tried = np.full((ground.BLOCK, ground.BLOCK), 300, np.float32), []
+
+        def down(bx, by):
+            tried.append(1)
+            raise OSError("down")
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(area, "SAVED", ground.Path(d)), mock.patch.object(ground, "sharp_here", lambda *a: True), \
+                mock.patch.object(ground, "FINER", {"usgs": down}), mock.patch.object(area, "library", lambda: 1 / 0), \
+                mock.patch.object(ground, "block", lambda bx, by, order=None: (flat, np.full(flat.shape, ground.ORDER.index("usgs"), np.uint8), {})), \
+                mock.patch.object(ground, "cover", lambda bx, by: np.zeros(flat.shape, np.uint8)):
+            job = area.Job(area.check(box(40, -100), "20m", 30, [], "quick", 14.2, mode="map"), "flat").start()
+            job.thread.join(60)
+            s = area.load(job.id)
+            self.assertEqual(area.saved()[0]["mode"], "map")
+            self.assertIsNone(area.saved()[0]["best"])
+            self.assertTrue((area.heights(s)[3] == 300).all())
+            with self.assertRaisesRegex(area.AreaError, "without scores"):
+                area.spot(s, 40, -100)
+        self.assertTrue(tried)
+        self.assertEqual((s["status"], s["targets"], s["ground_ft"], s["sources"][0]["id"]), ("done", [], {"low": 984, "high": 984}, "usgs"))
+        self.assertFalse({"cells", "best", "worst", "spread", "sharp"} & set(s))
 
     def test_water_and_places_outside_are_explained(self):
         sea = np.zeros((ground.BLOCK, ground.BLOCK), np.float32)
