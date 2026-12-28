@@ -5,7 +5,7 @@ import shlex
 import sys
 import threading
 import time
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 import requests
 
@@ -53,7 +53,7 @@ def newest(kind):
 
 def command(kind, program):
     """The line that swaps the app for the newest one. The old copy only goes once the new one has arrived."""
-    at = Path(program).parent
+    at = PurePosixPath(program).parent                            # a Mac or Linux path, wherever this runs
     place = shlex.quote(str(at.parent)) if at.name == FOLDER else "~"
     file = f"{FOLDER}-{kind}.tar.gz"
     return (f"cd {place} && curl -fLO https://github.com/{REPO}/releases/latest/download/{file} && rm -rf {FOLDER} && "
