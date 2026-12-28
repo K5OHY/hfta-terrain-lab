@@ -279,7 +279,9 @@ def _start(folder):
     a = json.loads(Path(folder, "job.json").read_text())
     lib = ctypes.CDLL(a["lib"])
     lib.many.restype = None
-    _W.update(a, z=np.load(Path(folder, "z.npy"), mmap_mode="r"), clib=lib)
+    if Path(folder, "z.npy").exists():                     # SOTA mode has a file for each summit instead
+        a["z"] = np.load(Path(folder, "z.npy"), mmap_mode="r")
+    _W.update(a, clib=lib)
     _W["flat"] = {e: _flat(e, a["targets"]) for e in (_quick, _original)}
 
 
@@ -633,10 +635,10 @@ def heights(d, most=1000, box=None):
         w, s, e, n = w - mx, s - my, e + mx, n + my
     k = math.cos(math.radians((s + n) / 2))
     wide, high = (e - w) * 111320 * k, (n - s) * 111320
-    source = 30.0 / ground.SHARP if d.get("sharp") else 30.0
-    step = max(max(wide, high) / most, min(source, min(wide, high) / 60))      # as fine as the source, though a small area gets a smooth surface
+    sharp = bool(d.get("sharp")) and max(wide, high) / most < 30       # the finer map wouldn't show in a view coarser than the usual one
+    step = max(max(wide, high) / most, min(30.0 / ground.SHARP if sharp else 30.0, min(wide, high) / 60))      # as fine as the source, though a small area gets a smooth surface
     nx, ny = max(2, round(wide / step) + 1), max(2, round(high / step) + 1)
-    G = ground.Ground(w, s, e, n, pad=200, sharp=bool(d.get("sharp")))
+    G = ground.Ground(w, s, e, n, pad=200, sharp=sharp)
     lon, lat = np.meshgrid(np.linspace(w, e, nx), np.linspace(n, s, ny))
     return (w, s, e, n), nx, ny, G.at(lat, lon).astype("<f4")
 
