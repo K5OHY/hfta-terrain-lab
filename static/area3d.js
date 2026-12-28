@@ -43,9 +43,10 @@ async function photo([W, S, E, N], width, height) {
 /**
  * Draw area `d` into `box`. o: {color(dB) -> [r, g, b], pins: [{lat, lon, text, kind: "bad", "road", "trail", "sota" or none, spot, shy: true to hide its label where it's in the way}],
  * pick(place): called with a pin, or with {lat, lon, m: elevation in meters, db: score or null} for a click on the ground}.
+ * o.patches: [{bounds: [west, south, east, north], nx, ny, cells}], small grids of scores on the land, for the activation zones in SOTA mode.
  * o.aims: [{deg, text, line}], headings to point out: line for one long arrow from the best spot, else a short one at the edge.
  * o.keep: an element their labels stay off. o.turn(deg): called with the way the view faces.
- * Returns {face(deg): turn that way, target({cells, pins, aims}): the same view scored toward somewhere else, land(): the land itself, for stl.js, auto, height(k), scores(on), satellite(on), trails(module, data, bands) with either left out, bands: roads and trails by score, zones(list of rings): outlines on the land, say(text), north(), look(lat, lon), free()}.
+ * Returns {face(deg): turn that way, target({cells, patches, pins, aims}): the same view scored toward somewhere else, land(): the land itself, for stl.js, auto, height(k), scores(on), satellite(on), trails(module, data, bands) with either left out, bands: roads and trails by score, zones(list of rings): outlines on the land, say(text), north(), look(lat, lon, meters across to fit), free()}.
  */
 export async function open(box, d, o) {
   const { bounds: B, nx: NX, ny: NY, h: H } = await heights(d.id);
@@ -76,7 +77,7 @@ export async function open(box, d, o) {
   let cells = o.cells;                                     // none on a map without scores
   const shade = () => cells && small(d.nx, d.ny, (i) => (cells[i] === null ? null : [...o.color(cells[i] / 10), 255]));
   let tint = shade();
-  let sky = null, scored = true;
+  let sky = null, scored = true, sheets = [];                // sheets: the scores of each activation zone, laid on the land
   let ways = [], rims = [], board = null;                              // trails, and the signs of camps and peaks (trails.js), while they are shown
   const paint = () => {
     g.globalAlpha = 1; g.imageSmoothingEnabled = true; g.imageSmoothingQuality = "high";
@@ -111,6 +112,22 @@ export async function open(box, d, o) {
   rim.forEach(([x, y, z], i) => { side.push(x, y, z, x, -1.5 / auto, z); if (i) ix.push(2 * i - 2, 2 * i - 1, 2 * i, 2 * i, 2 * i - 1, 2 * i + 1); });
   const wall = new T.BufferGeometry(); wall.setAttribute("position", new T.Float32BufferAttribute(side, 3)); wall.setIndex(ix);
   block.add(new T.Mesh(wall, new T.MeshBasicMaterial({ color: "#1d2a35", side: T.DoubleSide })));
+
+  const lay1 = (list) => {                                  // each on a small mesh of its own, so that it stays sharp close up
+    for (const m of sheets.splice(0)) { block.remove(m); m.geometry.dispose(); m.material.map.dispose(); m.material.dispose(); }
+    for (const q of list || []) {
+      const [x0, y0] = frac(q.bounds[3], q.bounds[0]), [x1, y1] = frac(q.bounds[1], q.bounds[2]), n = (a) => Math.max(2, Math.min(80, Math.ceil(a)));
+      const a = new T.PlaneGeometry((x1 - x0) * w, (y1 - y0) * dep, n(3 * (x1 - x0) * NX), n(3 * (y1 - y0) * NY)); a.rotateX(-Math.PI / 2);
+      const V = a.attributes.position, X = ((x0 + x1) / 2 - .5) * w, Z = ((y0 + y1) / 2 - .5) * dep;
+      for (let i = 0; i < V.count; i++) V.setXYZ(i, V.getX(i) + X, at((V.getX(i) + X) / w + .5, (V.getZ(i) + Z) / dep + .5), V.getZ(i) + Z);
+      a.computeVertexNormals();
+      const t = new T.CanvasTexture(small(q.nx, q.ny, (i) => (q.cells[i] === null ? null : [...o.color(q.cells[i] / 10), 255])));
+      t.colorSpace = T.SRGBColorSpace; t.magFilter = T.NearestFilter; t.generateMipmaps = false; t.minFilter = T.LinearFilter;
+      const m = new T.Mesh(a, new T.MeshLambertMaterial({ map: t, transparent: true, opacity: .85, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 }));
+      m.visible = scored; m.renderOrder = .5; block.add(m); sheets.push(m);
+    }
+  };
+  lay1(o.patches);
 
   let ex = auto, due = 3, live = true, here = null;
   const redraw = () => { due = 3; };
@@ -286,7 +303,7 @@ export async function open(box, d, o) {
       cam.position.set(ctl.target.x - r * Math.sin(k), cam.position.y, ctl.target.z + r * Math.cos(k)); ctl.update();
     },
     target(to) {
-      cells = to.cells; tint = shade(); paint(); tex.needsUpdate = true;
+      cells = to.cells; tint = shade(); paint(); tex.needsUpdate = true; lay1(to.patches);
       for (const q of marks.splice(0)) if (q !== here) erase(q);
       marks.push(...to.pins.map(pin)); if (here) marks.push(here);
       for (const a of aims) unaim(a);
@@ -312,7 +329,7 @@ export async function open(box, d, o) {
     }),
     auto, height,
     trails(m, data, bands) { board?.free(); board = null; lines(data?.trails, bands); if (data) board = m.board(box, m.signs(data)); redraw(); },
-    scores(on) { scored = on; paint(); tex.needsUpdate = true; redraw(); },
+    scores(on) { scored = on; for (const m of sheets) m.visible = on; paint(); tex.needsUpdate = true; redraw(); },
     async satellite(on) {
       const n = ++asked, got = on ? await photo(B, pic.width, pic.height) : null;
       if (!live || n !== asked) return;
@@ -320,12 +337,13 @@ export async function open(box, d, o) {
     },
     say(text) { if (here) { here.e.textContent = text; here.wide = 0; redraw(); } },      // the label of the place last clicked
     north: start,
-    look(lat, lon) {                                        // go close to a spot, keeping the direction of view
+    look(lat, lon, wide = 0) {                                        // go close to a spot, keeping the direction of view
       const [x, y] = frac(lat, lon), to = v.set((x - .5) * w, at(x, y) * ex, (y - .5) * dep).clone(), a = cam.position.clone().sub(ctl.target);
-      a.setLength(Math.min(a.length(), 38)); ctl.target.copy(to); cam.position.copy(to).add(a); drop(null);
+      if (wide) { const flat = Math.hypot(a.x, a.z) || 1; a.y = Math.max(a.y, .7 * flat); }      // down onto a place this many meters across, so that it fills a good part of the view
+      a.setLength(Math.min(a.length(), wide ? Math.max(6, 2.6 * wide * unit) : 38)); ctl.target.copy(to); cam.position.copy(to).add(a); drop(null);
     },
     free() {
-      live = false; board?.free(); lines(null); zones([]); for (const a of aims) unaim(a); watch.disconnect(); ctl.dispose();
+      live = false; board?.free(); lines(null); zones([]); lay1([]); for (const a of aims) unaim(a); watch.disconnect(); ctl.dispose();
       for (const q of marks) erase(q);
       for (const s of sides) s.e.remove();
       geo.dispose(); wall.dispose(); tex.dispose(); ground.material.dispose(); R.dispose(); R.forceContextLoss(); R.domElement.remove();

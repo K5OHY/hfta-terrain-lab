@@ -227,3 +227,8 @@ button.tag3d { cursor: pointer; }
 .guide-ramp { display: flex; align-items: center; gap: 10px; margin: 0 0 8px; font-size: 13px; }
 .guide-ramp i { flex: 1; height: 12px; border-radius: 6px; background: linear-gradient(90deg, #b3401f, #e98a55, #e9e4d8, #53bfa8, #0d7f77); }
 @media (max-width: 560px) { .starts { grid-template-columns: 1fr; } .keys { grid-template-columns: 1fr; gap: 0; } .keys dd { margin-bottom: 6px; } }
+
+/* SOTA mode */
+.tops .whole { display: none !important; }
+.cells { image-rendering: pixelated; }
+.pin.best1 { width: 14px; height: 14px; }

@@ -187,10 +187,10 @@ class View3D(unittest.TestCase):
 
 class Sota(unittest.TestCase):
     """SOTA mode on a made-up cone of a mountain at 40 N, 100 W, on flat land."""
-    TOP = (40.0, -100.0)
+    TOP, GROUND = (40.0, -100.0), ground.Ground
 
     def land(self, *at):
-        G = ground.Ground.__new__(ground.Ground)
+        G = self.GROUND.__new__(self.GROUND)
         w, s, e, n = at
         G.x0, G.y0 = int((w + 180 - .06) * ground.PX), int((90 - n - .06) * ground.PX)
         ny, nx = int((n - s + .12) * ground.PX), int((e - w + .12) * ground.PX)

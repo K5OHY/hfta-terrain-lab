@@ -245,7 +245,7 @@ def _area_plan(s: AreaSettings):
     if s.park:
         p = _park(s.park)
         s.name = s.name or f"{p['id']} {p['name']}"[:80]
-        ring, park = p["around"] if s.mode == sota.MODE and "around" in p else p["rings"], p["id"]
+        ring, park = p["around"] if s.mode != "full" and "around" in p else p["rings"], p["id"]
     elif s.ring:
         ring, park = [list(q) for q in s.ring], None
     else:
@@ -289,7 +289,7 @@ def park_shape(key: str):
 def area_check(s: AreaSettings):
     """How many spots, how far apart and about how long, before anything runs."""
     p = _area_plan(s)
-    return {"summits": p.get("count")} | {k: p[k] for k in ("mode", "km2", "spacing_m", "points", "seconds", "times", "finer", "skip", "missing", "cores")}
+    return {"summits": p.get("count"), "scored": len(p.get("summits", []))} | {k: p[k] for k in ("mode", "km2", "spacing_m", "points", "seconds", "times", "finer", "skip", "missing", "cores")}
 
 
 @app.post("/api/area")
