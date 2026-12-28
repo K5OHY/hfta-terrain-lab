@@ -73,8 +73,8 @@ export async function open(box, d, o) {
     const t = (H[i] - lo) / span, n = Math.max(1, PLAIN.findIndex((p) => p[0] >= t)), a = PLAIN[n - 1], b = PLAIN[n], f = (t - a[0]) / (b[0] - a[0]);
     return [1, 2, 3].map((c) => a[c] + (b[c] - a[c]) * f).concat(255);
   });
-  let cells = o.cells;
-  const shade = () => small(d.nx, d.ny, (i) => (cells[i] === null ? null : [...o.color(cells[i] / 10), 255]));
+  let cells = o.cells;                                     // none on a map without scores
+  const shade = () => cells && small(d.nx, d.ny, (i) => (cells[i] === null ? null : [...o.color(cells[i] / 10), 255]));
   let tint = shade();
   let sky = null, scored = true;
   let ways = [], rims = [], board = null;                              // trails, and the signs of camps and peaks (trails.js), while they are shown
@@ -82,7 +82,7 @@ export async function open(box, d, o) {
     g.globalAlpha = 1; g.imageSmoothingEnabled = true; g.imageSmoothingQuality = "high";
     g.drawImage(sky || land, 0, 0, pic.width, pic.height);
     const [x0, y0] = frac(d.bounds[3], d.bounds[0]), [x1, y1] = frac(d.bounds[1], d.bounds[2]);
-    if (scored) { g.globalAlpha = sky ? .5 : .8; g.imageSmoothingEnabled = false; g.drawImage(tint, x0 * pic.width, y0 * pic.height, (x1 - x0) * pic.width, (y1 - y0) * pic.height); g.globalAlpha = 1; }
+    if (scored && tint) { g.globalAlpha = sky ? .5 : .8; g.imageSmoothingEnabled = false; g.drawImage(tint, x0 * pic.width, y0 * pic.height, (x1 - x0) * pic.width, (y1 - y0) * pic.height); g.globalAlpha = 1; }
     g.beginPath(); for (const q of rings(d)) { q.forEach(([la, lon], i) => { const [x, y] = frac(la, lon); g[i ? "lineTo" : "moveTo"](x * pic.width, y * pic.height); }); g.closePath(); }
     g.lineWidth = 5; g.strokeStyle = "#f0a63a"; g.stroke();
   };
@@ -235,7 +235,7 @@ export async function open(box, d, o) {
     if (near) { drop(null); o.pick(near.p); return; }
     const x = hit.point.x / w + .5, y = hit.point.z / dep + .5, lat = B[3] - y * (B[3] - B[1]), lon = B[0] + x * (B[2] - B[0]);
     const [bw, bs, be, bn] = d.bounds, i = Math.floor((lon - bw) / (be - bw) * d.nx), j = Math.floor((bn - lat) / (bn - bs) * d.ny);
-    const c10 = i >= 0 && j >= 0 && i < d.nx && j < d.ny ? cells[j * d.nx + i] : null, q = { lat, lon, m: at(x, y) / unit + lo, db: c10 === null ? null : c10 / 10 };
+    const c10 = cells && i >= 0 && j >= 0 && i < d.nx && j < d.ny ? cells[j * d.nx + i] : null, q = { lat, lon, m: at(x, y) / unit + lo, db: c10 === null ? null : c10 / 10 };
     drop({ ...q, text: o.label(q) }); o.pick(q);
   });
 

@@ -43,4 +43,6 @@ if not ready():
         time.sleep(0.25)
 if not ready():
     raise SystemExit("HFTA did not become ready. See server.log in this folder.")
-webbrowser.open(URL)
+with urllib.request.urlopen(URL + "/api/options", timeout=10) as response:
+    area = json.load(response).get("area")
+webbrowser.open(URL + "/area" if area else URL)            # the 3D maps, where they could be set up
