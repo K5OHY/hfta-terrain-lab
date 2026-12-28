@@ -278,8 +278,16 @@ def _write(path, text):
 _W = {}
 
 
+def _leave_with(app):
+    app.join()
+    os._exit(1)
+
+
 def _start(folder):
     """Set up one worker. The heights are shared: every worker maps the same file."""
+    app = multiprocessing.parent_process()
+    if app:                                                # closing the app's window must not leave its workers running
+        threading.Thread(target=_leave_with, args=(app,), daemon=True).start()
     try:
         os.nice(10)                                        # stay out of the way of whatever else the computer is doing
     except (AttributeError, OSError):
@@ -696,7 +704,8 @@ def toward(key):
 
 def forget(key):
     _file(key).unlink(missing_ok=True)
-    _file(key).with_suffix(".bin").unlink(missing_ok=True)
+    for more in (".bin", ".fine"):
+        _file(key).with_suffix(more).unlink(missing_ok=True)
     _note(key, None)
 
 

@@ -44,6 +44,11 @@ try:
     b = d["best"][0]
     print("click", call(f"/api/area/{key}/spot?lat={b['lat']}&lon={b['lon']}")["each"])
     print("3D heights:", len(call(f"/api/area/{key}/heights", raw=True)) // 4, "points")
+    if d["spacing_m"] >= 20:                               # finer scores for a corner of it, as when zoomed in
+        while (q := call(f"/api/area/{key}/sharpen", {"level": 2, "tiles": [[0, 0], [1, 0]]}))["left"] and time.time() - t0 < 600:
+            time.sleep(1)
+        print("sharpened", len(q["tiles"]), "tiles")
+        assert len(q["tiles"]) == 2
 finally:
     app.terminate()
     try:

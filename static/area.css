@@ -77,6 +77,10 @@
 .ramp-key i { height: 10px; border-radius: 3px; background: linear-gradient(90deg, #c22f4e, #8a5a78 25%, #5c7488 50%, #5ec8d8 66%, #f0d060 83%, #ff8a3a); }
 .ramp-key small { grid-column: 2; display: flex; justify-content: space-between; color: var(--muted); }
 .ramp-key small b { font-weight: 400; }
+.sharp-row, .sharp-say { grid-column: 1 / -1; margin: 6px 0 0; }
+.sharp-row { display: flex; align-items: center; gap: 7px; cursor: pointer; }
+.sharp-row[hidden] { display: none; }
+.sharp-say { margin-top: 2px; color: var(--muted); max-width: 270px; }
 .area-page .leaflet-popup-content-wrapper, .area-page .leaflet-popup-tip { background: var(--card); color: var(--text); }
 .area-page .leaflet-popup-content { font-size: 13px; line-height: 1.5; }
 .area-page .leaflet-image-layer { image-rendering: pixelated; }
@@ -257,3 +261,4 @@ button.tag3d { cursor: pointer; }
 .open-spot { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0 4px; }
 .area-page .open-spot a.btn { color: var(--text); }
 .area-page .open-spot a.primary { color: #14100a; }
+@media (max-width: 820px) { .ramp-key { bottom: 58px; } }      /* clear of the photo credit */
