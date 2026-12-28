@@ -197,7 +197,8 @@ class Job(area.Job):
             sources=[{"id": k, **ground.SOURCES[k], "share": round(sum(s == k for s, _ in used) / n, 3)} for k in ids],
             skipped={ground.SOURCES[k]["name"]: v for q in land for k, v in q["failed"].items()},
             cover=all(q["cover"] for q in land), sharp=round(sum(len(q["todo"]) for q in land if q["fine"]) / n, 3),
-            ground={"points": sum(q["size"] for q in land), "apart_m": round(111320 / land[0]["px"])}, best=[], worst=[])
+            ground={"points": sum(q["size"] for q in land), "apart_m": round(111320 / land[0]["px"])},
+            best=sorted((self.zones[q["k"]]["got"][0] for q in land), key=lambda s: -s["db"])[:area.SHOWN], worst=[])
         for kind in area.OFF:
             at = [t for s, t in used if ground.SOURCES[s]["kind"] == kind]
             if at:

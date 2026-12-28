@@ -9,7 +9,7 @@ from unittest import mock
 
 import numpy as np
 
-from terrain_lab import area, ground, parks, places
+from terrain_lab import area, ground, parks, places, sota
 
 ALL = list(area.aoa.REGION_NAMES)
 
@@ -183,6 +183,58 @@ class View3D(unittest.TestCase):
         for box in ((-99.9, 39.9, -99.8, 40.1), (-101, 39, -99, 41)):      # somewhere else, too big
             with self.assertRaises(area.AreaError):
                 area.heights(d, box=box)
+
+
+class Sota(unittest.TestCase):
+    """SOTA mode on a made-up cone of a mountain at 40 N, 100 W, on flat land."""
+    TOP = (40.0, -100.0)
+
+    def land(self, *at):
+        G = ground.Ground.__new__(ground.Ground)
+        w, s, e, n = at
+        G.x0, G.y0 = int((w + 180 - .06) * ground.PX), int((90 - n - .06) * ground.PX)
+        ny, nx = int((n - s + .12) * ground.PX), int((e - w + .12) * ground.PX)
+        la, lo = 90 - (G.y0 + np.arange(ny) + .5) / ground.PX, (G.x0 + np.arange(nx) + .5) / ground.PX - 180
+        far = np.hypot((la[:, None] - 40) * 111320, (lo[None] + 100) * 85270)
+        G.z = np.maximum(300, 900 - .5 * far).astype(np.float32)
+        G.src, G.cover, G.failed, G.cover_ok = np.zeros((ny, nx), np.uint8), np.zeros((ny, nx), np.uint8), {}, True
+        return G
+
+    def test_points_stay_in_the_zone_and_under_the_limit(self):
+        ring = [parks.circle(*self.TOP, km=.2)]
+        for most in sota.DETAIL.values():
+            use = sota.grid(ring, most)[-1]
+            self.assertGreater(use.sum(), 0)
+            self.assertLessEqual(use.sum(), most * 1.15)
+
+    def test_no_summits_is_explained(self):
+        with self.assertRaisesRegex(area.AreaError, "no SOTA summits"):
+            sota.check(box(40, -100), "20m", 30, ALL, "quick", 14.2, [], 0)
+
+    def test_only_the_zones_are_scored(self):
+        """One summit works and one doesn't: the run goes on, scores nothing outside the zone and says which one failed."""
+        found = [{"id": k, "name": k, "where": "Test", "lat": 40, "lon": -100, "high_m": 900} for k in ("W0/AA-001", "W0/AA-002")]
+        ring = [parks.circle(*self.TOP, km=.05)]
+
+        def zone(key):
+            if key.endswith("2"):
+                raise ground.NotReached("down")
+            return {"rings": ring, "top": self.TOP, "bare": True}
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(area, "SAVED", ground.Path(d)), mock.patch.object(parks, "_zone", zone), \
+                mock.patch.object(ground, "Ground", lambda *a, sharp=False: self.land(*a)):
+            job = sota.Job(sota.check(sota.around(*self.TOP), "20m", 30, ["EU", "JA"], "quick", 14.2, found, 2), "cone").start()
+            job.thread.join(100)
+            s = area.load(job.id)
+            self.assertGreater(area.saved()[0]["best"], 0)
+        good, bad = s["zones"]
+        self.assertEqual((s["status"], s["mode"], s["count"], s["done"]), ("done", "sota", 2, good["points"]))
+        self.assertNotIn("cells", s)
+        self.assertTrue(bad["failed"])
+        self.assertEqual(len(good["cells"]), good["nx"] * good["ny"])
+        self.assertEqual(sum(v is not None for v in good["cells"]), good["points"])
+        self.assertEqual(set(good["each"]), {"EU", "JA"})
+        self.assertTrue(all(area.inside(ring, [g["lat"]], [g["lon"]])[0] for g in good["got"]))
+        self.assertEqual(good["got"][0]["db"], max(g["db"] for g in good["got"]))
 
 
 class OneSpot(unittest.TestCase):

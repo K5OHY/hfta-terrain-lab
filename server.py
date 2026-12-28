@@ -20,7 +20,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 import terrain_lab
-from terrain_lab import area, model, parks
+from terrain_lab import area, model, parks, sota
 from terrain_lab.model import Cancelled, InputError, TerrainUnavailable
 
 # Re-exported for tools and tests that used the old single-file server.
@@ -245,16 +245,20 @@ def _area_plan(s: AreaSettings):
     if s.park:
         p = _park(s.park)
         s.name = s.name or f"{p['id']} {p['name']}"[:80]
-        ring, park = p["rings"], p["id"]
+        ring, park = p["around"] if s.mode == sota.MODE and "around" in p else p["rings"], p["id"]
     elif s.ring:
         ring, park = [list(q) for q in s.ring], None
     else:
         raise HTTPException(400, "Draw an area first.")
+    if s.mode == sota.MODE:
+        found, count = _parks(lambda r: parks.summits(r, sota.MOST), ring)
+        return _area(sota.check, ring, s.band, s.height_ft, s.regions, s.detail, BANDS[s.band], found, count, park)
     return _area(area.check, ring, s.band, s.height_ft, s.regions, s.detail, BANDS[s.band], park, s.mode)
 
 
 def _park(key):
-    return _parks(parks.park, key)
+    p = _parks(parks.park, key)
+    return {**p, "around": sota.around(*p["top"])} if p["shape"] == "zone" else p
 
 
 def _parks(fn, arg):
@@ -277,7 +281,7 @@ def park_find(q: str = Query(..., max_length=80)):
 
 @app.get("/api/park/{key:path}")
 def park_shape(key: str):
-    """A park's outline, roads and trails, or a summit's activation zone."""
+    """A park's outline, roads and trails, or a summit's activation zone and the square around it for SOTA mode."""
     return _park(key)
 
 
@@ -285,7 +289,7 @@ def park_shape(key: str):
 def area_check(s: AreaSettings):
     """How many spots, how far apart and about how long, before anything runs."""
     p = _area_plan(s)
-    return {k: p[k] for k in ("mode", "km2", "spacing_m", "points", "seconds", "times", "finer", "skip", "missing", "cores")}
+    return {"summits": p.get("count")} | {k: p[k] for k in ("mode", "km2", "spacing_m", "points", "seconds", "times", "finer", "skip", "missing", "cores")}
 
 
 @app.post("/api/area")
@@ -295,7 +299,7 @@ def area_start(s: AreaSettings):
         if any(j.status == "running" for j in _jobs.values()):
             raise HTTPException(409, "Another area is still running. Stop it or let it finish first.")
         _jobs.clear()                          # finished ones are on disk
-        job = area.Job(plan, s.name.strip())
+        job = (sota.Job if plan["mode"] == sota.MODE else area.Job)(plan, s.name.strip())
         _jobs[job.id] = job
         job.start()
     return {"id": job.id}
