@@ -146,8 +146,8 @@ export async function open(box, d, o) {
     return { p, m, e, y0 };
   };
   const erase = (q) => { scene.remove(q.m); q.m.traverse((c) => { c.geometry?.dispose(); c.material?.dispose(); }); q.e.remove(); };
-  const pin = (p) => mark(p, p.kind || "", { bad: "#ff9d6e", road: "#8fc7ff", trail: "#ffe45c", sota: o.sota }[p.kind] || "#7fe3c4"), marks = o.pins.map(pin);
-  const drop = (p) => { if (here) { erase(here); marks.splice(marks.indexOf(here), 1); here = null; } if (p) marks.push(here = mark(p, "here", "#f0a63a")); redraw(); };
+  const pin = (p) => mark(p, p.kind || "", { bad: "#e0385c", road: "#f0a63a", trail: "#5ec8d8", sota: o.sota }[p.kind] || "#ffffff"), marks = o.pins.map(pin);
+  const drop = (p) => { if (here) { erase(here); marks.splice(marks.indexOf(here), 1); here = null; } if (p) marks.push(here = mark(p, "here", "#7dff9b")); redraw(); };
   // Which way the targets lie. One target gets a long level arrow on the best spot's pole, clear of the land under it; several get a short one each at the edge.
   const arrows = (pins, aims) => aims.map(({ deg, text, line }) => {
     const s = Math.sin(deg * Math.PI / 180), c = -Math.cos(deg * Math.PI / 180), one = line && pins[0], from = one ? frac(one.lat, one.lon) : [.5, .5], long = one ? 24 : 8, g = new T.Group();

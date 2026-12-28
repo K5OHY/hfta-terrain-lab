@@ -62,6 +62,7 @@ static double atn4(double x, double y) {
 }
 
 /* the terrain as the core sees it, from point 1; slope and angle belong to the stretch that ends at that point */
+static double TOP[MOST];         /* the highest point from here to the end */
 static double D[MOST], H[MOST], slope[MOST], angle[MOST], K, WAVE, EPS, EPSI;
 
 static void fresnel(double a, double ampin, double phasein, double *amp, double *phase) {
@@ -134,6 +135,7 @@ static void refl(int a, int b, double ang, double h, double phase, ray *o) {
   sincosd(ang, &s, &c);
   double t = s / c;
   for (int i = a + 1; i <= b; i++) {
+    if (t >= 0 && h >= TOP[i]) { double far = D[b] - D[i - 1], q = far / c; slant += q; phase += q * K; amp = 1; y = t * far + h; h = y; i = b; o->out = H[b] + .01 < y; if (!o->out) o->hit = absd(y - H[b]) < .01; break; }      /* clear of everything ahead */
     double dx = D[i] - D[i - 1];
     y = t * dx + h;
     if (y + .001 > H[i]) { double q = dx / c; slant += q; phase += q * K; amp = 1; }
@@ -173,20 +175,34 @@ static void add(int i, double phase, double amp) {
   E[i].r += c * amp; E[i].i += s * amp;
 }
 
+/* where a ray goes that leaves edge m at each step of its sweep: the pattern bin it ends in (-1: nowhere useful),
+   whether it clears the last point, and what the way adds to its phase and takes off its strength. It is the same for every ray that comes in. */
+#define STEPS 1500
+static struct { double phase, amp; int bin, out; } way[MOST][STEPS];
+static int worked[MOST];         /* how many steps of an edge are filled in */
+
+static void trace(int m, int NP, int q, double phr) {
+  ray o;
+  double up = anghoriz(angle[m], phr);
+  way[m][q].bin = -1;
+  if (up > HALF_PI) return;
+  refl(m, NP, up, H[m], 0, &o);
+  if (o.angle < 0 || o.angle > DEG * 35) return;
+  int i = nearest(o.angle * 4 / DEG);
+  way[m][q].bin = i; way[m][q].out = o.out; way[m][q].amp = o.amp; way[m][q].phase = o.phase - K * o.height * SINBIN[i];
+}
+
 /* everything that leaves edge m in the steps of its sweep, onto the pattern */
 static void sweep(int m, int NP, int steps, double L, double phip, double incl, double phr, double amp0, double phase0, int mustexit) {
-  ray o;
+  if (steps > STEPS) steps = STEPS;
   for (int q = 0; q < steps; q++) {
     double p;
     phr += -(DEG * .25);
+    if (q == worked[m]) { trace(m, NP, q, phr); worked[m]++; }
+    int i = way[m][q].bin;
+    if (i < 0 || (mustexit && !way[m][q].out)) continue;
     double mag = yutd(L, phip, incl, phr, UTD_MIN, &p);
-    if (mag < UTD_MIN) continue;
-    double up = anghoriz(angle[m], phr);
-    if (up > HALF_PI) continue;
-    refl(m, NP, up, H[m], phase0 - p, &o);
-    if ((mustexit && !o.out) || o.angle < 0 || o.angle > DEG * 35) continue;
-    int i = nearest(o.angle * 4 / DEG);
-    add(i, o.phase - K * o.height * SINBIN[i], o.amp * mag * amp0);
+    if (mag >= UTD_MIN) add(i, phase0 - p + way[m][q].phase, way[m][q].amp * mag * amp0);
   }
 }
 
@@ -202,7 +218,7 @@ EXPORT void run(int n, double step, double ant, double mhz, double epsr, double 
   int NP = 2, ne = 0;
   WAVE = 983.5712 / mhz; K = PI * 2 / WAVE; EPS = epsr; EPSI = -(sigma * 18000 / mhz);
   for (int i = 0; i < 182; i++) { E[i].r = E[i].i = 0; SINBIN[i] = sind_(i * DEG / 4); }
-  for (int i = 0; i < MOST; i++) D[i] = H[i] = slope[i] = angle[i] = launch[i] = ph0[i] = 0, edge[i] = 0;
+  for (int i = 0; i < MOST; i++) D[i] = H[i] = slope[i] = angle[i] = launch[i] = ph0[i] = 0, edge[i] = worked[i] = 0;
 
   /* keep the points that differ by an eighth of a wavelength from the last one kept, then flat ground out to 100,000 ft */
   D[1] = 0; H[1] = profile[0]; D[2] = step; H[2] = profile[1];
@@ -213,6 +229,8 @@ EXPORT void run(int n, double step, double ant, double mhz, double epsr, double 
     double dx = D[i] - D[i - 1], dy = H[i] - H[i - 1];
     slope[i] = dx == 0 ? 0 : dy / dx; angle[i] = atn4(dx, dy);
   }
+
+  TOP[NP] = H[NP]; for (int i = NP - 1; i > 0; i--) TOP[i] = H[i] > TOP[i + 1] ? H[i] : TOP[i + 1];
 
   /* one diffraction, at each edge the antenna can see */
   double top = H[1] + ant;
@@ -262,6 +280,7 @@ EXPORT void run(int n, double step, double ant, double mhz, double epsr, double 
     amp = cosd_(a * NORM) * SCALE;
     int gone = 0;
     for (int m = 2; m <= NP; m++) {
+      if (t >= 0 && now > TOP[m]) { double far = D[NP] - D[m - 1]; y = t * far + now; phase += K * (far / c); break; }
       double dx = D[m] - D[m - 1];
       y = t * dx + now;
       if (y > H[m]) phase += K * (dx / c);

@@ -246,10 +246,11 @@ def _trial():
     return 1.25 * min(out), 1.25 * max(out)                # slower with every core busy, and the slices of ground have to be cut
 
 
+# speed2.json: the engine got more than twice as fast after 0.9.9, so what was learned before (speed.json) no longer counts
 def speed():
     """Milliseconds for one engine run on one core, on easy and on mountainous ground, from this computer's own runs once there are some."""
     try:
-        v = sorted(json.loads((SAVED / "speed.json").read_text()))
+        v = sorted(json.loads((SAVED / "speed2.json").read_text()))
     except (OSError, ValueError):
         v = []
     if len(v) > 2:
@@ -260,10 +261,10 @@ def speed():
 
 def _learn(ms):
     try:
-        v = json.loads((SAVED / "speed.json").read_text())
+        v = json.loads((SAVED / "speed2.json").read_text())
     except (OSError, ValueError):
         v = []
-    _write(SAVED / "speed.json", json.dumps([*v, round(ms, 3)][-20:]))
+    _write(SAVED / "speed2.json", json.dumps([*v, round(ms, 3)][-20:]))
 
 
 def _write(path, text):
