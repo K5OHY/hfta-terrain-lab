@@ -13,7 +13,7 @@ on:
         type: boolean
         default: false
   pull_request:
-    paths: [desktop.py, setup.sh, "requirements*.txt", server.py, "terrain_lab/**", "tools/**", .github/workflows/desktop.yml]
+    paths: [desktop.py, setup.sh, "requirements*.txt", server.py, "terrain_lab/**", "tools/**", .github/workflows/desktop.yml, .github/workflows/desktop-build.yml]
 permissions:
   contents: read
 concurrency:
@@ -29,53 +29,14 @@ jobs:
       matrix:
         include:
           - {os: windows-latest, name: windows}
-          - {os: macos-15-intel, name: mac}
           - {os: ubuntu-22.04, name: linux}
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 40
-    env:
-      HFTA_PORTABLE: "1"
-      PYTHONUTF8: "1"
-    steps:
-      - uses: actions/checkout@v4
-        with: {persist-credentials: false}
-      - uses: actions/setup-python@v5
-        with: {python-version: "3.13"}
-      - name: Compiler
-        run: |
-          case "$RUNNER_OS" in
-            Linux) sudo apt-get update -q && sudo apt-get install -yq gfortran ;;
-            macOS)                                          # the machine has gfortran, under a name with its version
-              f=$(ls /usr/local/bin/gfortran-* /opt/homebrew/bin/gfortran-* 2>/dev/null | sort -V | tail -1 || true)
-              echo "found: $f"
-              if [ -n "$f" ]; then mkdir -p "$HOME/bin"; ln -sf "$f" "$HOME/bin/gfortran"; echo "$HOME/bin" >> "$GITHUB_PATH"; export PATH="$HOME/bin:$PATH"
-              else brew install gcc; fi ;;
-          esac
-          gfortran --version | head -1
-      - run: bash setup.sh
-      - name: Engine and area tests
-        env: {ENABLE_VERTICALS: "1"}      # test_planning also covers the antennas the app hides
-        run: |
-          PY=.venv/bin/python; [ -x .venv/Scripts/python.exe ] && PY=.venv/Scripts/python.exe
-          ls -l openhfta
-          $PY -m unittest -v test_area test_fixtures test_patterns test_planning
-      - name: Pack it
-        run: bash tools/desktop/build.sh
-      - name: Try the packed copy
-        run: |
-          APP=dist/HF-Terrain-Lab/HF-Terrain-Lab; [ -f "$APP.exe" ] && APP="$APP.exe"
-          du -sh dist/HF-Terrain-Lab
-          python tools/desktop/check.py "$APP"
-      - if: runner.os != 'Windows'                          # a tar keeps the program marked as runnable
-        run: tar -czf hf-terrain-lab.tar.gz -C dist HF-Terrain-Lab
-      - uses: actions/upload-artifact@v4
-        with:
-          name: hf-terrain-lab-${{ matrix.name }}
-          path: ${{ runner.os == 'Windows' && 'dist' || 'hf-terrain-lab.tar.gz' }}
-          retention-days: 14
+    uses: ./.github/workflows/desktop-build.yml
+    with: {os: "${{ matrix.os }}", name: "${{ matrix.name }}"}
+  build-mac:                                               # on its own, because its machine can take long to come
+    uses: ./.github/workflows/desktop-build.yml
+    with: {os: macos-15-intel, name: mac}
   apple-chip:
-    needs: build
-    if: ${{ !cancelled() }}
+    needs: build-mac
     runs-on: macos-latest
     timeout-minutes: 30
     steps:
@@ -91,7 +52,7 @@ jobs:
           pgrep -q oahd || softwareupdate --install-rosetta --agree-to-license
           tar -xzf hf-terrain-lab.tar.gz
           python tools/desktop/check.py HF-Terrain-Lab/HF-Terrain-Lab
-  # Windows and Linux go up as soon as they pass. GitHub is often short of Apple chip machines, so the release
+  # Windows and Linux go up as soon as they pass. GitHub is often short of Mac machines, so the release
   # starts with the previous version's Mac copy (the download links always point at the newest release), and
   # release-mac swaps in the new one once it has run on an Apple chip.
   release:
@@ -102,7 +63,7 @@ jobs:
       contents: write
     steps:
       - uses: actions/download-artifact@v4
-        with: {path: got}
+        with: {path: got, pattern: "hf-terrain-lab-[lw]*"}
       - name: Publish Windows and Linux
         env:
           GH_TOKEN: ${{ github.token }}
