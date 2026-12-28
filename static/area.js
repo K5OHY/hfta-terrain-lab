@@ -424,7 +424,7 @@ function popup(d, s, title) {
   water.hidden = true;
   saltAt(d, s).then((q) => saltNote(water, d, q), () => { /* the scores stand without it */ });
   way.dataset.at = `${s.lat},${s.lon}`; nearby(way);
-  e.append(g, water, way, el("div", "hud-at", `${s.lat.toFixed(5)}, ${s.lon.toFixed(5)} · ${s.ground_ft.toLocaleString()} ft`), el("small", "", "Click a direction to see its full charts."));
+  e.append(g, water, ...(s.summit ? [sotaPart(s.summit)] : []), way, el("div", "hud-at", `${s.lat.toFixed(5)}, ${s.lon.toFixed(5)} · ${s.ground_ft.toLocaleString()} ft`), el("small", "", "Click a direction to see its full charts."));
   return e;
 }
 
@@ -537,7 +537,32 @@ function topSpot(p) {
   if (!p.got?.length) return null;
   const s = p.got.reduce((a, b) => (score(b) > score(a) ? b : a)), k = Math.cos(p.top[0] * Math.PI / 180), y = (s.lat - p.top[0]) * 365223, x = (s.lon - p.top[1]) * 365223 * k, ft = Math.hypot(x, y);
   const way = ["north", "northeast", "east", "southeast", "south", "southwest", "west", "northwest"][Math.round((Math.atan2(x, y) * 180 / Math.PI + 360) / 45) % 8];
-  return { ...s, note: `The best of ${p.points || p.got.length} places tried in the activation zone${ft < 30 ? ", at the top" : `, about ${Math.round(ft / 10) * 10} ft ${way} of the top`}.` };
+  return { ...s, summit: p, note: `The best of ${p.points || p.got.length} places tried in the activation zone${ft < 30 ? ", at the top" : `, about ${Math.round(ft / 10) * 10} ft ${way} of the top`}.` };
+}
+/** What a summit is worth and who was there, in a drop-down, and where to read more. */
+function sotaPart(p) {
+  const e = el("div", "sota-part"), to = el("div", "sota-links"), q = p.stats;
+  if (q) {
+    const box = el("details"), g = el("dl"), row = (k, v) => g.append(el("dt", "", k), el("dd", "", v));
+    row("Points", q.points + (q.bonus ? `, plus ${q.bonus} seasonal bonus` : ""));
+    row("Activations", q.count ? q.count.toLocaleString() : "None yet");
+    if (q.last) row("Last one", new Date(q.last + "T12:00").toLocaleDateString([], { dateStyle: "medium" }) + (q.by ? `, ${q.by}` : ""));
+    box.open = store.get("stats") !== false;
+    box.ontoggle = () => store.set("stats", box.open);
+    box.append(el("summary", "", "SOTA stats"), g, el("small", "", "From SOTA's own list, up to a week old."));
+    e.append(box);
+  }
+  for (const [name, at, title] of [["SOTLAS", "https://sotl.as/summits/", "Map, photos, routes and spots"], ["SOTA page", "https://www.sotadata.org.uk/en/summit/", "The official page, with its activations"]]) {
+    const a = el("a", "", name); Object.assign(a, { href: at + p.id, target: "_blank", rel: "noopener", title }); to.append(a);
+  }
+  e.append(to); return e;
+}
+/** The card for a summit, with its best spot s once there is one. */
+function summitCard(d, p, s) {
+  if (s) return popup(d, s, topTitle(p));
+  const e = el("div", "hud");
+  e.append(el("h3", "", topTitle(p)), el("div", "", p.failed ? "Its activation zone couldn't be worked out." : bare(d) && p.rings ? "The outline is its activation zone. It's an estimate, so check your height there." : "Working out its activation zone…"), sotaPart(p));
+  return e;
 }
 const topTitle = (p) => `${p.name}, ${p.id}`;
 /** The summits, the best scoring first, then the ones still to be scored. */
@@ -547,7 +572,7 @@ function summits(d) {
   const R = ranked();
   $("by-summit").hidden = !R.length;
   $("summits").replaceChildren(...R.map(({ p, s }) => {
-    const card = () => { if (s) return popup(d, s, topTitle(p)); const e = el("div", "hud"); e.append(el("h3", "", topTitle(p)), el("div", "", p.failed ? "Its activation zone couldn't be worked out." : bare(d) && p.rings ? "The outline is its activation zone. It's an estimate, so check your height there." : "Working out its activation zone…")); return e; };
+    const card = () => summitCard(d, p, s);
     const m = L.marker(p.top || [p.lat, p.lon], { icon: L.divIcon({ className: "", html: '<div class="pin sota">▲</div>', iconSize: [22, 22] }), title: topTitle(p), zIndexOffset: 700 }).addTo(zones).bindPopup(card, { minWidth: 230 });
     if (s && tops1(d)) L.marker([s.lat, s.lon], { icon: L.divIcon({ className: "", html: '<div class="pin best1"></div>', iconSize: [14, 14] }), title: `Best spot on ${p.name}`, zIndexOffset: 800 }).addTo(zones).bindPopup(card, { minWidth: 230 });
     const zone = p.rings && L.polygon(p.rings, { pane: "zones", color: SOTA, weight: 2.5, fillOpacity: tops1(d) ? 0 : .12, bubblingMouseEvents: false }).addTo(zones).bindPopup(card, { minWidth: 230 });
@@ -571,6 +596,7 @@ async function showSummits(on) {
   if (!on || !d) { tops = null; say(""); if (d) draw(); else { zones.clearLayers(); $("by-summit").hidden = true; } return; }
   if (tops1(d)) {                                          // all of it came with the area
     tops = { id: d.id, list: d.zones }; draw();
+    api(`/api/area/${d.id}/summits`).then((j) => { for (const z of d.zones) z.stats = j.summits.find((p) => p.id === z.id)?.stats; }, () => { /* the scores and links stand without them */ });
     say(`${d.count > d.zones.length ? `The ${d.zones.length} highest of ${d.count} summits. ` : ""}The score is the best place in each activation zone. Zones are estimates, so check your height there.`);
     return;
   }
@@ -626,7 +652,7 @@ function look3(d, cells) {
   const L0 = leaders(d), on = d.targets.filter((t) => !to || t.id === to), many = on.length === 1 && on[0].ways;
   const pins = rated?.best ? [...rated.best.road.map((s, i) => [s, `Road ${i + 1}`, `Best by road ${i + 1}`, "road"]), ...rated.best.trail.map((s, i) => [s, `Trail ${i + 1}`, `Best on a trail ${i + 1}`, "trail"])]
     : [...L0.best.map((s, i) => [s, `Best ${i + 1}`, `Best spot ${i + 1}`, ""]), ...L0.worst.map((s, i) => [s, `Avoid ${i + 1}`, `Avoid ${i + 1}`, "bad"])];
-  const high = ranked().map(({ p, s }, i) => ({ shy: i > 7, lat: (tops1(d) && s) ? s.lat : (p.top || [p.lat])[0], lon: (tops1(d) && s) ? s.lon : p.top ? p.top[1] : p.lon, kind: "sota", text: `▲ ${p.name}${s ? `: ${sign(score(s))} dB` : ""}`, spot: s, title: topTitle(p) }));
+  const high = ranked().map(({ p, s }, i) => ({ shy: i > 7, lat: (tops1(d) && s) ? s.lat : (p.top || [p.lat])[0], lon: (tops1(d) && s) ? s.lon : p.top ? p.top[1] : p.lon, kind: "sota", summit: p, text: `▲ ${p.name}${s ? `: ${sign(score(s))} dB` : ""}`, spot: s, title: topTitle(p) }));
   const rest = pins.map(([s, n, title, kind]) => ({ lat: s.lat, lon: s.lon, kind, text: `${n}: ${sign(score(s))} dB`, spot: s, title, shy: kind === "bad" && high.length > 0 }));
   return { cells, patches: d.zones && zoneCells(d), pins: [...rest.filter((p) => !p.shy), ...high, ...rest.filter((p) => p.shy)],
   // the US population lies many ways: the ones that count for a tenth or more
@@ -810,8 +836,8 @@ $("open3d").onclick = async () => {
   $("note3d").textContent = "Building the 3D view…";
   $("scores3d").checked = land; $("sat3d").checked = false;
   try {
-    const m = await import("/static/area3d.js?v=10");
-    const v = await m.open($("view3d"), d, { color, sota: SOTA, ...look3(d, shown), keep: $("comp"), turn: turned, label: (q) => (bare(d) ? `${Math.round(q.m * 3.28084).toLocaleString()} ft` : q.db === null ? "Working…" : `About ${sign(q.db)} dB`), pick: (q) => { if (q.spot) { asking++; info3d(popup(d, q.spot, q.title)); last3d = { s: q.spot, title: q.title }; } else { last3d = null; ask3d(d, q); } } });
+    const m = await import("/static/area3d.js?v=11");
+    const v = await m.open($("view3d"), d, { color, sota: SOTA, ...look3(d, shown), keep: $("comp"), turn: turned, label: (q) => (bare(d) ? `${Math.round(q.m * 3.28084).toLocaleString()} ft` : q.db === null ? "Working…" : `About ${sign(q.db)} dB`), pick: (q) => { if (q.spot) { asking++; info3d(popup(d, q.spot, q.title)); last3d = { s: q.spot, title: q.title }; } else if (q.summit) { asking++; info3d(summitCard(d, q.summit, null)); } else { last3d = null; ask3d(d, q); } } });
     if (no !== opening) { v.free(); return; }
     view3d = v;
     globe(d);

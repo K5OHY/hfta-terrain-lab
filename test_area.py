@@ -404,11 +404,13 @@ class Parks(unittest.TestCase):
 
     def test_sota_and_wwff_lists(self):
         sota = parks.read_sota(b"""SOTA Summits List (Date=27/12/2026)
-SummitCode,AssociationName,RegionName,SummitName,AltM,AltFt,GridRef1,GridRef2,Longitude,Latitude,Points,BonusPoints,ValidFrom,ValidTo
-W0/AA-001,USA - Test,Test,"Tall, Peak",2000,6562,-105,40,-105,40,10,0,01/01/2020,31/12/2099
-W0/AA-002,USA - Test,Test,Gone,2000,6562,-105,40,-105,40,10,0,01/01/2010,31/12/2015
+SummitCode,AssociationName,RegionName,SummitName,AltM,AltFt,GridRef1,GridRef2,Longitude,Latitude,Points,BonusPoints,ValidFrom,ValidTo,ActivationCount,ActivationDate,ActivationCall
+W0/AA-001,USA - Test,Test,"Tall, Peak",2000,6562,-105,40,-105,40,10,3,01/01/2020,31/12/2099,33,14/12/2026,K5OHY
+W0/AA-003,USA - Test,Test,New,2000,6562,-105,40,-105,40,8,0,01/01/2020,31/12/2099,0,,
+W0/AA-002,USA - Test,Test,Gone,2000,6562,-105,40,-105,40,10,0,01/01/2010,31/12/2015,0,,
 """)
-        self.assertEqual(sota, {"W0/AA-001": ("Tall, Peak", "USA - Test", 40, -105, 2000)})
+        self.assertEqual(sota, {"W0/AA-001": ("Tall, Peak", "USA - Test", 40, -105, 2000, {"points": 10, "bonus": 3, "count": 33, "last": "2026-12-14", "by": "K5OHY"}),
+                                "W0/AA-003": ("New", "USA - Test", 40, -105, 2000, {"points": 8, "bonus": 0, "count": 0, "last": None, "by": ""})})
         wwff = parks.read_wwff(b"reference,status,name,program,latitude,longitude\nDLFF-0001,active,Forest,DLFF,48.9,13.4\nDLFF-0002,deleted,Old,DLFF,48,13\nDLFF-0003,active,Nowhere,DLFF,-,-\n")
         self.assertEqual(wwff, {"DLFF-0001": ("Forest", "DLFF", 48.9, 13.4, None)})
         self.assertEqual([parks.number(q) for q in ("w0/aa-001", "dlff-0001")], ["W0/AA-001", "DLFF-0001"])

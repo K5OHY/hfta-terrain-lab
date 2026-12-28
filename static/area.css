@@ -145,6 +145,15 @@ button.tag3d { cursor: pointer; }
 .hud .near { margin: 6px 0; }
 .hud .near:empty { display: none; }
 .hud small { color: var(--muted); }
+.sota-part { margin: 8px 0; }
+.hud > div + .sota-part { padding-top: 8px; border-top: 1px solid #5ec8d840; }
+.hud > .salt[hidden] + .sota-part { padding-top: 0; border-top: 0; }
+.sota-part summary { cursor: pointer; font-weight: 600; }
+.sota-part dl { display: grid; grid-template-columns: auto 1fr; gap: 2px 14px; margin: 5px 0 2px; }
+.sota-part dt { color: var(--muted); }
+.sota-part dd { margin: 0; text-align: right; }
+.hud .sota-links a { color: var(--accent); }
+.sota-links { display: flex; flex-wrap: wrap; gap: 4px 18px; margin-top: 6px; }
 .ways { list-style: none; margin: 8px 0; padding: 6px 0; border-block: 1px solid #5ec8d833; }
 .area-page .ways a { display: grid; grid-template-columns: minmax(0, 1fr) 96px 44px; gap: 8px; align-items: center; min-height: 27px; margin: 0 -4px; padding: 0 4px; border-radius: 3px; color: var(--text); font-size: 13px; line-height: 1.2; text-decoration: none; }
 .ways small { font: 12px var(--mono); }

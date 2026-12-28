@@ -386,8 +386,9 @@ def area_salt(key: str, lat: float = Query(..., ge=-90, le=90), lon: float = Que
 
 @app.get("/api/area/{key}/summits")
 def area_summits(key: str):
-    """The SOTA summits in a finished area. Each one's activation zone comes from /api/park."""
-    found, count = _parks(parks.summits, _area(area.load, key)["ring"])
+    """The SOTA summits in a finished area, with their stats. Each one's activation zone comes from /api/park, or from the area itself in SOTA mode."""
+    d = _area(area.load, key)
+    found, count = _parks(lambda r: parks.summits(r, sota.MOST if d["mode"] == sota.MODE else 60), d["ring"])
     return {"summits": found, "count": count}
 
 
