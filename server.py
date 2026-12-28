@@ -219,8 +219,9 @@ class AreaSettings(BaseModel):
     park: str = Field("", max_length=16)                    # or the number of a park or summit, for its own outline
     band: str = "20m"
     height_ft: float = Field(30, ge=6, le=200)
-    regions: list[str] = Field(..., min_length=1, max_length=8)
+    regions: list[str] = Field([], max_length=8)
     detail: str = "normal"
+    mode: str = "full"                                      # what to make: one of area.MODES
     name: str = Field("", max_length=80)
 
 
@@ -249,7 +250,7 @@ def _area_plan(s: AreaSettings):
         ring, park = [list(q) for q in s.ring], None
     else:
         raise HTTPException(400, "Draw an area first.")
-    return _area(area.check, ring, s.band, s.height_ft, s.regions, s.detail, BANDS[s.band], park)
+    return _area(area.check, ring, s.band, s.height_ft, s.regions, s.detail, BANDS[s.band], park, s.mode)
 
 
 def _park(key):
@@ -284,7 +285,7 @@ def park_shape(key: str):
 def area_check(s: AreaSettings):
     """How many spots, how far apart and about how long, before anything runs."""
     p = _area_plan(s)
-    return {k: p[k] for k in ("km2", "spacing_m", "points", "seconds", "times", "finer", "skip", "missing", "cores")}
+    return {k: p[k] for k in ("mode", "km2", "spacing_m", "points", "seconds", "times", "finer", "skip", "missing", "cores")}
 
 
 @app.post("/api/area")

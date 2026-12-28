@@ -34,6 +34,8 @@ BLOCKED = -12.0                         # a direction hidden behind a mountain c
 SPACINGS = [10, 15, 20, 30, 45, 60, 90, 120, 180, 250, 400]     # meters between points
 DETAIL = {"quick": 4000, "normal": 15000, "fine": 60000, "ultra": 500000}      # most points for each choice
 FINEST = {"quick": 20, "normal": 10, "fine": 10, "ultra": 10}
+MODES = ("full", "map")                 # score the whole area, or only make its 3D map, without the engine
+SHARP_KM = 30                           # a 3D map only shows the finer elevation on areas up to about this wide
 SHARP = "ultra"                         # the choice that also reads the finer elevation, where there is one
 MAX_KM2 = 2600.0                        # about 1,000 square miles
 MAX_BOX_KM2 = 8000.0                    # and of the box around it, for a park in pieces
@@ -178,8 +180,10 @@ def _shown(t):
     return out
 
 
-def check(ring, band, height_ft, wanted, detail, mhz, park=None):
-    """Everything about a run that is known before it starts. park: the number of the park whose outline this is."""
+def check(ring, band, height_ft, wanted, detail, mhz, park=None, mode="full"):
+    """Everything about a run that is known before it starts. park: the number of the park whose outline this is. mode: one of MODES."""
+    if mode not in MODES:
+        raise AreaError("Unknown kind of map.")
     if not ring or any(len(r) < 3 or not all(math.isfinite(v) for p in r for v in p) for r in rings(ring)):
         raise AreaError("Draw an area first.")
     w, s, e, n = bounds(ring)
@@ -196,6 +200,9 @@ def check(ring, band, height_ft, wanted, detail, mhz, park=None):
         raise AreaError("That area is too small. Draw a box at least 70 feet across.")
     if detail not in DETAIL:
         raise AreaError("Unknown detail setting.")
+    if mode == "map":                                      # nothing is scored, so there are no spots, targets or times
+        return {"mode": mode, "km2": km2, "spacing_m": None, "nx": 0, "ny": 0, "points": 0, "targets": [], "missing": [], "skip": [], "cores": workers(),
+                "mhz": mhz, "band": band, "height_ft": height_ft, "detail": detail, "ring": ring, "park": park, "seconds": None, "times": None, "finer": None}
     T, missing = targets((s + n) / 2, (w + e) / 2, band, wanted)
     if not T:
         raise AreaError("There's no signal data from here to the places you picked on this band. Pick another place or band.")
@@ -209,7 +216,7 @@ def check(ring, band, height_ft, wanted, detail, mhz, park=None):
     k = times[detail]["points"]
     if k == 0:
         raise AreaError("That area is too thin to analyze. Draw a wider one.")
-    return {"km2": km2, "spacing_m": sp, "nx": nx, "ny": ny, "points": k, "targets": T, "missing": missing, "skip": [x for x in wanted if x not in [t["id"] for t in T]], "cores": cores,
+    return {"mode": mode, "km2": km2, "spacing_m": sp, "nx": nx, "ny": ny, "points": k, "targets": T, "missing": missing, "skip": [x for x in wanted if x not in [t["id"] for t in T]], "cores": cores,
             "mhz": mhz, "band": band, "height_ft": height_ft, "detail": detail, "ring": ring, "park": park,
             "seconds": times[detail]["seconds"], "times": times,
             "finer": ground.sharp_here((s + n) / 2, (w + e) / 2) if detail == SHARP else None}
@@ -368,6 +375,8 @@ def spot(d, lat, lon, run=None):
     if not (s - .1 * (n - s) <= lat <= n + .1 * (n - s) and w - .1 * (e - w) <= lon <= e + .1 * (e - w)):
         raise AreaError("That place is outside this area.")
     ids = [t["id"] for t in d["targets"]]
+    if not ids:
+        raise AreaError("This is a 3D map without scores.")
     T, _ = targets((s + n) / 2, (w + e) / 2, d["band"], ids)
     if [t["id"] for t in T] != ids:
         raise AreaError("This area was made with an older version. Run it again to score more spots.")
@@ -458,7 +467,7 @@ class Job:
 
     def _run(self):
         try:
-            self._work()
+            (self._map if self.plan["mode"] == "map" else self._work)()
             self.status = "stopped" if self.stop.is_set() else "done"
         except (AreaError, ground.NotReached) as e:
             self.status, self.error = "failed", str(e)
@@ -473,6 +482,32 @@ class Job:
                 save(self.state())
             except OSError as e:
                 self.message = f"Finished, but it couldn't be saved: {e}"
+
+    def _map(self):
+        """Only the land, for the 3D map: gets the elevation its view will ask for (it stays on this computer) and says where it's from."""
+        ring = self.plan["ring"]
+        w, s, e, n = _margin(bounds(ring))
+        wide = max((e - w) * math.cos(math.radians((s + n) / 2)), n - s) * 111.32
+        tell = lambda a, b: setattr(self, "message", f"Getting the elevation, part {a} of {b}")
+        G = None
+        if wide <= SHARP_KM and ground.sharp_here((s + n) / 2, (w + e) / 2):
+            try:
+                G = ground.Ground(w, s, e, n, pad=200, progress=tell, sharp=True)
+            except ground.NotReached:                      # the coarser map will do for a picture
+                pass
+        G = G or ground.Ground(w, s, e, n, pad=200, progress=tell)
+        w, s, e, n = bounds(ring)
+        lat, lon = (a.ravel() for a in np.meshgrid(np.linspace(s, n, 200), np.linspace(w, e, 200), indexing="ij"))
+        use = inside(ring, lat, lon)
+        if not use.any():                                  # thinner than these points are apart
+            use[:] = True
+        r, c = G.index(lat[use], lon[use])
+        src, z = G.src[r, c], G.at(lat[use], lon[use])
+        with self.lock:
+            self.result["sources"] = [{"id": k, **ground.SOURCES[k], "share": round(float((src == i).mean()), 3)} for i, k in enumerate(ground.ORDER) if (src == i).any()]
+            self.result["ground_ft"] = {"low": round(float(z.min()) * engine.FT_PER_M), "high": round(float(z.max()) * engine.FT_PER_M)}
+            if G.fine is not None:
+                self.result["sharp"] = round(float(G.sharp[r * ground.SHARP + 1, c * ground.SHARP + 1].mean()), 3)
 
     def _work(self):
         p, T = self.plan, self.plan["targets"]
@@ -586,7 +621,7 @@ class Job:
             out = {"id": self.id, "name": self.name, "status": self.status, "message": self.message, "error": self.error,
                    "done": self.done, "points": p["points"], "seconds": self.took or round(time.time() - self.started, 1),
                    "made": int(self.started), "version": MODEL_VERSION, "bounds": bounds(p["ring"]),
-                   **{k: p[k] for k in ("ring", "park", "km2", "spacing_m", "nx", "ny", "band", "mhz", "height_ft", "detail", "missing", "cores")},
+                   **{k: p[k] for k in ("mode", "ring", "park", "km2", "spacing_m", "nx", "ny", "band", "mhz", "height_ft", "detail", "missing", "cores")},
                    "work": work(self.done, directions(p["targets"])),
                    "targets": [_shown(t) for t in p["targets"]], **self.result}
             if cells and self.score is not None:           # tenths of a dB, null where nothing is scored
@@ -613,8 +648,16 @@ def load(key):
         d = json.loads(_file(key).read_text(encoding="utf-8"))
     except (OSError, ValueError):
         raise AreaError("No such area.")
+    d.setdefault("mode", "full")                           # areas saved before there was a choice
     d.setdefault("work", work(d["points"], len(d["targets"])))      # areas saved before this was counted
     return d
+
+
+def _margin(box):
+    """The edges of the 3D view: a little land around the area."""
+    w, s, e, n = box
+    mx, my = .08 * (e - w), .08 * (n - s)
+    return w - mx, s - my, e + mx, n + my
 
 
 def heights(d, most=1000, box=None):
@@ -631,8 +674,7 @@ def heights(d, most=1000, box=None):
         if max((e - w) * math.cos(math.radians(y)), n - s) * 111.32 > BLOCK_KM:
             raise AreaError("This area is too long and thin for a square 3D print.")
     else:
-        mx, my = .08 * (e - w), .08 * (n - s)
-        w, s, e, n = w - mx, s - my, e + mx, n + my
+        w, s, e, n = _margin((w, s, e, n))
     k = math.cos(math.radians((s + n) / 2))
     wide, high = (e - w) * 111320 * k, (n - s) * 111320
     sharp = bool(d.get("sharp")) and max(wide, high) / most < 30       # the finer map wouldn't show in a view coarser than the usual one
@@ -664,7 +706,8 @@ def saved():
             continue
         try:
             d = json.loads(f.read_text(encoding="utf-8"))
-            out.append({k: d[k] for k in ("id", "name", "made", "km2", "band", "height_ft", "bounds")} | {"best": d["best"][0]["db"]})
-        except (OSError, ValueError, KeyError, IndexError):
+            out.append({k: d[k] for k in ("id", "name", "made", "km2", "band", "height_ft", "bounds")}
+                       | {"mode": d.get("mode", "full"), "best": d["best"][0]["db"] if d.get("best") else None})
+        except (OSError, ValueError, KeyError):
             continue
     return out
