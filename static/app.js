@@ -1302,7 +1302,7 @@ async function init() {
   // a pasted result link (new #lat=…&ant=…) in an open tab: start again from it
   window.addEventListener("hashchange", () => { if (/(^#|&)(lat|ant|band)=/.test(location.hash)) location.reload(); });
   options = await (await fetch("/api/options")).json();
-  $("area-open").hidden = !options.area;                 // only the copy on your own computer can do whole areas
+  $("pages").hidden = !options.area;                 // only the copy on your own computer can do whole areas
   $("home-open").hidden = $("intro-home").hidden = !!options.area;   // so the website says where to get that copy
   $("home-open").onclick = () => $("run-home").showModal();
   $("home-open2").onclick = () => { $("intro").close(); $("run-home").showModal(); };

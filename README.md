@@ -18,9 +18,15 @@ Check all 72 directions at once. Bars pointing outward mean the land helps that 
 
 ![Every direction around the same spot, with the best and weakest directions listed](docs/every-direction.jpg)
 
+## 3D maps of any land
+
+Draw a box anywhere in the world, or pick a park or summit, and turn its hills around in 3D with the satellite photo on them. **Just the 3D map** is usually ready in under a minute. **3D map with signal scores** also shows where your signal does best. This part runs on [your own computer](#run-it-on-your-own-computer): Windows, Mac or Linux.
+
+![The Grand Canyon in 3D, drawn with the satellite photo](static/hello-3d.jpg)
+
 ## Where should you set up?
 
-**Analyze an area** scores every spot in an area you draw, anywhere in the world, or in a park or summit you pick by its POTA, WWFF or SOTA number or its name, and marks the best and worst places, along with any SOTA summits there and their activation zones. Pick how closely to look, from Quick to Ultra fine, and it tells you how long each one will take. It uses all of your computer's processor cores, so this part runs on [your own computer](#run-it-on-your-own-computer): Windows, Mac or Linux.
+**3D map with signal scores** scores every spot in an area you draw, anywhere in the world, or in a park or summit you pick by its POTA, WWFF or SOTA number or its name, and marks the best and worst places, along with any SOTA summits there and their activation zones. Pick how closely to look, from Quick to Ultra fine, and it tells you how long each one will take. It uses all of your computer's processor cores.
 
 ![84 square miles of the Guadalupe Mountains, 27,048 spots scored in Fine mode in about 3 minutes](docs/area-map.jpg)
 
@@ -59,7 +65,7 @@ See [ACCURACY.md](ACCURACY.md) for what has and hasn't been verified, and [BASEL
 
 ## Run it on your own computer
 
-This gets you everything above, including **Analyze an area**. There is nothing else to install. You need an internet connection for the maps.
+This gets you everything above, including the **3D maps**. There is nothing else to install. You need an internet connection for the maps.
 
 **Windows**
 
@@ -83,7 +89,7 @@ If it says "Bad CPU type", your Mac has an Apple chip and needs Apple's free Ros
 cd ~ && curl -L https://github.com/K5OHY/hfta-terrain-lab/releases/latest/download/HF-Terrain-Lab-Linux.tar.gz | tar xz && ./HF-Terrain-Lab/HF-Terrain-Lab
 ```
 
-Your browser opens the app by itself. Click **Analyze an area** at the top to score a whole area. Leave the black window open while you use it, and close it to stop. Next time, on a Mac or Linux, run `~/HF-Terrain-Lab/HF-Terrain-Lab`. Finished areas are saved, so you can open them again later.
+Your browser opens the app by itself. It starts on the 3D maps; **One spot** at the top has the full charts for one antenna. Leave the black window open while you use it, and close it to stop. Next time, on a Mac or Linux, run `~/HF-Terrain-Lab/HF-Terrain-Lab`. Finished areas are saved, so you can open them again later.
 
 ### Update to the newest version
 
