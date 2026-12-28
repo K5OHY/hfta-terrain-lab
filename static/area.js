@@ -522,7 +522,7 @@ for (const id of ["rated", "rated3d"]) $(id).onchange = () => showRated($(id).ch
 
 // ------------------------------------------------------------------ SOTA summits in the area
 map.createPane("zones").style.zIndex = 440;                // over the colors, under the trails and spots
-const zones = L.layerGroup().addTo(map), PINK = "#ff9ddb";
+const zones = L.layerGroup().addTo(map), SOTA = getComputedStyle(document.body).getPropertyValue("--sota").trim();
 let tops = null, topNo = 0;                                // {id: the area's, list: [{id, name, high_m, lat, lon, rings, got: scored places in its zone}]}
 /** Up to nine places spread over an activation zone, its top first. */
 function placesIn(p) {
@@ -547,10 +547,10 @@ function summits(d) {
   const R = ranked();
   $("by-summit").hidden = !R.length;
   $("summits").replaceChildren(...R.map(({ p, s }) => {
-    const card = () => { if (s) return popup(d, s, topTitle(p)); const e = el("div", "hud"); e.append(el("h3", "", topTitle(p)), el("div", "", p.failed ? "Its activation zone couldn't be worked out." : bare(d) && p.rings ? "The pink outline is its activation zone. It's an estimate, so check your height there." : "Working out its activation zone…")); return e; };
+    const card = () => { if (s) return popup(d, s, topTitle(p)); const e = el("div", "hud"); e.append(el("h3", "", topTitle(p)), el("div", "", p.failed ? "Its activation zone couldn't be worked out." : bare(d) && p.rings ? "The outline is its activation zone. It's an estimate, so check your height there." : "Working out its activation zone…")); return e; };
     const m = L.marker(p.top || [p.lat, p.lon], { icon: L.divIcon({ className: "", html: '<div class="pin sota">▲</div>', iconSize: [22, 22] }), title: topTitle(p), zIndexOffset: 700 }).addTo(zones).bindPopup(card, { minWidth: 230 });
     if (s && tops1(d)) L.marker([s.lat, s.lon], { icon: L.divIcon({ className: "", html: '<div class="pin best1"></div>', iconSize: [14, 14] }), title: `Best spot on ${p.name}`, zIndexOffset: 800 }).addTo(zones).bindPopup(card, { minWidth: 230 });
-    const zone = p.rings && L.polygon(p.rings, { pane: "zones", color: PINK, weight: 2.5, fillOpacity: tops1(d) ? 0 : .12, bubblingMouseEvents: false }).addTo(zones).bindPopup(card, { minWidth: 230 });
+    const zone = p.rings && L.polygon(p.rings, { pane: "zones", color: SOTA, weight: 2.5, fillOpacity: tops1(d) ? 0 : .12, bubblingMouseEvents: false }).addTo(zones).bindPopup(card, { minWidth: 230 });
     const li = el("li"), b = el("button"), t = el("span");
     t.append(p.name, el("small", "", `${p.id}, ${Math.round(p.high_m * 3.28084).toLocaleString()} ft`));
     b.append(el("span", "pin sota", "▲"), t, el("span", "db", s ? `${sign(score(s))}${off(s)} dB` : p.failed ? "–" : bare(d) && p.rings ? "" : "…"));
@@ -810,8 +810,8 @@ $("open3d").onclick = async () => {
   $("note3d").textContent = "Building the 3D view…";
   $("scores3d").checked = land; $("sat3d").checked = false;
   try {
-    const m = await import("/static/area3d.js?v=9");
-    const v = await m.open($("view3d"), d, { color, ...look3(d, shown), keep: $("comp"), turn: turned, label: (q) => (bare(d) ? `${Math.round(q.m * 3.28084).toLocaleString()} ft` : q.db === null ? "Working…" : `About ${sign(q.db)} dB`), pick: (q) => { if (q.spot) { asking++; info3d(popup(d, q.spot, q.title)); last3d = { s: q.spot, title: q.title }; } else { last3d = null; ask3d(d, q); } } });
+    const m = await import("/static/area3d.js?v=10");
+    const v = await m.open($("view3d"), d, { color, sota: SOTA, ...look3(d, shown), keep: $("comp"), turn: turned, label: (q) => (bare(d) ? `${Math.round(q.m * 3.28084).toLocaleString()} ft` : q.db === null ? "Working…" : `About ${sign(q.db)} dB`), pick: (q) => { if (q.spot) { asking++; info3d(popup(d, q.spot, q.title)); last3d = { s: q.spot, title: q.title }; } else { last3d = null; ask3d(d, q); } } });
     if (no !== opening) { v.free(); return; }
     view3d = v;
     globe(d);
