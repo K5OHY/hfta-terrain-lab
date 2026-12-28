@@ -1119,6 +1119,39 @@ function renderPins() {
   });
 }
 
+const drawPins = () => { drawPattern(); drawTerrain(); drawScore(); drawAnswer(); renderPins(); };
+/** A result as it is kept for comparing. at: say where it is, for telling spots apart. */
+function pinOf(d, at = false) {
+  const R = d.req, hs = d.heights_ft.slice().sort((a, b) => a - b).map(fmtLen).join(" & ");
+  const where = R.src === "map" ? `${R.brg}° ${compassName(R.brg)}` : R.profile_name;
+  return { label: `${at ? `${R.lat.toFixed(4)}, ${R.lon.toFixed(4)}: ` : ""}${d.label} ${hs} ${u()}, ${R.band.toUpperCase()}, ${where}`, gain: d.gain.slice(), req: structuredClone(R),
+    land: { d_m: d.profile.d_m.slice(), h_m: d.profile.h_m.slice() }, horizon: d.summary.horizon_deg,
+    core: d.summary.core_peak, full: d.summary.full_peak, fom: d.aoa && d.aoa.fom_terrain_dbi, fomRegion: d.aoa && d.aoa.region, fomBand: R.band };
+}
+// "Compare" on the 3D maps opens a spot here with the earlier ones as vs=lat,lon;lat,lon. Those are saved for comparing, with the same setup.
+const earlier = () => (new URLSearchParams(location.hash.slice(1)).get("vs") || "").split(";").map((t) => t.split(",").map(Number))
+  .filter((p) => p.length === 2 && p.every(Number.isFinite) && Math.abs(p[0]) <= 85 && Math.abs(p[1]) <= 180).slice(-3);
+const samePlace = (R, [lat, lon]) => R.src === "map" && Math.abs(R.lat - lat) < 2e-5 && Math.abs(R.lon - lon) < 2e-5;
+async function saveEarlier(spots) {
+  const R = snapshot(), missing = spots.filter((p) => !pins.some((q) => samePlace(q.req, p)));
+  const got = await Promise.all(missing.map(async ([lat, lon]) => {
+    const req = { ...R, lat, lon }, r = await fetch("/api/analyze", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload(req)) });
+    const d = await r.json();
+    if (!r.ok) throw new Error(apiError(d.detail));
+    return pinOf({ ...d, req }, true);
+  })).catch((e) => { showError(`The earlier spot couldn't be compared. ${e.message}`); return []; });
+  pins.push(...got);
+  if (got.length && last) drawPins();
+}
+/** A compare link in a tab that's already open: keep the setup and what's saved, save the spot shown now, and go to the new one. */
+function compareHere(spots) {
+  const p = new URLSearchParams(location.hash.slice(1)), lat = +p.get("lat"), lon = +p.get("lon");
+  if (last && spots.some((q) => samePlace(last.req, q)) && !pins.some((q) => samePlace(q.req, [last.req.lat, last.req.lon]))) pins.push(pinOf(last, true));
+  pins = pins.filter((q) => !samePlace(q.req, [lat, lon]));
+  setLocation(lat, lon, true, true);
+  saveEarlier(spots);
+}
+
 // ------------------------------------------------------------------ .PRO upload
 function srcBox() {
   $("src-map").hidden = S.src !== "map";
@@ -1296,11 +1329,15 @@ async function init() {
       target.scrollIntoView({ behavior: "smooth", block: "start" });
     }
   }));
-  const fromLink = /(^#|&)lat=/.test(location.hash);
+  const fromLink = /(^#|&)lat=/.test(location.hash), vs = earlier();
   readHash();
   setupWorkbench(fromLink);
   // a pasted result link (new #lat=…&ant=…) in an open tab: start again from it
-  window.addEventListener("hashchange", () => { if (/(^#|&)(lat|ant|band)=/.test(location.hash)) location.reload(); });
+  window.addEventListener("hashchange", () => {
+    const spots = earlier();
+    if (spots.length && last && S.src === "map" && /(^#|&)lat=.*&lon=/.test(location.hash)) compareHere(spots);
+    else if (/(^#|&)(lat|ant|band)=/.test(location.hash)) location.reload();
+  });
   options = await (await fetch("/api/options")).json();
   $("pages").hidden = !options.area;                 // only the copy on your own computer can do whole areas
   $("home-open").hidden = $("intro-home").hidden = !!options.area;   // so the website says where to get that copy
@@ -1411,16 +1448,7 @@ async function init() {
   };
 
 
-  $("pin").onclick = () => {
-    if (!last) return;
-    const R = last.req;
-    const hs = last.heights_ft.slice().sort((a, b) => a - b).map(fmtLen).join(" & ");
-    const where = R.src === "map" ? `${R.brg}° ${compassName(R.brg)}` : R.profile_name;
-    pins.push({ label: `${last.label} ${hs} ${u()}, ${R.band.toUpperCase()}, ${where}`, gain: last.gain.slice(), req: structuredClone(R),
-      land: { d_m: last.profile.d_m.slice(), h_m: last.profile.h_m.slice() }, horizon: last.summary.horizon_deg,
-      core: last.summary.core_peak, full: last.summary.full_peak, fom: last.aoa && last.aoa.fom_terrain_dbi, fomRegion: last.aoa && last.aoa.region, fomBand: R.band });
-    drawPattern(); drawTerrain(); drawScore(); drawAnswer(); renderPins();
-  };
+  $("pin").onclick = () => { if (last) { pins.push(pinOf(last)); drawPins(); } };
   $("sweep-go").onclick = runSweep;
   bindSweepDisc();
   $("long-path").onclick = toggleLongPath;
@@ -1460,6 +1488,7 @@ async function init() {
   kindUI();
   buildHeights();
   schedule(0);
+  if (vs.length && S.src === "map") saveEarlier(vs);
   if (linkedVert) {
     askVertical();
     $("vert-go").addEventListener("click", () => { S.hs = linkedVert.hs; S.nr = linkedVert.nr; fitVertical(); buildHeights(); schedule(0); }, { once: true });

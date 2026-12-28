@@ -368,6 +368,24 @@ function labLink(d, s, t) {
   const p = new URLSearchParams({ lat: s.lat, lon: s.lon, brg: t.deg, ant: "dipole", band: d.band, h: d.height_ft, region: t.id === "POP" ? "US" : t.id });
   return "/#" + p;
 }
+/** Ways to open a clicked spot in "One spot": all share one tab, and once a spot was opened, the next can be compared with it. */
+let opened = [];                                           // the last spots opened there, [lat, lon]
+try { opened = JSON.parse(sessionStorage.getItem("hfta.opened")) || []; } catch { /* private mode */ }
+function openSpot(d, s) {
+  const e = el("div", "open-spot"), here = [+(+s.lat).toFixed(5), +(+s.lon).toFixed(5)], before = opened.filter((p) => p.join() !== here.join()).slice(-3);
+  const t = d.targets?.find((q) => q.id === to) || d.targets?.[0], url = s.each && t ? labLink(d, s, t) : "/#" + new URLSearchParams({ lat: here[0], lon: here[1] });
+  const link = (text, vs, main) => {
+    const a = el("a", "btn small" + (main ? " primary" : ""), text);
+    a.href = url + (vs.length ? "&vs=" + vs.map((p) => p.join()).join(";") : ""); a.target = "one-spot";
+    a.onclick = () => {
+      opened = [...vs, here]; try { sessionStorage.setItem("hfta.opened", JSON.stringify(opened)); } catch { /* private mode */ }
+    };
+    return a;
+  };
+  if (before.length) e.append(link(before.length > 1 ? `Compare with your last ${before.length} spots` : "Compare with your last spot", before, true));
+  e.append(link(before.length ? "Open on its own" : "Open in HF Terrain Lab", [], !before.length));
+  return e;
+}
 const off = (s) => (s.off_db ? ` ±${s.off_db}` : "");
 /** What salt water close to a spot does for a vertical, asked once for each spot. */
 const salts = new Map();
@@ -398,11 +416,10 @@ function saltNote(box, d, q) {
 }
 /** The card for a place on a map without scores. */
 function heightCard(d, lat, lon, m) {
-  const e = el("div", "hud"), big = el("div", "hud-big"), a = el("a", "", "Check this spot's signal");
+  const e = el("div", "hud"), big = el("div", "hud-big");
   big.append(el("b", "", Math.round(m * 3.28084).toLocaleString()), document.createTextNode(" ft above sea level"));
-  a.href = "/#" + new URLSearchParams({ lat: lat.toFixed(6), lon: lon.toFixed(6) }); a.target = "_blank";
   const way = el("div", "near"); way.dataset.at = `${lat},${lon}`; nearby(way);
-  e.append(el("h3", "", "This spot"), big, way, el("div", "hud-at", `${lat.toFixed(5)}, ${lon.toFixed(5)}`), a);
+  e.append(el("h3", "", "This spot"), big, way, el("div", "hud-at", `${lat.toFixed(5)}, ${lon.toFixed(5)}`), openSpot(d, { lat, lon }));
   return e;
 }
 /** The card for one spot: its score toward each part of the world, as meters that fill left (hurts) or right (helps) of the middle. */
@@ -424,7 +441,7 @@ function popup(d, s, title) {
   water.hidden = true;
   saltAt(d, s).then((q) => saltNote(water, d, q), () => { /* the scores stand without it */ });
   way.dataset.at = `${s.lat},${s.lon}`; nearby(way);
-  e.append(g, water, ...(s.summit ? [sotaPart(s.summit)] : []), way, el("div", "hud-at", `${s.lat.toFixed(5)}, ${s.lon.toFixed(5)} · ${s.ground_ft.toLocaleString()} ft`), el("small", "", "Click a direction to see its full charts."));
+  e.append(g, water, ...(s.summit ? [sotaPart(s.summit)] : []), way, el("div", "hud-at", `${s.lat.toFixed(5)}, ${s.lon.toFixed(5)} · ${s.ground_ft.toLocaleString()} ft`), openSpot(d, s), el("small", "", "Or click a direction to see its full charts."));
   return e;
 }
 
@@ -561,7 +578,7 @@ function sotaPart(p) {
 function summitCard(d, p, s) {
   if (s) return popup(d, s, topTitle(p));
   const e = el("div", "hud");
-  e.append(el("h3", "", topTitle(p)), el("div", "", p.failed ? "Its activation zone couldn't be worked out." : bare(d) && p.rings ? "The outline is its activation zone. It's an estimate, so check your height there." : "Working out its activation zone…"), sotaPart(p));
+  e.append(el("h3", "", topTitle(p)), el("div", "", p.failed ? "Its activation zone couldn't be worked out." : bare(d) && p.rings ? "The outline is its activation zone. It's an estimate, so check your height there." : "Working out its activation zone…"), sotaPart(p), openSpot(d, { lat: (p.top || [p.lat])[0], lon: (p.top || [0, p.lon])[1] }));
   return e;
 }
 const topTitle = (p) => `${p.name}, ${p.id}`;
@@ -953,3 +970,13 @@ async function example() {
     if (j.running) follow(j.running); else if (store.get("hello") !== false) $("hello").showModal();
   } catch (e) { fail(e); }
 })();
+
+/** The settings beside the map can be folded away, for a bigger map. */
+function side(on) {
+  document.querySelector(".area-body").classList.toggle("folded", !on);
+  const text = on ? "Hide the sidebar" : "Show the sidebar";
+  $("fold").title = text; $("fold").setAttribute("aria-label", text); $("fold").setAttribute("aria-expanded", on);
+  map.invalidateSize({ pan: false });
+}
+$("fold").onclick = () => { const on = document.querySelector(".area-body").classList.contains("folded"); store.set("side", on); side(on); };
+if (store.get("side") === false) side(false);

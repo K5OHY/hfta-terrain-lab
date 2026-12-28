@@ -242,3 +242,15 @@ button.tag3d { cursor: pointer; }
 .tops .whole { display: none !important; }
 .cells { image-rendering: pixelated; }
 .pin.best1 { width: 14px; height: 14px; }
+
+/* The tab on the map's edge that folds the sidebar away */
+.fold { position: absolute; left: 0; bottom: 64px; z-index: 700; width: 24px; height: 64px; padding: 0; display: grid; place-items: center; cursor: pointer; color: var(--text); background: rgba(14, 21, 28, .92); border: 1px solid var(--line); border-left: 0; border-radius: 0 8px 8px 0; }
+.fold:hover { border-color: #f0a63a; }
+.fold svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.folded .fold svg { transform: rotate(180deg); }
+.area-body.folded { grid-template-columns: 1fr; }
+.folded .area-side { display: none; }
+@media (max-width: 820px) { .fold { display: none; } .area-body.folded { display: flex; } .folded .area-side { display: flex; } }
+.open-spot { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0 4px; }
+.area-page .open-spot a.btn { color: var(--text); }
+.area-page .open-spot a.primary { color: #14100a; }
