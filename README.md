@@ -95,7 +95,7 @@ Your browser opens the app by itself. It starts on the 3D maps; **One spot** at 
 
 ### Update to the newest version
 
-Your saved areas stay. Close the app first, then:
+From version 0.9.9 on, the app says when a newer version is out and shows these steps. Your saved areas stay. Close the app first, then:
 
 - **Windows:** delete the old `HF-Terrain-Lab` folder and [download it again](https://github.com/K5OHY/hfta-terrain-lab/releases/latest/download/HF-Terrain-Lab-Windows.zip), following the same steps.
 - **Mac or Linux:** delete the `HF-Terrain-Lab` folder in your home folder, then paste the same line again.

@@ -24,7 +24,7 @@ from pathlib import Path
 
 import numpy as np
 
-from . import aoa, cities, engine, ground, salt
+from . import aoa, cities, engine, ground, places, salt
 from .version import MODEL_VERSION
 
 R_EARTH = 6371008.8
@@ -696,17 +696,75 @@ def toward(key):
 def forget(key):
     _file(key).unlink(missing_ok=True)
     _file(key).with_suffix(".bin").unlink(missing_ok=True)
+    _note(key, None)
+
+
+# What the saved areas are called: {id: {"label": the person's own name for it, "place": where it is}}, beside them on disk.
+_names_lock, _placing = threading.Lock(), threading.Lock()
+_place_after = 0.0
+
+
+def _names():
+    try:
+        d = json.loads((SAVED / "names.json").read_text(encoding="utf-8"))
+        return d if isinstance(d, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def _note(key, new):
+    """Keep something about an area's name; None forgets it."""
+    with _names_lock:
+        d = _names()
+        if new is None and key not in d:
+            return
+        if new is None:
+            del d[key]
+        else:
+            d[key] = {**d.get(key, {}), **new}
+        _write(SAVED / "names.json", json.dumps(d, ensure_ascii=False))
+
+
+def rename(key, label):
+    """The person's own name for a finished area; an empty one brings back the name it came with."""
+    if not _file(key).exists():
+        raise AreaError("No such area.")
+    _note(key, {"label": " ".join(label.split())})
+
+
+def find_places(areas):
+    """Look up where the areas without a name are, in the background and one a second, as the free map service asks."""
+    global _place_after
+    todo = [a for a in areas if a["naming"]]
+    if not todo or time.time() < _place_after or not _placing.acquire(blocking=False):
+        return
+
+    def work():
+        global _place_after
+        try:
+            for a in todo:
+                place = places.near(a["bounds"])
+                if _file(a["id"]).exists():                # it may be deleted by now
+                    _note(a["id"], {"place": place})
+                time.sleep(1.1)
+        except Exception:                                  # no connection or a busy service: the size stands in, and it's asked again later
+            _place_after = time.time() + 300
+        finally:
+            _placing.release()
+    threading.Thread(target=work, daemon=True).start()
 
 
 def saved():
-    """The finished areas, newest first, without their maps."""
-    out = []
+    """The finished areas, newest first, without their maps. title: what to call it, "" for nothing yet; naming: its place isn't known yet."""
+    out, names = [], _names()
     for f in sorted(SAVED.glob("*.json"), reverse=True):
         if not ID.fullmatch(f.stem):
             continue
         try:
             d = json.loads(f.read_text(encoding="utf-8"))
+            own = names.get(f.stem, {})
             out.append({k: d[k] for k in ("id", "name", "made", "km2", "band", "height_ft", "bounds")}
+                       | {"title": own.get("label") or d["name"] or own.get("place") or "", "naming": not (own.get("label") or d["name"] or "place" in own)}
                        | {"mode": d.get("mode", "full"), "best": d["best"][0]["db"] if d.get("best") else None})
         except (OSError, ValueError, KeyError):
             continue

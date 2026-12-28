@@ -5,6 +5,7 @@ on:
     inputs:
       os: {type: string, required: true}
       name: {type: string, required: true}
+      version: {type: string, default: ""}               # the version being published, if any
 permissions:
   contents: read
 defaults:
@@ -41,6 +42,7 @@ jobs:
           ls -l openhfta
           $PY -m unittest -v test_area test_fixtures test_patterns test_planning
       - name: Pack it
+        env: {HFTA_VERSION: "${{ inputs.version }}"}
         run: bash tools/desktop/build.sh
       - name: Try the packed copy
         run: |

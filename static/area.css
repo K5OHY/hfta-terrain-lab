@@ -62,7 +62,9 @@
 .parks small { display: block; color: var(--muted); font-size: 12px; }
 .saved { list-style: none; margin: 0; padding: 0; }
 .saved li { display: flex; align-items: center; gap: 8px; border-top: 1px solid var(--line); padding: 6px 0; }
-.saved .open { all: unset; flex: 1; cursor: pointer; }
+.saved .rename { display: flex; flex-wrap: wrap; gap: 6px; flex: 1; }
+.saved .rename input { flex: 1 1 100%; min-width: 0; }
+.saved .open { all: unset; flex: 1; min-width: 0; overflow-wrap: anywhere; cursor: pointer; }
 .saved .open:hover b { color: var(--accent); }
 .saved .open:focus-visible { outline: 2px solid var(--accent); }
 .saved small { display: block; color: var(--muted); font-size: 12px; }
