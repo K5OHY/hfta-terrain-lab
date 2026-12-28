@@ -273,7 +273,7 @@ const zoneCells = (d) => d.zones.filter((z) => z.cells).map((z) => ({ bounds: z.
 function paint(d) {
   paintZones(d);
   if (!d.cells) return;
-  const { nx, ny, cells } = d, c = document.createElement("canvas");
+  const { nx, ny, cells } = d, c = document.createElement("canvas"), over = d.status !== "running" && patch;
   c.width = nx; c.height = ny;
   const g = c.getContext("2d"), im = g.createImageData(nx, ny), running = d.status === "running";
   for (let i = 0; i < cells.length; i++) {
@@ -282,7 +282,7 @@ function paint(d) {
       const y = Math.floor(i / nx), x = i % nx;
       for (const s of [2, 4, 8]) { const w = cells[(y - y % s) * nx + (x - x % s)]; if (w !== null) { v = w; a = 120; break; } }
     }
-    if (v === null) continue;
+    if (v === null || over && over.covers(i % nx, Math.floor(i / nx))) continue;
     const [r, gg, b] = color(v / 10);
     im.data.set([r, gg, b, a], i * 4);
   }
@@ -294,9 +294,65 @@ function paint(d) {
 }
 function clear() {
   if (colors) { map.removeLayer(colors); colors = null; }
+  sharpenOff();
   spots.clearLayers(); patches.clearLayers();
   $("key").hidden = true;
 }
+
+// ------------------------------------------------------------------ finer scores where you zoom in (sharp.js)
+let sharp = null, patch = null, finest = null, sharpNo = 0;      // sharp.js at work on this area, the finer scores in view, and their layer on the flat map
+function sharpenOff() {
+  sharpNo++; sharp?.rest(); sharp = patch = null;
+  if (finest) { map.removeLayer(finest); finest = null; }
+  $("sharp-row").hidden = $("sharp-say").hidden = true;
+}
+const feet = (m) => `${Math.round(m * .328084) * 10} ft`;
+function sharpSay(q) {
+  $("sharp-say").hidden = false;
+  $("sharp-say").textContent = !q ? "Zoom in to sharpen the colors." : q.error ? q.error : q.share < 1 ? `Sharpening here to every ${feet(q.step)}: ${Math.floor(q.share * 100)}%` : `Sharp here: a score every ${feet(q.step)}.`;
+}
+/** Another look at what is in view, on the 3D map if that is open. */
+function sharpLook() {
+  if (!sharp) return;
+  if (view3d) { view3d.looked(); return; }
+  if (!$("view3d").hidden) return;
+  const b = map.getBounds(), c = map.getCenter();
+  sharp.look([b.getWest(), b.getSouth(), b.getEast(), b.getNorth()], [c.lng, c.lat]);
+}
+async function sharpenOn(d) {
+  sharpenOff();
+  const no = sharpNo, m = await import("/static/sharp.js?v=1");
+  if (no !== sharpNo || d !== current || !m.possible(d)) return;
+  $("sharp-row").hidden = false;
+  if (!$("sharpen").checked) return;
+  sharp = m.sharpen(d, {
+    ask: (level, tiles) => api(`/api/area/${d.id}/sharpen`, { level, tiles }), say: (q) => { if (no === sharpNo) sharpSay(q); },
+    target: () => (to ? d.targets.findIndex((t) => t.id === to) : -1),
+    show(p) {
+      if (no !== sharpNo) return;
+      patch = p;
+      const c = document.createElement("canvas"), g = c.getContext("2d");
+      c.width = p.nx; c.height = p.ny;
+      const im = g.createImageData(p.nx, p.ny);
+      p.cells.forEach((v, i) => { if (v !== null && v !== undefined) im.data.set([...color(v / 10), 190], i * 4); });
+      g.putImageData(im, 0, 0);
+      const [w, s, e, n] = p.bounds, old = finest;
+      finest = L.imageOverlay(c.toDataURL(), [[s, w], [n, e]], { interactive: false, className: "cells", opacity: land ? 1 : 0 }).addTo(map);
+      if (old) map.removeLayer(old);
+      paint({ ...d, cells: shown || d.cells });
+      view3d?.finer(p);
+    },
+  });
+  sharpLook();
+}
+map.on("moveend", sharpLook);
+$("sharpen").checked = store.get("sharpen") !== false;
+$("sharpen").onchange = () => {
+  store.set("sharpen", $("sharpen").checked);
+  const d = current; if (!d) return;
+  if (sharp) api(`/api/area/${d.id}/sharpen`, { level: 2, tiles: [] }).catch(() => {});
+  sharpenOff(); view3d?.finer(null); paint({ ...d, cells: shown || d.cells }); sharpenOn(d);
+};
 
 // ------------------------------------------------------------------ running
 function show(part) { for (const k of ["setup", "run", "result"]) $(k).hidden = k !== part; }
@@ -516,7 +572,7 @@ let land = store.get("land") !== false;                    // the whole area col
 function landColors(on) {
   land = on;
   $("land").checked = $("scores3d").checked = on;
-  colors?.setOpacity(on ? 1 : 0); patches.eachLayer((l) => l.setOpacity(on ? 1 : 0)); view3d?.scores(on);
+  colors?.setOpacity(on ? 1 : 0); finest?.setOpacity(on ? 1 : 0); patches.eachLayer((l) => l.setOpacity(on ? 1 : 0)); view3d?.scores(on);
 }
 for (const id of ["land", "scores3d"]) $(id).onchange = () => { store.set("land", $(id).checked); landColors($(id).checked); };
 $("land").checked = $("scores3d").checked = land;
@@ -684,7 +740,7 @@ async function choose(k) {
   if (no !== picking || d !== current) return;
   to = k; $("to").value = $("to3d").value = k;
   $("to-note").hidden = !note; $("to-note").textContent = note;
-  shown = cells; paint({ ...d, cells });
+  shown = cells; if (sharp) sharp.draw(); if (!patch) paint({ ...d, cells });
   if (rated) rate(d); else lists(d);
   if (tops) summits(d);
   if (!view3d || v !== view3d) return;
@@ -788,6 +844,7 @@ function result(d) {
   lists(d); choose(to).then(() => { if (current === d && !view3d) $("open3d").onclick(); });      // the 3D view is what people came for
   showTrails(!!store.get("trails")); showRated(false); showSummits(tops1(d) || store.get("sota") !== false);
   $("credit").textContent = (bare(d) ? "" : "Scored with OpenHFTA. ") + d.sources.map((s) => `${s.credit}.`).join(" ") + (bare(d) && d.sources.some((s) => s.kind === "surface") ? " It counts treetops and roofs as ground." : "") + (d.sharp ? ` The finer elevation map covers ${d.sharp > .995 ? "all" : `${Math.max(1, Math.round(d.sharp * 100))}%`} of this area.` : "") + (d.cover ? " Land cover: © ESA WorldCover project 2021, contains modified Copernicus Sentinel data, CC BY 4.0." : "");
+  sharpenOn(d);
 }
 // ------------------------------------------------------------------ 3D
 const moves = () => `Drag to turn, scroll to zoom, right-drag to move. Click any spot to ${current && bare(current) ? "see how high it is" : "score it in every direction"}.`;
@@ -802,6 +859,7 @@ function close3d() {
   $("open-stl").disabled = true;
   print3d(false);
   info3d();
+  sharpLook();                                             // what the flat map shows is in view again
 }
 /** The panel that makes an STL file of the land for a 3D printer. */
 let followStretch = null;                                  // moves the panel's slider along with the view's
@@ -854,10 +912,11 @@ $("open3d").onclick = async () => {
   $("note3d").textContent = "Building the 3D view…";
   $("scores3d").checked = land; $("sat3d").checked = false;
   try {
-    const m = await import("/static/area3d.js?v=12");
-    const v = await m.open($("view3d"), d, { color, sota: SOTA, ...look3(d, shown), keep: $("comp"), turn: turned, label: (q) => (bare(d) ? `${Math.round(q.m * 3.28084).toLocaleString()} ft` : q.db === null ? "Working…" : `About ${sign(q.db)} dB`), pick: (q) => { if (q.spot) { asking++; info3d(popup(d, q.spot, q.title)); last3d = { s: q.spot, title: q.title }; } else if (q.summit) { asking++; info3d(summitCard(d, q.summit, null)); } else { last3d = null; ask3d(d, q); } } });
+    const m = await import("/static/area3d.js?v=13");
+    const v = await m.open($("view3d"), d, { color, sota: SOTA, looked: (b, c) => sharp?.look(b, c), ...look3(d, shown), keep: $("comp"), turn: turned, label: (q) => (bare(d) ? `${Math.round(q.m * 3.28084).toLocaleString()} ft` : q.db === null ? "Working…" : `About ${sign(q.db)} dB`), pick: (q) => { if (q.spot) { asking++; info3d(popup(d, q.spot, q.title)); last3d = { s: q.spot, title: q.title }; } else if (q.summit) { asking++; info3d(summitCard(d, q.summit, null)); } else { last3d = null; ask3d(d, q); } } });
     if (no !== opening) { v.free(); return; }
     view3d = v;
+    if (patch) v.finer(patch);
     globe(d);
     $("open-stl").disabled = false;
     $("tall3d").value = v.auto;

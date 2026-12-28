@@ -278,8 +278,16 @@ def _write(path, text):
 _W = {}
 
 
+def _leave_with(app):
+    app.join()
+    os._exit(1)
+
+
 def _start(folder):
     """Set up one worker. The heights are shared: every worker maps the same file."""
+    app = multiprocessing.parent_process()
+    if app:                                                # closing the app's window must not leave its workers running
+        threading.Thread(target=_leave_with, args=(app,), daemon=True).start()
     try:
         os.nice(10)                                        # stay out of the way of whatever else the computer is doing
     except (AttributeError, OSError):
@@ -469,20 +477,21 @@ class Job:
     def _run(self):
         try:
             (self._map if self.plan["mode"] == "map" else self._work)()
-            self.status = "stopped" if self.stop.is_set() else "done"
+            end = "stopped" if self.stop.is_set() else "done"
         except (AreaError, ground.NotReached) as e:
-            self.status, self.error = "failed", str(e)
+            end, self.error = "failed", str(e)
         except Exception as e:                             # the page must hear about it, whatever it was
-            self.status, self.error = "failed", f"Something went wrong: {type(e).__name__}: {str(e)[:300]}"
+            end, self.error = "failed", f"Something went wrong: {type(e).__name__}: {str(e)[:300]}"
         self.took = round(time.time() - self.started, 1)
-        if self.status == "done":
+        if end == "done":
             try:
                 SAVED.mkdir(parents=True, exist_ok=True)   # not there yet on a computer's first run
                 if self.each is not None:
                     _file(self.id).with_suffix(".bin").write_bytes(self.each.tobytes())
-                save(self.state())
+                save({**self.state(), "status": end})
             except OSError as e:
                 self.message = f"Finished, but it couldn't be saved: {e}"
+        self.status = end                                  # last: the page asks for the saved files as soon as it hears this
 
     def _map(self):
         """Only the land, for the 3D map: gets the elevation its view will ask for (it stays on this computer) and says where it's from."""
@@ -696,7 +705,8 @@ def toward(key):
 
 def forget(key):
     _file(key).unlink(missing_ok=True)
-    _file(key).with_suffix(".bin").unlink(missing_ok=True)
+    for more in (".bin", ".fine"):
+        _file(key).with_suffix(more).unlink(missing_ok=True)
     _note(key, None)
 
 

@@ -7,6 +7,7 @@ Run with:  python server.py        (then open http://localhost:8502)
 """
 
 import asyncio
+import base64
 import math
 import os
 import threading
@@ -20,7 +21,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 import terrain_lab
-from terrain_lab import area, model, parks, sota, update
+from terrain_lab import area, model, parks, sharpen, sota, update
 from terrain_lab.model import Cancelled, InputError, TerrainUnavailable
 
 # Re-exported for tools and tests that used the old single-file server.
@@ -305,6 +306,7 @@ def area_start(s: AreaSettings):
         if any(j.status == "running" for j in _jobs.values()):
             raise HTTPException(409, "Another area is still running. Stop it or let it finish first.")
         _jobs.clear()                          # finished ones are on disk
+        sharpen.stop()                         # every core for the new one
         job = (sota.Job if plan["mode"] == sota.MODE else area.Job)(plan, s.name.strip())
         _jobs[job.id] = job
         job.start()
@@ -405,6 +407,23 @@ def area_stop(key: str):
     if key in _jobs:
         _jobs[key].stop.set()
     return {"ok": True}
+
+
+class Sharper(BaseModel):
+    level: int
+    tiles: list[tuple[int, int]] = Field([], max_length=sharpen.MOST)
+
+
+@app.post("/api/area/{key}/sharpen")
+def area_sharpen(key: str, s: Sharper):
+    """Finer scores where the page is zoomed in: the tiles that are ready, and how many are still being worked on."""
+    why = area.available()
+    if why:
+        raise HTTPException(503, why)
+    if any(j.status == "running" for j in _jobs.values()):
+        raise HTTPException(409, "Another area is running.")
+    ready, left = _area(sharpen.look, _area(area.load, key), s.level, s.tiles)
+    return {"left": left, "tiles": [[i, j, base64.b64encode(v).decode()] for (i, j), v in ready.items()]}
 
 
 class AreaName(BaseModel):

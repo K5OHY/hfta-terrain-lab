@@ -9,7 +9,7 @@ from unittest import mock
 
 import numpy as np
 
-from terrain_lab import area, ground, parks, places, sota, update
+from terrain_lab import area, ground, parks, places, sharpen, sota, update
 
 ALL = list(area.aoa.REGION_NAMES)
 
@@ -394,9 +394,49 @@ class WholeRun(unittest.TestCase):
             paths = s["points"] * len(s["targets"])
             self.assertEqual(s["work"], {"paths": paths, "heights": paths * 148, "strengths": paths * 140})
             self.assertGreater(s["ground"]["points"], 0)
+            self.sharpened(s, cells)
             old = {k: v for k, v in s.items() if k != "work"}          # saved by an earlier version
             area.save(old)
             self.assertEqual(area.load(s["id"])["work"], s["work"])
+
+    def test_done_means_saved(self):
+        """The page asks for the saved map the moment it hears "done", so the slowest disk must not be able to lose that race."""
+        write = area.save
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(area, "SAVED", ground.Path(d) / "new"), \
+                mock.patch.object(area.Job, "_map"), mock.patch.object(area, "save", lambda s: (time.sleep(.3), write(s))):
+            job = area.Job(area.check(box(40, -100, .008), "20m", 30, [], "quick", 14.2, mode="map")).start()
+            while job.state()["status"] == "running":
+                time.sleep(.01)
+            self.assertEqual(area.load(job.id)["status"], "done")
+            job.thread.join(10)
+
+    def sharpened(self, s, cells):
+        d, tiles, t = area.load(s["id"]), [(0, 0), (1, 0), (0, 1), (1, 1), (900, 0)], time.time()
+        ready, left = sharpen.look(d, 2, tiles)
+        self.assertEqual((ready, left), ({}, 4))           # it answers at once, and leaves out what isn't in the area
+        while not sharpen._crew.pool and time.time() - t < 30:
+            time.sleep(.1)
+        for ask in ([], tiles[:1], tiles):                 # the view moves on and comes back
+            left = sharpen.look(d, 2, ask)[1]
+        while left and time.time() - t < 60:
+            time.sleep(.3)
+            ready, left = sharpen.look(d, 2, tiles)
+        self.assertEqual(len(ready), 4)
+        fine = np.zeros((2, 32, 32))
+        for (i, j), raw in ready.items():
+            fine[:, j * 16:j * 16 + 16, i * 16:i * 16 + 16] = np.frombuffer(raw, np.int8).reshape(2, 16, 16)
+        self.assertGreater((fine != area.NONE).mean(), .9)
+        four = fine.mean(0).reshape(16, 2, 16, 2).mean((1, 3))          # the four small squares of each of the area's own
+        self.assertLess(np.nanmedian(np.abs(four - cells.reshape(d["ny"], d["nx"])[:16, :16])), 5)
+        sharpen.stop()
+        with mock.patch.object(sharpen, "Crew", side_effect=AssertionError("these are kept")):
+            self.assertEqual(sharpen.look(d, 2, tiles)[0], ready)
+        with self.assertRaises(area.AreaError):
+            sharpen.look(d, 4, tiles)                      # closer together than the elevation's own points
+        area.save({**d, "id": "20260101-000000-abcdef"})
+        sharpen._keep("20260101-000000-abcdef", 2, (0, 0), b"x")
+        area.forget("20260101-000000-abcdef")
+        self.assertEqual(list(area.SAVED.glob("20260101*")), [])
 
 
 class Parks(unittest.TestCase):

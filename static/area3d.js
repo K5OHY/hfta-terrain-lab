@@ -62,6 +62,7 @@ export async function open(box, d, o) {
 
   // ---------------------------------------------------------------- the picture on the ground
   const pic = document.createElement("canvas"), g = pic.getContext("2d");
+  let bare = null, patch = null;                            // the same picture without scores, and the finer ones to lay over it (sharp.js)
   pic.width = dep > w ? Math.round(PIC * w / dep) : PIC;
   pic.height = dep > w ? PIC : Math.round(PIC * dep / w);
   const small = (nx, ny, rgba) => {
@@ -83,10 +84,16 @@ export async function open(box, d, o) {
     g.globalAlpha = 1; g.imageSmoothingEnabled = true; g.imageSmoothingQuality = "high";
     g.drawImage(sky || land, 0, 0, pic.width, pic.height);
     const [x0, y0] = frac(d.bounds[3], d.bounds[0]), [x1, y1] = frac(d.bounds[1], d.bounds[2]);
+    if (bare) { bare.getContext("2d").drawImage(pic, 0, 0); edge1(bare.getContext("2d")); fine.bareMap.value.needsUpdate = true; }
     if (scored && tint) { g.globalAlpha = sky ? .5 : .8; g.imageSmoothingEnabled = false; g.drawImage(tint, x0 * pic.width, y0 * pic.height, (x1 - x0) * pic.width, (y1 - y0) * pic.height); g.globalAlpha = 1; }
+    edge1(g);
+    fine.fineAlpha.value = scored && patch ? (sky ? .5 : .8) : 0;
+  };
+  const edge1 = (g) => {                                    // the outline of the area
     g.beginPath(); for (const q of rings(d)) { q.forEach(([la, lon], i) => { const [x, y] = frac(la, lon); g[i ? "lineTo" : "moveTo"](x * pic.width, y * pic.height); }); g.closePath(); }
     g.lineWidth = 5; g.strokeStyle = "#f0a63a"; g.stroke();
   };
+  const fine = { fineMap: { value: null }, bareMap: { value: null }, fineAt: { value: new T.Vector4(0, 0, 1, 1) }, fineAlpha: { value: 0 } };
   paint();
 
   // ---------------------------------------------------------------- the scene
@@ -103,7 +110,18 @@ export async function open(box, d, o) {
   const P = geo.attributes.position;
   for (let i = 0; i < P.count; i++) P.setY(i, (H[i] - lo) * unit);
   geo.computeVertexNormals();
-  const ground = new T.Mesh(geo, new T.MeshLambertMaterial({ map: tex, polygonOffset: true, polygonOffsetFactor: 2, polygonOffsetUnits: 2 })); block.add(ground);
+  const skin = new T.MeshLambertMaterial({ map: tex, polygonOffset: true, polygonOffsetFactor: 2, polygonOffsetUnits: 2 });
+  skin.onBeforeCompile = (s) => {                           // where finer scores are known they take the place of the ones in the picture, which leaves the outline alone
+    Object.assign(s.uniforms, fine);
+    s.fragmentShader = "uniform sampler2D fineMap, bareMap; uniform vec4 fineAt; uniform float fineAlpha;\n" + s.fragmentShader.replace("#include <map_fragment>", `#include <map_fragment>
+      vec2 part = (vec2(vMapUv.x, 1. - vMapUv.y) - fineAt.xy) / (fineAt.zw - fineAt.xy);
+      if (fineAlpha > 0. && part.x >= 0. && part.y >= 0. && part.x < 1. && part.y < 1.) {
+        vec4 f = texture2D(fineMap, part); vec3 under = texture2D(bareMap, vMapUv).rgb;
+        if (f.a > .5 && distance(under, diffuseColor.rgb) > .002) diffuseColor.rgb = pow(mix(pow(under, vec3(1. / 2.2)), f.rgb, fineAlpha), vec3(2.2));
+        else if (f.a > .2) diffuseColor.rgb = under;
+      }`);
+  };
+  const ground = new T.Mesh(geo, skin); block.add(ground);
   const rim = [], side = [], ix = [], edge = (i, j) => { const q = j * NX + i; rim.push([P.getX(q), P.getY(q), P.getZ(q)]); };      // the cut edge of the block
   for (let i = 0; i < NX; i++) edge(i, NY - 1);
   for (let j = NY - 1; j >= 0; j--) edge(NX - 1, j);
@@ -207,6 +225,7 @@ export async function open(box, d, o) {
     cam.updateMatrixWorld();
     if (!cam.matrixWorld.equals(seen)) { seen.copy(cam.matrixWorld); redraw(); }
     if (--due < 0) return;
+    if (!due) looked();
     for (const { m } of marks) { const t = Math.min(1, cam.position.distanceTo(m.position) / 45); m.scale.setScalar(t); }
     for (const { g } of aims) { const t = Math.min(1, cam.position.distanceTo(g.position) / 45); g.scale.set(t, 1, t); }
     R.render(scene, cam);
@@ -257,7 +276,7 @@ export async function open(box, d, o) {
     if (near) { drop(null); o.pick(near.p); return; }
     const x = hit.point.x / w + .5, y = hit.point.z / dep + .5, lat = B[3] - y * (B[3] - B[1]), lon = B[0] + x * (B[2] - B[0]);
     const [bw, bs, be, bn] = d.bounds, i = Math.floor((lon - bw) / (be - bw) * d.nx), j = Math.floor((bn - lat) / (bn - bs) * d.ny);
-    const c10 = cells && i >= 0 && j >= 0 && i < d.nx && j < d.ny ? cells[j * d.nx + i] : null, q = { lat, lon, m: at(x, y) / unit + lo, db: c10 === null ? null : c10 / 10 };
+    const c10 = patch?.at(lat, lon) ?? (cells && i >= 0 && j >= 0 && i < d.nx && j < d.ny ? cells[j * d.nx + i] : null), q = { lat, lon, m: at(x, y) / unit + lo, db: c10 === null ? null : c10 / 10 };
     drop({ ...q, text: o.label(q) }); o.pick(q);
   });
 
@@ -300,8 +319,43 @@ export async function open(box, d, o) {
     lay(pts, 4.5, "#0a1218", rims, 900); lay(pts, 2.5, o.sota, rims, 901); redraw();
   };
 
+  /** Tells which land is in view, once the view stands still. */
+  const looked = () => {
+    if (!o.looked) return;
+    const eye = cam.position, dir = new T.Vector3(), tops = [];
+    const hit = (x, y) => {                                 // where a line of sight meets the land: fractions of the block, and how far away
+      dir.set(x, y, .5).unproject(cam).sub(eye).normalize();
+      let t = 0, was = 0;
+      for (let i = 0; i < 400 && t < ctl.maxDistance * 3; i++) {
+        const X = eye.x + dir.x * t, Z = eye.z + dir.z * t, a = X / w + .5, b = Z / dep + .5, up = eye.y + dir.y * t - (in1(a) && in1(b) ? at(a, b) * ex : -1.5);
+        if (up <= 0) { const m = (t + was) / 2; return [(eye.x + dir.x * m) / w + .5, (eye.z + dir.z * m) / dep + .5, m]; }
+        was = t; t += Math.max(.05, t * .004, up * .4);
+      }
+      return null;
+    };
+    const mid = hit(0, -.1) || hit(0, -.5);
+    if (!mid) return;
+    for (let i = -1; i <= 1; i += .25) for (let j = -1; j <= 1; j += .25) { const p = hit(i, j); if (p && p[2] < 2 * mid[2]) tops.push(p); }
+    if (!tops.length) return;
+    const lon = (x) => B[0] + x * (B[2] - B[0]), lat = (y) => B[3] - y * (B[3] - B[1]), xs = tops.map((p) => p[0]), ys = tops.map((p) => p[1]);
+    o.looked([lon(Math.min(...xs)), lat(Math.max(...ys)), lon(Math.max(...xs)), lat(Math.min(...ys))], [lon(mid[0]), lat(mid[1])]);
+  };
+
   let asked = 0;
   return {
+    /** Lay finer scores over a part of the land; null takes them off again. */
+    finer(p) {
+      patch = p; fine.fineMap.value?.dispose(); fine.fineMap.value = null;
+      if (p) {
+        if (!bare) { bare = document.createElement("canvas"); bare.width = pic.width; bare.height = pic.height; const t = fine.bareMap.value = new T.CanvasTexture(bare); t.colorSpace = T.SRGBColorSpace; t.anisotropy = tex.anisotropy; }
+        const data = new Uint8Array(4 * p.nx * p.ny);
+        p.cells.forEach((v, i) => { if (v !== undefined) data.set(v === null ? [0, 0, 0, 90] : [...o.color(v / 10), 255], 4 * i); });      // 90: known, but no score there
+        const t = fine.fineMap.value = new T.DataTexture(data, p.nx, p.ny); t.needsUpdate = true;
+        fine.fineAt.value.set(...frac(p.bounds[3], p.bounds[0]), ...frac(p.bounds[1], p.bounds[2]));
+      }
+      paint(); tex.needsUpdate = true; redraw();
+    },
+    looked,
     zones,
     face(deg = 0) {                                         // look that way from the same distance and tilt
       const a = cam.position.clone().sub(ctl.target), r = Math.hypot(a.x, a.z), k = deg * Math.PI / 180;
@@ -351,7 +405,7 @@ export async function open(box, d, o) {
       live = false; board?.free(); lines(null); zones([]); lay1([]); for (const a of aims) unaim(a); watch.disconnect(); ctl.dispose();
       for (const q of marks) erase(q);
       for (const s of sides) s.e.remove();
-      geo.dispose(); wall.dispose(); tex.dispose(); ground.material.dispose(); R.dispose(); R.forceContextLoss(); R.domElement.remove();
+      geo.dispose(); wall.dispose(); tex.dispose(); fine.fineMap.value?.dispose(); fine.bareMap.value?.dispose(); ground.material.dispose(); R.dispose(); R.forceContextLoss(); R.domElement.remove();
     },
   };
 }

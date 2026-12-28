@@ -7,6 +7,7 @@ import os
 import subprocess
 import sys
 import time
+import urllib.error
 import urllib.request
 
 U = "http://127.0.0.1:8512"
@@ -14,8 +15,11 @@ U = "http://127.0.0.1:8512"
 
 def call(path, body=None, raw=False):
     r = urllib.request.Request(U + path, json.dumps(body).encode() if body else None, {"Content-Type": "application/json"})
-    with urllib.request.urlopen(r, timeout=120) as f:
-        return f.read() if raw else json.load(f)
+    try:
+        with urllib.request.urlopen(r, timeout=120) as f:
+            return f.read() if raw else json.load(f)
+    except urllib.error.HTTPError as e:                    # say why, not only the number
+        sys.exit(f"{path}: {e.code} {e.read()[:300]}")
 
 
 t0 = time.time()
@@ -44,6 +48,11 @@ try:
     b = d["best"][0]
     print("click", call(f"/api/area/{key}/spot?lat={b['lat']}&lon={b['lon']}")["each"])
     print("3D heights:", len(call(f"/api/area/{key}/heights", raw=True)) // 4, "points")
+    if d["spacing_m"] >= 20:                               # finer scores for a corner of it, as when zoomed in
+        while (q := call(f"/api/area/{key}/sharpen", {"level": 2, "tiles": [[0, 0], [1, 0]]}))["left"] and time.time() - t0 < 600:
+            time.sleep(1)
+        print("sharpened", len(q["tiles"]), "tiles")
+        assert len(q["tiles"]) == 2
 finally:
     app.terminate()
     try:

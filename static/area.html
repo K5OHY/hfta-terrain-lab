@@ -9,7 +9,7 @@
   <link rel="stylesheet" href="/static/vendor/leaflet/leaflet.css">
   <link rel="stylesheet" href="/static/style.css?v=21">
   <link rel="stylesheet" href="/static/workbench.css?v=27">
-  <link rel="stylesheet" href="/static/area.css?v=19">
+  <link rel="stylesheet" href="/static/area.css?v=20">
 </head>
 <body class="area-page">
 <header class="wb-top">
@@ -89,7 +89,7 @@
         <b id="facing"></b><select id="to3d" aria-label="Score toward"></select><div class="turn"><button id="face-north">North</button><button id="face-to" hidden></button></div></div>
       <section class="stl" id="stl" aria-label="Download for a 3D printer" hidden><h3>3D print this area</h3><div></div></section>
     </div>
-    <div class="ramp-key" id="key" hidden><span>Hurts</span><i></i><span>Helps</span><small><b>−12 dB</b><b>0</b><b>+7 dB</b></small></div>
+    <div class="ramp-key" id="key" hidden><span>Hurts</span><i></i><span>Helps</span><small><b>−12 dB</b><b>0</b><b>+7 dB</b></small><label class="sharp-row" id="sharp-row" hidden><input type="checkbox" id="sharpen"> Sharpen as you zoom in</label><p class="sharp-say" id="sharp-say" role="status" hidden></p></div>
   </div>
 </main>
 
@@ -122,13 +122,14 @@
   <h3>What the colors mean</h3>
   <div class="guide-ramp"><span>Land hurts your signal</span><i></i><span>Land helps</span></div>
   <p>Scores are in dB, compared with the same antenna over flat ground. +3 dB is like doubling your power. They are for horizontal antennas, like a dipole.</p>
+  <p>On a big map the scored spots are far apart. Zoom in, and the app works out finer colors there. They are saved with the map.</p>
   <h3>More to turn on</h3>
   <p>The boxes above the 3D map add the satellite photo, trails and camps, and SOTA summits. <b>3D print</b> saves the land as a file for a 3D printer.</p>
   <p class="caption">Finished maps are kept under Your saved maps, below the settings. You need an internet connection to make one.</p>
   <div class="help-foot"><button class="btn primary" data-close>Got it</button></div>
 </dialog>
 <script src="/static/vendor/leaflet/leaflet.js"></script>
-<script src="/static/area.js?v=22"></script>
+<script src="/static/area.js?v=23"></script>
 <script src="/static/update.js?v=1"></script>
 </body>
 </html>
