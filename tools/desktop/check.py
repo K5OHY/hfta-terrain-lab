@@ -7,6 +7,7 @@ import os
 import subprocess
 import sys
 import time
+import urllib.error
 import urllib.request
 
 U = "http://127.0.0.1:8512"
@@ -14,8 +15,11 @@ U = "http://127.0.0.1:8512"
 
 def call(path, body=None, raw=False):
     r = urllib.request.Request(U + path, json.dumps(body).encode() if body else None, {"Content-Type": "application/json"})
-    with urllib.request.urlopen(r, timeout=120) as f:
-        return f.read() if raw else json.load(f)
+    try:
+        with urllib.request.urlopen(r, timeout=120) as f:
+            return f.read() if raw else json.load(f)
+    except urllib.error.HTTPError as e:                    # say why, not only the number
+        sys.exit(f"{path}: {e.code} {e.read()[:300]}")
 
 
 t0 = time.time()

@@ -399,6 +399,16 @@ class WholeRun(unittest.TestCase):
             area.save(old)
             self.assertEqual(area.load(s["id"])["work"], s["work"])
 
+    def test_done_means_saved(self):
+        """The page asks for the saved map the moment it hears "done", so the slowest disk must not be able to lose that race."""
+        write = area.save
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(area, "SAVED", ground.Path(d) / "new"), \
+                mock.patch.object(area.Job, "_map"), mock.patch.object(area, "save", lambda s: (time.sleep(.3), write(s))):
+            job = area.Job(area.check(box(40, -100, .008), "20m", 30, [], "quick", 14.2, mode="map")).start()
+            while job.state()["status"] == "running":
+                time.sleep(.01)
+            self.assertEqual(area.load(job.id)["status"], "done")
+            job.thread.join(10)
 
     def sharpened(self, s, cells):
         d, tiles, t = area.load(s["id"]), [(0, 0), (1, 0), (0, 1), (1, 1), (900, 0)], time.time()
