@@ -3,6 +3,7 @@ and great-circle headings to common DX areas."""
 
 import math
 import re
+import time
 
 import requests
 
@@ -131,6 +132,28 @@ def _nominatim(q):
     hits = _json("https://nominatim.openstreetmap.org/search", {"q": q, "format": "json", "limit": 1})
     if hits:
         return float(hits[0]["lat"]), float(hits[0]["lon"]), hits[0].get("display_name", q)
+
+
+def near(box):
+    """What to call the land inside [west, south, east, north]: "Near" the town in its middle, else its best-known peak, else its county.
+
+    "" where the map has no name for it.
+    """
+    w, s, e, n = box
+    lat, lon = (s + n) / 2, (w + e) / 2
+    a = _json("https://nominatim.openstreetmap.org/reverse",
+              {"lat": f"{lat:.4f}", "lon": f"{lon:.4f}", "zoom": 13, "format": "jsonv2", "accept-language": "en"}).get("address") or {}
+    town = next((a[k] for k in ("village", "hamlet", "town", "city", "municipality") if a.get(k)), None)
+    if a and not town:
+        time.sleep(1.1)                                    # one question a second, as the service asks
+        peaks = _json("https://nominatim.openstreetmap.org/search",
+                      {"q": "[natural=peak]", "viewbox": f"{w},{s},{e},{n}", "bounded": 1, "limit": 40, "format": "jsonv2", "accept-language": "en"})
+        off = lambda p: math.hypot(float(p["lat"]) - lat, (float(p["lon"]) - lon) * math.cos(math.radians(lat)))
+        best = min((p for p in peaks if p.get("name")), key=lambda p: (-round(p.get("importance") or 0, 2), off(p)), default=None)
+        town = best and best["name"]
+    wide = a.get("state") if a.get("country_code") in ("us", "ca") else a.get("country")
+    first = f"Near {town}" if town else a.get("county") or (a.get("state") if a.get("state") != wide else None)
+    return ", ".join(t for t in (first, wide or a.get("country")) if t)
 
 
 def _esri(q):

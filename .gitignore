@@ -17,3 +17,4 @@ master-plan/
 /build/
 /dist/
 /HF-Terrain-Lab.spec
+/terrain_lab/data/version.txt

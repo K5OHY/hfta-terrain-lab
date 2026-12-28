@@ -8,6 +8,7 @@ PY=.venv/bin/python SEP=:
 "$PY" -m pip install -q pyinstaller
 ADD=()
 for f in openhfta/*.so openhfta/*.dll openhfta/*.dylib; do [ -f "$f" ] && ADD+=(--add-binary "$f${SEP}openhfta"); done
+echo "${HFTA_VERSION:-}" > terrain_lab/data/version.txt          # so a published copy can tell when a newer one is out
 "$PY" -m PyInstaller --noconfirm --clean --console --name HF-Terrain-Lab "${ADD[@]}" \
   --add-data "static${SEP}static" --add-data "terrain_lab/data${SEP}terrain_lab/data" \
   --collect-submodules terrain_lab --collect-submodules uvicorn --collect-all rasterio desktop.py

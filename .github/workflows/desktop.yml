@@ -31,10 +31,10 @@ jobs:
           - {os: windows-latest, name: windows}
           - {os: ubuntu-22.04, name: linux}
     uses: ./.github/workflows/desktop-build.yml
-    with: {os: "${{ matrix.os }}", name: "${{ matrix.name }}"}
+    with: {os: "${{ matrix.os }}", name: "${{ matrix.name }}", version: "${{ inputs.publish }}"}
   build-mac:                                               # on its own, because its machine can take long to come
     uses: ./.github/workflows/desktop-build.yml
-    with: {os: macos-15-intel, name: mac}
+    with: {os: macos-15-intel, name: mac, version: "${{ inputs.publish }}"}
   apple-chip:
     needs: build-mac
     runs-on: macos-latest

@@ -9,13 +9,43 @@ from unittest import mock
 
 import numpy as np
 
-from terrain_lab import area, ground, parks, places, sota
+from terrain_lab import area, ground, parks, places, sota, update
 
 ALL = list(area.aoa.REGION_NAMES)
 
 
 def box(la, lo, d=.01):
     return [[la - d, lo - d], [la - d, lo + d], [la + d, lo + d], [la + d, lo - d]]
+
+
+class Names(unittest.TestCase):
+    def test_what_land_is_called(self):
+        for address, name in (({"hamlet": "Salt Flat", "county": "Hudspeth County", "state": "Texas", "country": "United States", "country_code": "us"}, "Near Salt Flat, Texas"),
+                              ({"county": "Hudspeth County", "state": "Texas", "country": "United States", "country_code": "us"}, "Hudspeth County, Texas"),
+                              ({"village": "Zermatt", "state": "Valais", "country": "Switzerland", "country_code": "ch"}, "Near Zermatt, Switzerland"),
+                              ({"state": "Nevada", "country": "United States", "country_code": "us"}, "Nevada"), ({}, "")):
+            with mock.patch.object(places, "_json", side_effect=[{"address": address}, []]), mock.patch.object(places.time, "sleep"):
+                self.assertEqual(places.near([-105, 31.8, -104.8, 32]), name)
+
+    def test_without_a_town_the_best_known_peak_names_it(self):
+        peaks = [{"name": n, "importance": i, "lat": str(la), "lon": "-104.9"} for n, i, la in (("Far Hill", .16, 31.99), ("El Capitan", .308, 31.81), ("Near Hill", .16, 31.9))]
+        with mock.patch.object(places, "_json", side_effect=[{"address": {"county": "Culberson County", "state": "Texas", "country_code": "us"}}, peaks]), mock.patch.object(places.time, "sleep"):
+            self.assertEqual(places.near([-105, 31.8, -104.8, 32]), "Near El Capitan, Texas")
+
+    def test_places_are_filled_in_once_and_forgotten(self):
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(area, "SAVED", ground.Path(d)), mock.patch.object(area.time, "sleep"), \
+                mock.patch.object(places, "near", return_value="Near Salt Flat, Texas") as near:
+            key = "20261228-070000-abcdef"
+            (area.SAVED / f"{key}.json").write_text(json.dumps({"id": key, "name": "", "made": 1, "km2": 9, "band": "20m", "height_ft": 30, "bounds": [-105, 31.8, -104.8, 32]}))
+            self.assertTrue(area.saved()[0]["naming"])
+            area.find_places(area.saved())
+            with area._placing:                            # let go of when the lookup is done
+                pass
+            self.assertEqual((area.saved()[0]["title"], area.saved()[0]["naming"]), ("Near Salt Flat, Texas", False))
+            area.find_places(area.saved())
+            self.assertEqual(near.call_count, 1)
+            area.forget(key)
+            self.assertEqual(area._names(), {})
 
 
 class Coordinates(unittest.TestCase):
@@ -349,6 +379,10 @@ class WholeRun(unittest.TestCase):
             self.assertEqual(s["warning"]["off_db"], 3.2)
             self.assertEqual(area.load(s["id"])["best"], s["best"])
             self.assertEqual(area.saved()[0]["name"], "ridge")
+            area.rename(s["id"], "  My   ridge ")
+            self.assertEqual(area.saved()[0]["title"], "My ridge")
+            area.rename(s["id"], "")
+            self.assertEqual(area.saved()[0]["title"], "ridge")
             raw = np.frombuffer(area.toward(s["id"]), np.int8).reshape(2, -1)       # each target's own map averages to the shown one
             cells = np.array([np.nan if c is None else c for c in s["cells"]])
             self.assertTrue(((raw[0] == area.NONE) == np.isnan(cells)).all())
@@ -482,6 +516,41 @@ W0/AA-002,USA - Test,Test,Gone,2000,6562,-105,40,-105,40,10,0,01/01/2010,31/12/2
         self.assertAlmostEqual(sum(w["share"] for w in area._shown(us)["ways"]), 1, delta=.01)
         for lat, lon, band in ((31.9, -104.9, "40m"), (50, 10, "20m"), (-30, -60, "20m")):
             self.assertEqual(area.targets(lat, lon, band, ["POP"]), ([], ["US population"]))
+
+
+class Update(unittest.TestCase):
+    def ask(self, have, tag="v0.9.10", kind="Linux", body="", files=("HF-Terrain-Lab-Linux.tar.gz", "HF-Terrain-Lab-Mac.tar.gz", "HF-Terrain-Lab-Windows.zip"), **get):
+        got = mock.Mock(json=lambda: {"tag_name": tag, "body": body, "assets": [{"name": f} for f in files]})
+        with mock.patch.dict(os.environ, HFTA_VERSION=have), mock.patch.dict(update._last, clear=True), \
+             mock.patch.object(update, "system", return_value=kind), mock.patch.object(update.requests, "get", **(get or {"return_value": got})) as g:
+            r = update.check()
+            self.assertEqual(update.check(), r)
+            self.assertLessEqual(g.call_count, 1)          # the answer is kept for a while, also when there is none
+            return r, g.call_count
+
+    def test_newer(self):
+        r, _ = self.ask("v0.9.9")                          # 10 comes after 9
+        self.assertEqual((r["have"], r["new"]), ("0.9.9", "0.9.10"))
+        self.assertIn("HF-Terrain-Lab-Linux.tar.gz", r["command"])
+        self.assertTrue(self.ask("0.9.9", kind="Windows")[0]["download"].endswith("HF-Terrain-Lab-Windows.zip"))
+
+    def test_quiet(self):
+        self.assertIsNone(self.ask("0.9.10")[0])
+        self.assertIsNone(self.ask("0.10.0")[0])
+        self.assertEqual(self.ask(""), (None, 0))          # the website and copies made with git don't even ask
+        self.assertIsNone(self.ask("0.9.9", side_effect=update.requests.ConnectionError)[0])
+        self.assertIsNone(self.ask("0.9.9", files=())[0])
+
+    def test_mac_waits_for_its_own_copy(self):
+        flow = (area.Path(update.__file__).parents[1] / ".github" / "workflows" / "desktop.yml").read_text(encoding="utf-8")
+        self.assertIn(update.OLD_MAC, flow)
+        self.assertIsNone(self.ask("0.9.9", kind="Mac", body=flow)[0])
+        self.assertIsNotNone(self.ask("0.9.9", kind="Mac")[0])
+        self.assertIsNotNone(self.ask("0.9.9", kind="Windows", body=flow)[0])
+
+    def test_command(self):
+        self.assertTrue(update.command("Mac", "/Users/a b/HF-Terrain-Lab/HF-Terrain-Lab").startswith("cd '/Users/a b' && curl"))
+        self.assertTrue(update.command("Linux", "/opt/other/HF-Terrain-Lab").startswith("cd ~ && curl"))
 
 
 if __name__ == "__main__":

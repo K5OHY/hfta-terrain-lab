@@ -20,7 +20,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 import terrain_lab
-from terrain_lab import area, model, parks, sota
+from terrain_lab import area, model, parks, sota, update
 from terrain_lab.model import Cancelled, InputError, TerrainUnavailable
 
 # Re-exported for tools and tests that used the old single-file server.
@@ -212,6 +212,12 @@ def options():
     return {**model.options(), "area": area.available() is None}
 
 
+@app.get("/api/update")
+def newer():
+    """The newer desktop app and how to get it, or null."""
+    return update.check()
+
+
 # ------------------------------------------------------------------ Analyze an area (only on your own computer)
 class AreaSettings(BaseModel):
     model_config = ConfigDict(allow_inf_nan=False)
@@ -307,7 +313,9 @@ def area_start(s: AreaSettings):
 
 @app.get("/api/area")
 def area_list():
-    return {"running": next((k for k, j in _jobs.items() if j.status == "running"), None), "saved": area.saved()}
+    done = area.saved()
+    area.find_places(done)
+    return {"running": next((k for k, j in _jobs.items() if j.status == "running"), None), "saved": done}
 
 
 @app.get("/api/area/{key}")
@@ -396,6 +404,17 @@ def area_summits(key: str):
 def area_stop(key: str):
     if key in _jobs:
         _jobs[key].stop.set()
+    return {"ok": True}
+
+
+class AreaName(BaseModel):
+    name: str = Field("", max_length=80)
+
+
+@app.post("/api/area/{key}/name")
+def area_rename(key: str, s: AreaName):
+    """The person's own name for a saved area."""
+    _area(area.rename, key, s.name)
     return {"ok": True}
 
 

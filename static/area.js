@@ -760,11 +760,11 @@ function result(d) {
   close3d();
   current = d;
   show("result");
-  $("res-title").textContent = d.name || sizeText(d.km2);
+  $("res-title").textContent = titleOf(d);
   plain(bare(d)); document.body.classList.toggle("tops", tops1(d));
   $("land-text").textContent = tops1(d) ? "Color the activation zones by score" : "Color the whole area by score";
   if (tops1(d)) { $("res-sub").textContent = `${d.band}, dipole at ${d.height_ft} ft. ${d.zones.length === 1 ? "1 summit" : `${d.zones.length} summits`}, scored only inside ${d.zones.length === 1 ? "its activation zone" : "their activation zones"}.`; used(d); }
-  else if (bare(d)) $("res-sub").textContent = `${d.name ? `${sizeText(d.km2)}. ` : ""}From ${d.ground_ft.low.toLocaleString()} to ${d.ground_ft.high.toLocaleString()} ft above sea level.`;
+  else if (bare(d)) $("res-sub").textContent = `${sizeText(d.km2)}, from ${d.ground_ft.low.toLocaleString()} to ${d.ground_ft.high.toLocaleString()} ft above sea level.`;
   else { $("res-sub").textContent = `${d.band}, dipole at ${d.height_ft} ft. The middle spot scores ${sign(d.spread.middle)} dB; most fall between ${sign(d.spread.low)} and ${sign(d.spread.high)}.`;
   used(d); }
   const w = d.warning, skipped = Object.keys(d.skipped || {}), box = $("warning");
@@ -812,7 +812,7 @@ async function print3d(on) {
       const m = await import("/static/stl.js?v=2");
       if (v !== view3d) return;
       asking++; info3d();
-      const name = d.name || sizeText(d.km2);
+      const name = titleOf(d);
       $("stl").hidden = false;
       $("open-stl").setAttribute("aria-expanded", true);
       const go = await m.panel($("stl").querySelector("div"), { ...v.land(), most: 5, stretched: (k) => { v.height(k); $("tall3d").value = k; }, name, credit: "K5OHY HF Terrain Lab", file: `${name.normalize("NFD").replace(/[^\w]+/g, "-").toLowerCase()}` });
@@ -910,12 +910,20 @@ $("gpx").onclick = () => {
     + all(d).map(([n, s]) => `<wpt lat="${s.lat}" lon="${s.lon}"><name>${n} (${sign(score(s))} dB)</name></wpt>`).join("\n") + "\n</gpx>\n");
 };
 
+const titles = new Map();                                  // what the saved maps are called, by id
+const titleOf = (d) => titles.get(d.id) || d.name || sizeText(d.km2);
+let asked = 0;                                             // how often the list was read again for names still being looked up
 async function list() {
   const j = await api("/api/area");
+  titles.clear(); for (const a of j.saved) titles.set(a.id, a.title);
+  if (current) $("res-title").textContent = titleOf(current);
+  clearTimeout(list.again);
+  if (!j.saved.some((a) => a.naming)) asked = 0;
+  else if (asked++ < 20) list.again = setTimeout(() => ($("saved").querySelector("input") ? 0 : list().catch(() => {})), 2500);      // not while a name is being typed
   $("saved-card").hidden = !j.saved.length;
   $("saved").replaceChildren(...j.saved.map((a) => {
-    const li = el("li"), b = el("button", "open"), x = el("button", "btn small", "Delete");
-    b.append(el("b", "", a.name || sizeText(a.km2)), el("small", "", `${new Date(a.made * 1000).toLocaleString([], { dateStyle: "medium", timeStyle: "short" })} · ${a.best === null ? "3D map" : `${a.mode === "sota" ? "SOTA, " : ""}${a.band}, ${a.height_ft} ft · best ${sign(a.best)} dB`}`));
+    const li = el("li"), b = el("button", "open"), x = el("button", "btn small", "Delete"), r = el("button", "btn small", "Rename");
+    b.append(el("b", "", a.title || sizeText(a.km2)), el("small", "", `${a.title ? `${sizeText(a.km2)} · ` : ""}${new Date(a.made * 1000).toLocaleString([], { dateStyle: "medium", timeStyle: "short" })} · ${a.best === null ? "3D map" : `${a.mode === "sota" ? "SOTA, " : ""}${a.band}, ${a.height_ft} ft · best ${sign(a.best)} dB`}`));
     b.onclick = async () => {
       if (polling) return;
       const d = await api("/api/area/" + a.id);
@@ -928,7 +936,15 @@ async function list() {
       if (x.textContent === "Delete") { x.textContent = "Sure?"; setTimeout(() => { x.textContent = "Delete"; }, 4000); return; }
       await api("/api/area/" + a.id, null, "DELETE"); list();
     };
-    li.append(b, x);
+    r.onclick = () => {
+      const f = el("form", "rename"), i = el("input"), ok = el("button", "btn small primary", "Save"), no = el("button", "btn small", "Cancel");
+      i.value = a.title; i.maxLength = 80; i.placeholder = "A name for this map"; i.setAttribute("aria-label", "Name of this map"); no.type = "button";
+      no.onclick = () => list();
+      i.onkeydown = (e) => { if (e.key === "Escape") { e.stopPropagation(); list(); } };
+      f.onsubmit = async (e) => { e.preventDefault(); try { await api(`/api/area/${a.id}/name`, { name: i.value }); list(); } catch (x2) { i.setCustomValidity(x2.message); i.reportValidity(); i.oninput = () => i.setCustomValidity(""); } };
+      f.append(i, ok, no); li.replaceChildren(f); i.focus(); i.select();
+    };
+    li.append(b, r, x);
     return li;
   }));
   return j;
