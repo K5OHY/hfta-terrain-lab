@@ -124,7 +124,7 @@ export async function open(box, d, o) {
     return { p, m, e, y0 };
   };
   const erase = (q) => { scene.remove(q.m); q.m.traverse((c) => { c.geometry?.dispose(); c.material?.dispose(); }); q.e.remove(); };
-  const pin = (p) => mark(p, p.kind || "", { bad: "#ff9d6e", road: "#8fc7ff", trail: "#ffe45c", sota: "#ff9ddb" }[p.kind] || "#7fe3c4"), marks = o.pins.map(pin);
+  const pin = (p) => mark(p, p.kind || "", { bad: "#ff9d6e", road: "#8fc7ff", trail: "#ffe45c", sota: o.sota }[p.kind] || "#7fe3c4"), marks = o.pins.map(pin);
   const drop = (p) => { if (here) { erase(here); marks.splice(marks.indexOf(here), 1); here = null; } if (p) marks.push(here = mark(p, "here", "#f0a63a")); redraw(); };
   // Which way the targets lie. One target gets a long level arrow on the best spot's pole, clear of the land under it; several get a short one each at the edge.
   const arrows = (pins, aims) => aims.map(({ deg, text, line }) => {
@@ -275,7 +275,7 @@ export async function open(box, d, o) {
   const zones = (list) => {
     for (const l of rims.splice(0)) { block.remove(l); l.geometry.dispose(); l.material.dispose(); }
     const pts = list.flat().reduce((to, q) => laid(to, [...q, q[0]]), []);
-    lay(pts, 4.5, "#0a1218", rims, 900); lay(pts, 2.5, "#ff9ddb", rims, 901); redraw();
+    lay(pts, 4.5, "#0a1218", rims, 900); lay(pts, 2.5, o.sota, rims, 901); redraw();
   };
 
   let asked = 0;
