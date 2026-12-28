@@ -24,9 +24,11 @@ const S = { ring: null, park: null, band: saved.band || "20m", h: saved.h || 30,
 const MODES = [
   { id: "map", name: "Just the 3D map", text: "The land only, ready in seconds.", go: "Make the 3D map", start: "Make a 3D map" },
   { id: "full", name: "3D map with signal scores", text: "Colors the land by where your signal does best. Takes longer.", go: "Score it and show it in 3D", start: "Find the best radio spots" },
+  { id: "sota", name: "SOTA summits in 3D", text: "The 3D map of the land around them. Only their activation zones are scored.", go: "Make the map and score the summits", start: "Map SOTA summits" },
 ];
 if (!MODES.some((m) => m.id === S.make)) S.make = "map";
 const bare = (d) => d.mode === "map";                      // only the land: no engine run, so no scores or targets
+const tops1 = (d) => d.mode === "sota";                    // the land, with scores only in the activation zones (d.zones)
 let current = null, polling = null;
 
 async function api(path, body, method) {
@@ -138,9 +140,9 @@ async function usePark(id) {
   try {
     const p = await api("/api/park/" + encodeURIComponent(id));
     if (mode) draw(mode);
-    const say = { zone: `${p.id} ${p.name}. The outline is the activation zone: up to 25 m (82 ft) below the top. It's an estimate${p.bare ? "" : " that may count trees"}, so check your height there.`,
+    const say = { zone: S.make !== "full" ? `${p.id} ${p.name}, with the land about 2 miles each way.` : `${p.id} ${p.name}. The outline is the activation zone: up to 25 m (82 ft) below the top. It's an estimate${p.bare ? "" : " that may count trees"}, so check your height there.`,
       rough: `${p.id} ${p.name}. There's no outline for it, so this is 1 mile around its listed place. Draw your own if you know better.` }[p.shape];
-    setPlace(p.rings, { id: p.id, name: p.name, say });
+    setPlace(p.around && S.make !== "full" ? p.around : p.rings, { id: p.id, name: p.name, say, wide: S.make !== "full" });
     if (p.top) peak = L.marker(p.top, { icon: L.divIcon({ className: "", html: '<div class="peak">▲</div>', iconSize: [22, 22] }), title: `${p.name}, ${Math.round(p.high_m * 3.28084).toLocaleString()} ft`, interactive: false }).addTo(map);
     map.fitBounds(outline.getBounds(), { padding: [30, 30], maxZoom: 17 });
     $("park").value = p.id; draw(null); plan();
@@ -179,6 +181,7 @@ function setMake(id) {
   $("modes").querySelectorAll("input").forEach((i) => { i.checked = i.value === id; });
   $("scoring").hidden = id === "map";
   $("go").textContent = m.go;
+  if (S.park && /\//.test(S.park.id) && S.park.wide !== (id !== "full")) { usePark(S.park.id); return; }      // a summit is its zone alone, or the land around it
   plan();
 }
 $("modes").replaceChildren(...MODES.map((m) => {
@@ -195,6 +198,7 @@ function plan() {
   const no = ++planNo;
   $("go").disabled = true;
   if (!S.ring) { times(null); $("plan").textContent = hint(); return; }
+  if (S.make === "sota") $("plan").textContent = "Looking up the summits. The first time takes longer, to get the list…";
   planning = setTimeout(async () => {
     try {
       if (S.make !== "map" && !S.regions.length) throw new Error("Pick at least one part of the world.");
@@ -203,7 +207,8 @@ function plan() {
       if (no !== planNo) return;
       if (p.mode === "map") { times(null); $("plan").textContent = `${sizeText(p.km2)}. Usually ready in under a minute.`; fail(); $("go").disabled = false; return; }
       times(p);
-      $("plan").textContent = `${sizeText(p.km2)}, ${p.points.toLocaleString()} spots` + (p.finer === false ? ". There is no finer land map here, so Fine may be enough." : "");
+      if (p.mode === "sota") $("plan").textContent = `${sizeText(p.km2)}, ${p.summits === 1 ? "1 summit" : `${p.summits} summits`}` + (p.summits > p.scored ? `. It scores the ${p.scored} highest.` : "");
+      else $("plan").textContent = `${sizeText(p.km2)}, ${p.points.toLocaleString()} spots` + (p.finer === false ? ". There is no finer land map here, so Fine may be enough." : "");
       $("regions").querySelectorAll("button").forEach((x) => { const no = p.skip.includes(x.dataset.v); x.classList.toggle("none", no); x.title = no ? x.dataset.v === "POP" ? "Only on 20 m, from North America" : "No signal data toward here from this area, so it's left out" : ""; });
       fail();
       $("go").disabled = false;
@@ -246,7 +251,26 @@ function color(v) {
   const x = Math.max(-6, Math.min(6, v)), i = Math.min(3, Math.max(0, RAMP.findIndex((r) => r[0] >= x) - 1)), a = RAMP[i], b = RAMP[i + 1], t = (x - a[0]) / (b[0] - a[0]);
   return [1, 2, 3].map((k) => Math.round(a[k] + (b[k] - a[k]) * t));
 }
+/** The scores inside each activation zone, a small picture each. */
+const patches = L.layerGroup();
+function paintZones(d) {
+  patches.clearLayers();
+  if (!d.zones) return;
+  patches.addTo(map);
+  for (const { bounds: [w, s, e, n], nx, ny, cells } of zoneCells(d)) {
+    const c = document.createElement("canvas"), g = c.getContext("2d");
+    c.width = nx; c.height = ny;
+    const im = g.createImageData(nx, ny);
+    cells.forEach((v, i) => { if (v !== null) im.data.set([...color(v / 10), 215], i * 4); });
+    g.putImageData(im, 0, 0);
+    L.imageOverlay(c.toDataURL(), [[s, w], [n, e]], { interactive: false, className: "cells", opacity: land || d.status === "running" ? 1 : 0 }).addTo(patches);
+  }
+  $("key").hidden = false;
+}
+/** Every zone's grid with its scores toward the chosen target. */
+const zoneCells = (d) => d.zones.filter((z) => z.cells).map((z) => ({ bounds: z.bounds, nx: z.nx, ny: z.ny, cells: (to && z.each?.[to]) || z.cells }));
 function paint(d) {
+  paintZones(d);
   if (!d.cells) return;
   const { nx, ny, cells } = d, c = document.createElement("canvas");
   c.width = nx; c.height = ny;
@@ -269,14 +293,14 @@ function paint(d) {
 }
 function clear() {
   if (colors) { map.removeLayer(colors); colors = null; }
-  spots.clearLayers();
+  spots.clearLayers(); patches.clearLayers();
   $("key").hidden = true;
 }
 
 // ------------------------------------------------------------------ running
 function show(part) { for (const k of ["setup", "run", "result"]) $(k).hidden = k !== part; }
 /** Hides what a map without scores has no use for. */
-const plain = (on) => document.body.classList.toggle("plain", on);
+const plain = (on) => { document.body.classList.toggle("plain", on); document.body.classList.remove("tops"); };
 $("go").onclick = async () => {
   $("go").disabled = true;
   try { const { id } = await api("/api/area", request()); clear(); plain(S.make === "map"); follow(id); } catch (e) { fail(e); $("go").disabled = false; }
@@ -291,8 +315,8 @@ function used(d) {
   $("res-time").textContent = clock(d.seconds);
   $("res-calcs").textContent = many(d.work.strengths);
   const ft = (m) => `${Math.round(m * 3.2808)} ft`, rows = [
-    ["Spots scored", `${d.points.toLocaleString()}, ${ft(d.spacing_m)} apart`],
-    ["Directions from each", d.work.paths / d.points],
+    ["Spots scored", d.points.toLocaleString() + (tops1(d) ? ` in ${d.zones.filter((z) => z.points).length} activation zones` : `, ${ft(d.spacing_m)} apart`)],
+    ["Directions from each", Math.round(d.work.paths / d.points)],
     ["Strips of land checked", `${many(d.work.paths)}, 2.7 miles each`],
     ["Land heights read", many(d.work.heights)],
     ["Signal strengths", `${many(d.work.strengths)} (${Math.round(d.work.strengths / d.work.paths)} angles)`]];
@@ -474,7 +498,7 @@ let land = store.get("land") !== false;                    // the whole area col
 function landColors(on) {
   land = on;
   $("land").checked = $("scores3d").checked = on;
-  colors?.setOpacity(on ? 1 : 0); view3d?.scores(on);
+  colors?.setOpacity(on ? 1 : 0); patches.eachLayer((l) => l.setOpacity(on ? 1 : 0)); view3d?.scores(on);
 }
 for (const id of ["land", "scores3d"]) $(id).onchange = () => { store.set("land", $(id).checked); landColors($(id).checked); };
 $("land").checked = $("scores3d").checked = land;
@@ -513,7 +537,7 @@ function topSpot(p) {
   if (!p.got?.length) return null;
   const s = p.got.reduce((a, b) => (score(b) > score(a) ? b : a)), k = Math.cos(p.top[0] * Math.PI / 180), y = (s.lat - p.top[0]) * 365223, x = (s.lon - p.top[1]) * 365223 * k, ft = Math.hypot(x, y);
   const way = ["north", "northeast", "east", "southeast", "south", "southwest", "west", "northwest"][Math.round((Math.atan2(x, y) * 180 / Math.PI + 360) / 45) % 8];
-  return { ...s, note: `The best of ${p.got.length} places tried in the activation zone${ft < 30 ? ", at the top" : `, about ${Math.round(ft / 10) * 10} ft ${way} of the top`}.` };
+  return { ...s, note: `The best of ${p.points || p.got.length} places tried in the activation zone${ft < 30 ? ", at the top" : `, about ${Math.round(ft / 10) * 10} ft ${way} of the top`}.` };
 }
 const topTitle = (p) => `${p.name}, ${p.id}`;
 /** The summits, the best scoring first, then the ones still to be scored. */
@@ -525,13 +549,14 @@ function summits(d) {
   $("summits").replaceChildren(...R.map(({ p, s }) => {
     const card = () => { if (s) return popup(d, s, topTitle(p)); const e = el("div", "hud"); e.append(el("h3", "", topTitle(p)), el("div", "", p.failed ? "Its activation zone couldn't be worked out." : bare(d) && p.rings ? "The outline is its activation zone. It's an estimate, so check your height there." : "Working out its activation zone…")); return e; };
     const m = L.marker(p.top || [p.lat, p.lon], { icon: L.divIcon({ className: "", html: '<div class="pin sota">▲</div>', iconSize: [22, 22] }), title: topTitle(p), zIndexOffset: 700 }).addTo(zones).bindPopup(card, { minWidth: 230 });
-    const zone = p.rings && L.polygon(p.rings, { pane: "zones", color: SOTA, weight: 2.5, fillOpacity: .12, bubblingMouseEvents: false }).addTo(zones).bindPopup(card, { minWidth: 230 });
+    if (s && tops1(d)) L.marker([s.lat, s.lon], { icon: L.divIcon({ className: "", html: '<div class="pin best1"></div>', iconSize: [14, 14] }), title: `Best spot on ${p.name}`, zIndexOffset: 800 }).addTo(zones).bindPopup(card, { minWidth: 230 });
+    const zone = p.rings && L.polygon(p.rings, { pane: "zones", color: SOTA, weight: 2.5, fillOpacity: tops1(d) ? 0 : .12, bubblingMouseEvents: false }).addTo(zones).bindPopup(card, { minWidth: 230 });
     const li = el("li"), b = el("button"), t = el("span");
     t.append(p.name, el("small", "", `${p.id}, ${Math.round(p.high_m * 3.28084).toLocaleString()} ft`));
     b.append(el("span", "pin sota", "▲"), t, el("span", "db", s ? `${sign(score(s))}${off(s)} dB` : p.failed ? "–" : bare(d) && p.rings ? "" : "…"));
     b.onclick = () => {
       const at = p.top || [p.lat, p.lon];
-      if (view3d) { asking++; view3d.look(...at); info3d(card()); last3d = s && { s, title: topTitle(p) }; return; }
+      if (view3d) { asking++; view3d.look(...at, tops1(d) && p.bounds ? Math.max((p.bounds[3] - p.bounds[1]), (p.bounds[2] - p.bounds[0]) * Math.cos(at[0] * Math.PI / 180)) * 111320 : 0); info3d(card()); last3d = s && { s, title: topTitle(p) }; return; }
       if (!zone) { map.setView(at, 15); m.openPopup(); return; }
       const all = zone.getBounds();
       map.fitBounds(all, { maxZoom: 17, padding: [60, 60], animate: false }); zone.openPopup([all.getNorth(), all.getCenter().lng]);      // the card above the zone, not on it
@@ -544,9 +569,14 @@ async function showSummits(on) {
   $("sota").checked = $("sota3d").checked = on;
   const draw = () => { summits(d); pins3(d); view3d?.zones(tops ? tops.list.filter((p) => p.rings).map((p) => p.rings) : []); };
   if (!on || !d) { tops = null; say(""); if (d) draw(); else { zones.clearLayers(); $("by-summit").hidden = true; } return; }
+  if (tops1(d)) {                                          // all of it came with the area
+    tops = { id: d.id, list: d.zones }; draw();
+    say(`${d.count > d.zones.length ? `The ${d.zones.length} highest of ${d.count} summits. ` : ""}The score is the best place in each activation zone. Zones are estimates, so check your height there.`);
+    return;
+  }
   tops = null; draw(); say("Looking for summits…");
   try {
-    const j = await api(`/api/area/${d.id}/summits`), mine = { id: d.id, list: j.summits.filter((p) => p.id !== d.park) };
+    const j = await api(`/api/area/${d.id}/summits`), mine = { id: d.id, list: j.summits.filter((p) => bare(d) || p.id !== d.park) };
     if (no !== topNo || current !== d) return;
     tops = mine; draw();
     if (!mine.list.length) { say(j.count ? "" : "No SOTA summits in this area."); return; }
@@ -576,13 +606,13 @@ let to = "", scoredBy = null, picking = 0;                 // the target the sco
 const score = (s) => (to ? s.each[to] : s.db);
 /** The best and worst spots toward the chosen target. An area from an older version has only the ones for all, put in the right order. */
 function leaders(d) {
-  if (!d.best) return { best: [], worst: [] };
+  if (!d.best || tops1(d)) return { best: [], worst: [] };
   if (!to) return d;
   return d.by?.[to] || { best: [...d.best].sort((a, b) => score(b) - score(a)), worst: [...d.worst].sort((a, b) => score(a) - score(b)) };
 }
 /** Tenths of a dB for every point toward the chosen target, or on average. */
 async function cellsFor(d, k) {
-  if (!k) return d.cells;
+  if (!k || !d.cells) return d.cells;
   if (!scoredBy) {
     const r = await fetch(`/api/area/${d.id}/toward`);
     if (!r.ok) throw new Error((await r.json().catch(() => ({}))).detail || "The scores couldn't be read.");
@@ -596,9 +626,9 @@ function look3(d, cells) {
   const L0 = leaders(d), on = d.targets.filter((t) => !to || t.id === to), many = on.length === 1 && on[0].ways;
   const pins = rated?.best ? [...rated.best.road.map((s, i) => [s, `Road ${i + 1}`, `Best by road ${i + 1}`, "road"]), ...rated.best.trail.map((s, i) => [s, `Trail ${i + 1}`, `Best on a trail ${i + 1}`, "trail"])]
     : [...L0.best.map((s, i) => [s, `Best ${i + 1}`, `Best spot ${i + 1}`, ""]), ...L0.worst.map((s, i) => [s, `Avoid ${i + 1}`, `Avoid ${i + 1}`, "bad"])];
-  const high = ranked().map(({ p, s }, i) => ({ shy: i > 7, lat: (p.top || [p.lat])[0], lon: p.top ? p.top[1] : p.lon, kind: "sota", text: `▲ ${p.name}${s ? `: ${sign(score(s))} dB` : ""}`, spot: s, title: topTitle(p) }));
+  const high = ranked().map(({ p, s }, i) => ({ shy: i > 7, lat: (tops1(d) && s) ? s.lat : (p.top || [p.lat])[0], lon: (tops1(d) && s) ? s.lon : p.top ? p.top[1] : p.lon, kind: "sota", text: `▲ ${p.name}${s ? `: ${sign(score(s))} dB` : ""}`, spot: s, title: topTitle(p) }));
   const rest = pins.map(([s, n, title, kind]) => ({ lat: s.lat, lon: s.lon, kind, text: `${n}: ${sign(score(s))} dB`, spot: s, title, shy: kind === "bad" && high.length > 0 }));
-  return { cells, pins: [...rest.filter((p) => !p.shy), ...high, ...rest.filter((p) => p.shy)],
+  return { cells, patches: d.zones && zoneCells(d), pins: [...rest.filter((p) => !p.shy), ...high, ...rest.filter((p) => p.shy)],
   // the US population lies many ways: the ones that count for a tenth or more
   aims: many ? many.filter((q) => q.share >= .1).map((q) => ({ deg: q.deg, text: `US ${q.deg}° (${Math.round(q.share * 100)}%)` })) : on.map((t) => ({ deg: t.deg, line: on.length === 1, text: `${SHORT[t.id] || t.name} ${t.deg}°` })) };
 }
@@ -688,8 +718,10 @@ function result(d) {
   current = d;
   show("result");
   $("res-title").textContent = d.name || sizeText(d.km2);
-  plain(bare(d));
-  if (bare(d)) $("res-sub").textContent = `${d.name ? `${sizeText(d.km2)}. ` : ""}From ${d.ground_ft.low.toLocaleString()} to ${d.ground_ft.high.toLocaleString()} ft above sea level.`;
+  plain(bare(d)); document.body.classList.toggle("tops", tops1(d));
+  $("land-text").textContent = tops1(d) ? "Color the activation zones by score" : "Color the whole area by score";
+  if (tops1(d)) { $("res-sub").textContent = `${d.band}, dipole at ${d.height_ft} ft. ${d.zones.length === 1 ? "1 summit" : `${d.zones.length} summits`}, scored only inside ${d.zones.length === 1 ? "its activation zone" : "their activation zones"}.`; used(d); }
+  else if (bare(d)) $("res-sub").textContent = `${d.name ? `${sizeText(d.km2)}. ` : ""}From ${d.ground_ft.low.toLocaleString()} to ${d.ground_ft.high.toLocaleString()} ft above sea level.`;
   else { $("res-sub").textContent = `${d.band}, dipole at ${d.height_ft} ft. The middle spot scores ${sign(d.spread.middle)} dB; most fall between ${sign(d.spread.low)} and ${sign(d.spread.high)}.`;
   used(d); }
   const w = d.warning, skipped = Object.keys(d.skipped || {}), box = $("warning");
@@ -710,7 +742,7 @@ function result(d) {
   $("to-row").hidden = $("to3d").hidden = !many;
   for (const id of ["to", "to3d"]) $(id).replaceChildren(...[["", "All, averaged"], ...d.targets.map((t) => [t.id, NAMES[t.id] || t.name])].map(([k, n]) => { const e = el("option", "", n); e.value = k; return e; }));
   lists(d); choose(to).then(() => { if (current === d && !view3d) $("open3d").onclick(); });      // the 3D view is what people came for
-  showTrails(!!store.get("trails")); showRated(false); showSummits(store.get("sota") !== false);
+  showTrails(!!store.get("trails")); showRated(false); showSummits(tops1(d) || store.get("sota") !== false);
   $("credit").textContent = (bare(d) ? "" : "Scored with OpenHFTA. ") + d.sources.map((s) => `${s.credit}.`).join(" ") + (bare(d) && d.sources.some((s) => s.kind === "surface") ? " It counts treetops and roofs as ground." : "") + (d.sharp ? ` The finer elevation map covers ${d.sharp > .995 ? "all" : `${Math.max(1, Math.round(d.sharp * 100))}%`} of this area.` : "") + (d.cover ? " Land cover: © ESA WorldCover project 2021, contains modified Copernicus Sentinel data, CC BY 4.0." : "");
 }
 // ------------------------------------------------------------------ 3D
@@ -778,7 +810,7 @@ $("open3d").onclick = async () => {
   $("note3d").textContent = "Building the 3D view…";
   $("scores3d").checked = land; $("sat3d").checked = false;
   try {
-    const m = await import("/static/area3d.js?v=9");
+    const m = await import("/static/area3d.js?v=10");
     const v = await m.open($("view3d"), d, { color, sota: SOTA, ...look3(d, shown), keep: $("comp"), turn: turned, label: (q) => (bare(d) ? `${Math.round(q.m * 3.28084).toLocaleString()} ft` : q.db === null ? "Working…" : `About ${sign(q.db)} dB`), pick: (q) => { if (q.spot) { asking++; info3d(popup(d, q.spot, q.title)); last3d = { s: q.spot, title: q.title }; } else { last3d = null; ask3d(d, q); } } });
     if (no !== opening) { v.free(); return; }
     view3d = v;
@@ -789,7 +821,7 @@ $("open3d").onclick = async () => {
     if (tops) v.zones(tops.list.filter((p) => p.rings).map((p) => p.rings));
     if (trails || rated) v.trails(trails?.m, trails?.data, bands3());
     $("note3d").textContent = moves();
-    if (store.get("photo") ?? bare(d)) { $("sat3d").checked = true; photo3d(); }
+    if (store.get("photo") ?? d.mode !== "full") { $("sat3d").checked = true; photo3d(); }
   } catch (e) {
     if (no !== opening) return;
     close3d();
@@ -840,7 +872,7 @@ async function list() {
   $("saved-card").hidden = !j.saved.length;
   $("saved").replaceChildren(...j.saved.map((a) => {
     const li = el("li"), b = el("button", "open"), x = el("button", "btn small", "Delete");
-    b.append(el("b", "", a.name || sizeText(a.km2)), el("small", "", `${new Date(a.made * 1000).toLocaleString([], { dateStyle: "medium", timeStyle: "short" })} · ${a.best === null ? "3D map" : `${a.band}, ${a.height_ft} ft · best ${sign(a.best)} dB`}`));
+    b.append(el("b", "", a.name || sizeText(a.km2)), el("small", "", `${new Date(a.made * 1000).toLocaleString([], { dateStyle: "medium", timeStyle: "short" })} · ${a.best === null ? "3D map" : `${a.mode === "sota" ? "SOTA, " : ""}${a.band}, ${a.height_ft} ft · best ${sign(a.best)} dB`}`));
     b.onclick = async () => {
       if (polling) return;
       const d = await api("/api/area/" + a.id);
