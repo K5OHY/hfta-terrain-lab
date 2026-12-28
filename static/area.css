@@ -192,6 +192,8 @@ button.tag3d { cursor: pointer; }
 .plain .unscored { display: block !important; margin-top: 8px; }
 .bar i.busy { width: 35% !important; animation: slide 1.4s ease-in-out infinite alternate; }
 @keyframes slide { to { transform: translateX(186%); } }
+#scoring h2:first-child { margin-top: 18px; }
+@media (min-width: 821px) and (max-width: 1400px) { body:not(.plain) .comp { top: 118px; } body:not(.plain) .info3d { top: 104px; max-height: calc(100% - 156px); } }      /* the buttons above take two rows */
 .modes { display: grid; gap: 8px; }
 .modes label { display: flex; gap: 10px; align-items: flex-start; padding: 9px 11px; border: 1px solid var(--line); border-radius: 8px; cursor: pointer; }
 .modes label:hover { border-color: var(--line-strong); }
