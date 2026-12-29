@@ -43,7 +43,8 @@ def main():
     import uvicorn
 
     import server
-    uvicorn.run(server.app, host="127.0.0.1", port=PORT, log_level="warning")
+    uvicorn.run(server.app, host="127.0.0.1", port=PORT, log_level="warning", timeout_graceful_shutdown=2)
+    server.leave()
 
 
 if __name__ == "__main__":

@@ -58,7 +58,7 @@ async function photo([W, S, E, N], width, height) {
  * o.patches: [{bounds: [west, south, east, north], nx, ny, cells, rings}], small grids of scores on the land, for the activation zones in SOTA mode.
  * o.aims: [{deg, text, line}], headings to point out: line for one long arrow from the best spot, else a short one at the edge.
  * o.keep: an element their labels stay off. o.turn(deg): called with the way the view faces.
- * Returns {face(deg): turn that way, target({cells, patches, pins, aims}): the same view scored toward somewhere else, land(): the land itself, for stl.js, auto, height(k), scores(on), satellite(on), trails(module, data, bands) with either left out, bands: roads and trails by score, zones(list of rings): outlines on the land, say(text), unmark(), north(), look(lat, lon, meters across to fit), free()}.
+ * Returns {face(deg): turn that way, target({cells, patches, pins, aims}): the same view scored toward somewhere else, land(): the land itself, for stl.js, auto, height(k), scores(on), satellite(on), trails(module, data, {bands: roads and trails by score, or thin: plain ones}) with either left out, zones(list of rings): outlines on the land, say(text), unmark(), north(), look(lat, lon, meters across to fit), free()}.
  */
 export async function open(box, d, o) {
   const { bounds: B, nx: NX, ny: NY, h: H } = await heights(d.id);
@@ -214,16 +214,16 @@ export async function open(box, d, o) {
   let ex = auto, due = 3, live = true, here = null;
   const redraw = () => { due = 3; };
   const mark = (p, cls, color) => {
-    const [x, y] = frac(p.lat, p.lon), m = new T.Group(), y0 = at(x, y);
+    const [x, y] = frac(p.lat, p.lon), m = new T.Group(), y0 = at(x, y), live = p.spot || p.summit || p.sea;
     const ring = new T.Mesh(new T.RingGeometry(.9, 1.4, 36), new T.MeshBasicMaterial({ color, side: T.DoubleSide, transparent: true, opacity: .9, depthTest: false })); ring.rotation.x = -Math.PI / 2;
     const pole = new T.Mesh(new T.CylinderGeometry(.11, .11, 7, 8), new T.MeshBasicMaterial({ color })); pole.position.y = 3.5;
-    m.add(ring, pole); m.position.set((x - .5) * w, y0 * ex + .15, (y - .5) * dep); scene.add(m);
-    const e = document.createElement(p.spot || p.summit ? "button" : "b"); e.className = "tag3d " + cls; e.textContent = p.text; box.append(e);
-    if (p.spot || p.summit) e.onclick = () => { drop(null); o.pick(p); };
+    if (!p.mini) m.add(ring, pole); m.position.set((x - .5) * w, y0 * ex + .15, (y - .5) * dep); scene.add(m);
+    const e = document.createElement(live ? "button" : "b"); e.className = `tag3d ${cls}${p.mini ? " tri" : ""}`; e.textContent = p.text; if (p.tip) { e.title = p.tip; e.setAttribute("aria-label", p.tip); } box.append(e);
+    if (live) e.onclick = () => { drop(null); o.pick(p); };
     return { p, m, e, y0 };
   };
   const erase = (q) => { scene.remove(q.m); q.m.traverse((c) => { c.geometry?.dispose(); c.material?.dispose(); }); q.e.remove(); };
-  const pin = (p) => mark(p, p.kind || "", { bad: "#e0385c", road: "#f0a63a", trail: "#5ec8d8", sota: o.sota }[p.kind] || "#ffffff"), marks = o.pins.map(pin);
+  const pin = (p) => mark(p, p.kind || "", { bad: "#e0385c", road: "#f0a63a", trail: "#5ec8d8", low: "#e8edf1", sea: "#4f9fee" }[p.kind] || "#ffffff"), marks = o.pins.map(pin);
   const drop = (p) => { if (here) { erase(here); marks.splice(marks.indexOf(here), 1); here = null; } if (p) marks.push(here = mark(p, "here", "#7dff9b")); redraw(); };
   // Which way the targets lie. One target gets a long level arrow on the best spot's pole, clear of the land under it; several get a short one each at the edge.
   const arrows = (pins, aims) => aims.map(({ deg, text, line }) => {
@@ -353,12 +353,14 @@ export async function open(box, d, o) {
     const off = o.keep.getBoundingClientRect(), home = box.getBoundingClientRect(), left = off.width ? off.left - home.left : BW, low = off.bottom - home.top, high = off.top - home.top;
     const put = [];
     for (const q of marks) {
-      v.copy(q.m.position); v.y += 7 * q.m.scale.y; v.project(cam);
+      v.copy(q.m.position); if (!q.p.mini) v.y += 7 * q.m.scale.y; v.project(cam);
       q.e.hidden = v.z > 1 || Math.abs(v.x) > 1.05 || Math.abs(v.y) > 1.1;
       if (q.e.hidden) continue;
       const Y = (1 - v.y) / 2 * BH;
-      const x = (v.x + 1) / 2 * BW; let y = (1 - v.y) / 2 * BH; q.wide ||= q.e.offsetWidth;
+      let x = (v.x + 1) / 2 * BW, y = (1 - v.y) / 2 * BH; q.wide ||= q.e.offsetWidth;
+      if (!q.p.shy && !q.p.mini && x < BW && y > high && y - 20 < low) x = Math.min(x, left - q.wide / 2 - 4);      // beside the world map, not under it
       const over = (p) => Math.abs(p.x - x) < (p.wide + q.wide) / 2 + 2 && Math.abs(p.y - y) < 25;
+      if (q.p.mini) { if (put.some((p) => Math.abs(p.x - x) < p.wide / 2 + 6 && y > p.y - 24 && y < p.y + 12) || x + 10 > left && y > high && y - 20 < low) q.e.hidden = true; else place(q.e, x, y, "-60%"); continue; }      // a small triangle on its top, that never pushes a label away
       if (q.p.shy && put.some(over)) { q.e.hidden = true; continue; }      // keeps only its pole, so that dozens of labels don't pile up
       for (const p of put) if (Math.abs(p.x - x) < (p.wide + q.wide) / 2 + 2 && Math.abs(p.y - y) < 25) y = p.y - 25;      // keep labels off each other
       if (q !== here && (Y - y > 110 || (x + q.wide / 2 > left && y > high && y - 20 < low))) { q.e.hidden = true; continue; }      // too far from its pole, or under the world map
@@ -420,14 +422,17 @@ export async function open(box, d, o) {
     const l = new LineSegments2(new LineSegmentsGeometry().setPositions(pts), new LineMaterial({ color, linewidth: width, transparent: true, depthWrite: false, fog: true }));
     l.renderOrder = on; l.frustumCulled = false; l.position.y = over / ex; block.add(l); into.push(l);
   };
-  const lines = (trails, bands) => {                        // trails in their own colors, or roads and trails by score: [color, lines] each
+  const lines = (trails, { bands, thin } = {}) => {         // trails in their own colors over thin roads, or roads and trails by score: [color, lines] each
     for (const l of ways) { block.remove(l); l.geometry.dispose(); l.material.dispose(); }
     ways = []; order = 0;
     if (bands) {
       const all = bands.map(([color, list]) => [color, list.reduce(laid, [])]);
-      for (const [, pts] of all) lay(pts, 5, "#0a1218");
-      for (const [color, pts] of all) lay(pts, 3, color);
-    } else if (trails) {
+      for (const [, pts] of all) lay(pts, 3.6, "#0a1218");
+      for (const [color, pts] of all) lay(pts, 2.2, color);
+      return;
+    }
+    for (const [color, list] of thin || []) lay(list.reduce(laid, []), 1.2, color);
+    if (trails) {
       const pts = { true: [], false: [] };
       for (const t of trails) laid(pts[t.track], t.line);
       for (const [track, width, color] of DRAWN) lay(pts[track], width, color);
@@ -527,7 +532,7 @@ export async function open(box, d, o) {
       },
     }),
     auto, height,
-    trails(m, data, bands) { board?.free(); board = null; lines(data?.trails, bands); if (data) board = m.board(box, m.signs(data)); redraw(); },
+    trails(m, data, bands) { board?.free(); board = null; lines(data?.trails, bands || {}); if (data) board = m.board(box, m.signs(data)); redraw(); },
     scores(on) { scored = on; for (const m of sheets) m.visible = on; lit(); redraw(); },
     async satellite(on) {
       const n = ++asked, got = on ? await photo(B, pic.width, pic.height) : null;

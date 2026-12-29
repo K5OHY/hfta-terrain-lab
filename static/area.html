@@ -9,7 +9,7 @@
   <link rel="stylesheet" href="/static/vendor/leaflet/leaflet.css">
   <link rel="stylesheet" href="/static/style.css?v=21">
   <link rel="stylesheet" href="/static/workbench.css?v=27">
-  <link rel="stylesheet" href="/static/area.css?v=26">
+  <link rel="stylesheet" href="/static/area.css?v=27">
 </head>
 <body class="area-page">
 <header class="wb-top">
@@ -31,6 +31,7 @@
         <h3>On the map</h3>
         <label class="check" id="dots-row" hidden data-tip="Parks that POTA Terrain has scored already. They open in seconds."><input type="checkbox" id="dots" checked> <span>Parks with a ready-made map <i class="dot" aria-hidden="true"></i></span></label>
         <label class="check" data-tip="They show once you're zoomed in."><input type="checkbox" id="peaks" checked> <span>SOTA summits <b class="peak-key" aria-hidden="true">▲</b></span></label>
+        <div class="land-key" id="land-key" hidden title="From the USGS map of public land (PAD-US). It has gaps, so check before you go."><span class="public">▲ Public land</span><span class="limited">▲ Limited</span><span class="private">▲ Probably private</span><label class="check"><input type="checkbox" id="no-private"> <span>Hide the probably private ones</span></label></div>
         <p class="caption peaks-say" id="peaks-say" role="status"></p>
       </div>
       <div class="picked">
@@ -64,8 +65,9 @@
       <button class="btn wide unscored" id="score-it">Score this whole map</button>
       <label class="toward" id="to-row">Score toward<select id="to"></select></label>
       <p class="caption" id="to-note" role="status" hidden></p>
+      <div class="tree-warning" id="few" hidden></div>
       <div class="tree-warning" id="warning" hidden></div>
-      <div id="by-road" hidden><h3>Best by car</h3><ol class="spots" id="best-road"></ol><h3>Best on foot</h3><ol class="spots" id="best-trail"></ol></div>
+      <div id="by-road" hidden><h3>Best by car</h3><ol class="spots" id="best-road"></ol><h3>Best on a trail</h3><ol class="spots" id="best-trail"></ol></div>
       <div id="by-summit" hidden><h3>SOTA summits</h3><ol class="spots" id="summits"></ol></div>
       <p class="caption" id="sota-note" role="status"></p>
       <details class="fold-in scored whole" id="more-spots"><summary>More good spots, and spots to avoid</summary>
@@ -73,6 +75,7 @@
         <h3>Spots to avoid</h3><ol class="spots" id="worst"></ol></details>
       <details class="fold-in on-flat" id="layers-box"><summary>Show on the map</summary>
         <label class="check scored"><input type="checkbox" id="land" checked> <span id="land-text">Color the whole area by score</span></label>
+        <label class="check scored whole"><input type="checkbox" id="top-spots"> Top spots, numbered</label>
         <label class="check"><input type="checkbox" id="trails"> Trails, camping areas and peaks</label>
         <p class="caption" id="trail-note" role="status"></p>
         <label class="check scored whole"><input type="checkbox" id="rated"> Roads and trails colored by score</label>
@@ -95,7 +98,7 @@
     <button id="fold" class="fold" aria-controls="side" aria-expanded="true" aria-label="Hide the sidebar" title="Hide the sidebar"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button>
     <div id="map" aria-label="Map"></div>
     <div id="view3d" role="region" aria-label="3D view" hidden>
-      <div class="bar3d"><button class="btn small" id="close3d">Back to the map</button><button class="btn small primary unscored" id="add-scores">Add radio scores</button><label class="scored"><input type="checkbox" id="scores3d" checked> Scores</label><label><input type="checkbox" id="sat3d"> Satellite photo</label><label><input type="checkbox" id="trails3d"> Trails and camps</label><label class="scored whole"><input type="checkbox" id="rated3d"> Roads by score</label><label><input type="checkbox" id="sota3d"> SOTA</label><label>Height <input type="range" id="tall3d" min="1" max="5" step="0.1" aria-label="How much to stretch the height"></label><button class="btn small" id="north3d">Start view</button><button class="btn small" id="open-stl" aria-expanded="false" aria-controls="stl" disabled>3D print</button></div>
+      <div class="bar3d"><button class="btn small" id="close3d">Back to the map</button><button class="btn small primary unscored" id="add-scores">Add radio scores</button><label class="scored"><input type="checkbox" id="scores3d" checked> Scores</label><label class="scored" title="The best and worst ten, numbered"><input type="checkbox" id="top-spots3d"> Top spots</label><label><input type="checkbox" id="sat3d"> Satellite photo</label><label><input type="checkbox" id="trails3d"> Trails and camps</label><label class="scored whole"><input type="checkbox" id="rated3d"> Roads by score</label><label><input type="checkbox" id="sota3d"> SOTA</label><label>Height <input type="range" id="tall3d" min="1" max="5" step="0.1" aria-label="How much to stretch the height"></label><button class="btn small" id="north3d">Start view</button><button class="btn small" id="open-stl" aria-expanded="false" aria-controls="stl" disabled>3D print</button></div>
       <p class="note3d" id="note3d" role="status"></p>
       <div class="info3d" id="info3d" hidden></div>
       <div class="comp" id="comp"><div class="globe" id="globe"><canvas id="world" width="520" height="520" role="img" aria-label="World map centered on this area. A straight line from the middle is the true heading to a place."></canvas><svg id="ways3d" viewBox="-130 -130 260 260" aria-hidden="true"></svg></div>
@@ -119,7 +122,7 @@
   <button class="iconbtn" data-close aria-label="Close"><svg viewBox="0 0 24 24" class="ico"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
   <h2 id="guide-title">How to use the 3D maps</h2>
   <ol class="guide-steps">
-    <li><b>Click the map</b>, or search at the top for a park, a summit, a town or GPS coordinates. A blue dot is a park with a ready-made map. A white triangle is a SOTA summit. You can also draw your own area.</li>
+    <li><b>Click the map</b>, or search at the top for a park, a summit, a town or GPS coordinates. A blue dot is a park with a ready-made map. A triangle is a SOTA summit. In the US its color shows who can go there: green is public land, yellow has limits, gray is probably private. You can also draw your own area.</li>
     <li><b>Press the orange button.</b> The map opens in 3D when it's ready, with your best spot in the sidebar.</li>
     <li><b>Click the land</b> to see how any spot does. On a map without scores, <b>Add radio scores</b> colors the part you click.</li>
   </ol>
@@ -144,7 +147,7 @@
   <div class="help-foot"><button class="btn primary" data-close>Got it</button></div>
 </dialog>
 <script src="/static/vendor/leaflet/leaflet.js"></script>
-<script src="/static/area.js?v=30"></script>
+<script src="/static/area.js?v=31"></script>
 <script src="/static/update.js?v=1"></script>
 </body>
 </html>

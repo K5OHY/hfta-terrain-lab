@@ -18,7 +18,7 @@ import shutil
 import tempfile
 import threading
 import time
-from concurrent.futures import FIRST_COMPLETED, ProcessPoolExecutor, wait
+from concurrent.futures import FIRST_COMPLETED, ProcessPoolExecutor, ThreadPoolExecutor, wait
 from functools import lru_cache
 from pathlib import Path
 
@@ -40,6 +40,7 @@ SHARP = "ultra"                         # the choice that also reads the finer e
 MAX_KM2 = 2600.0                        # about 1,000 square miles
 MAX_BOX_KM2 = 8000.0                    # and of the box around it, for a park in pieces
 MAX_CELLS = 4e6
+ROUGH = 60                              # blocks of elevation: a picture of a bigger box comes from the small copies of the worldwide map
 LEADERS, SHOWN, ENDED = 14, 8, 5        # places run on the original engine, best and worst places shown
 CHUNK = 60
 NONE = -128                                # no score here, in the file of scores toward each target
@@ -193,8 +194,8 @@ def _shown(t):
     return out
 
 
-def check(ring, band, height_ft, wanted, detail, mhz, park=None, mode="full"):
-    """Everything about a run that is known before it starts. park: the number of the park whose outline this is. mode: one of MODES."""
+def check(ring, band, height_ft, wanted, detail, mhz, park=None, mode="full", most=MAX_KM2):
+    """Everything about a run that is known before it starts. park: the number of the park whose outline this is. mode: one of MODES. most: km2."""
     if mode not in MODES:
         raise AreaError("Unknown kind of map.")
     if not ring or any(len(r) < 3 or not all(math.isfinite(v) for p in r for v in p) for r in rings(ring)):
@@ -205,7 +206,7 @@ def check(ring, band, height_ft, wanted, detail, mhz, park=None, mode="full"):
     if w < -179.9 or e > 179.9:
         raise AreaError("Areas can't cross the 180° line.")
     km2 = size_km2(ring)
-    if km2 > MAX_KM2:
+    if km2 > most:
         raise AreaError(f"That's {km2 / 2.59:,.0f} square miles. The most at one time is about 1,000." + (" Draw a box around part of it." if park else ""))
     if (e - w) * math.cos(math.radians((s + n) / 2)) * (n - s) * 111.32 ** 2 > MAX_BOX_KM2:
         raise AreaError("This area is spread too far apart to do at one time. Draw a box around one part of it.")
@@ -448,6 +449,21 @@ def salt_near(d, lat, lon):
     return salt.near(lat, lon, high, d["band"], d["mhz"], T, np.asarray(flat)[np.arange(34) * 4 + 3])
 
 
+def shore(d, places):
+    """The best of these places for a vertical beside salt water: {target, "" for all: [latitude, longitude, dB it's ahead of the dipole]}."""
+    lat, lon = np.array(places).T
+    at = [(float(lat[i]), float(lon[i])) for i in salt.shore((lat, lon))]
+    with ThreadPoolExecutor(5) as pool:
+        got = [(p, q["each"]) for p, q in zip(at, pool.map(lambda p: salt_near(d, *p), at)) if q and q.get("each")]
+    out = {}
+    for k in ["", *(t["id"] for t in d["targets"] if t["id"] != cities.KEY)] if got else []:
+        up = lambda e, i: e[k][i] if k else sum(v[i] for v in e.values()) / len(e)
+        p, e = max(got, key=lambda q: up(q[1], 1))
+        if up(e, 0) >= 1:                                  # the water has to do something for it
+            out[k] = [*p, round(up(e, 1), 1)]
+    return out
+
+
 # ------------------------------------------------------------------ jobs
 def order(nx, ny):
     """Points in an order that fills the map evenly: every 8th point of every 8th row first, then the gaps."""
@@ -496,10 +512,11 @@ class Job:
         try:
             (self._map if self.plan["mode"] == "map" else self._work)()
             end = "stopped" if self.stop.is_set() else "done"
-        except (AreaError, ground.NotReached) as e:
-            end, self.error = "failed", str(e)
         except Exception as e:                             # the page must hear about it, whatever it was
-            end, self.error = "failed", f"Something went wrong: {type(e).__name__}: {str(e)[:300]}"
+            if self.stop.is_set() or isinstance(e, ground.Stopped):
+                end = "stopped"
+            else:
+                end, self.error = "failed", str(e) if isinstance(e, (AreaError, ground.NotReached)) else f"Something went wrong: {type(e).__name__}: {str(e)[:300]}"
         self.took = round(time.time() - self.started, 1)
         if end == "done":
             try:
@@ -520,10 +537,10 @@ class Job:
         G = None
         if wide <= SHARP_KM and ground.sharp_here((s + n) / 2, (w + e) / 2):
             try:
-                G = ground.Ground(w, s, e, n, pad=200, progress=tell, sharp=True)
+                G = ground.Ground(w, s, e, n, pad=200, progress=tell, sharp=True, stop=self.stop.is_set)
             except ground.NotReached:                      # the coarser map will do for a picture
                 pass
-        G = G or ground.Ground(w, s, e, n, pad=200, progress=tell)
+        G = G or ground.Ground(w, s, e, n, pad=200, progress=tell, stop=self.stop.is_set)
         w, s, e, n = bounds(ring)
         lat, lon = (a.ravel() for a in np.meshgrid(np.linspace(s, n, 200), np.linspace(w, e, 200), indexing="ij"))
         use = inside(ring, lat, lon)
@@ -541,7 +558,7 @@ class Job:
         p, T = self.plan, self.plan["targets"]
         w, s, e, n = p.get("part") or bounds(p["ring"])
         G = ground.Ground(w, s, e, n, progress=lambda a, b: setattr(self, "message", f"Getting the elevation, part {a} of {b}"),
-                          sharp=p["detail"] == SHARP or p.get("sharp", False))
+                          sharp=p["detail"] == SHARP or p.get("sharp", False), stop=self.stop.is_set)
         if self.stop.is_set():
             return
         if p.get("part"):                                  # some of a grid that lies over the whole area
@@ -714,6 +731,8 @@ def heights(d, most=1000, box=None):
     sharp = bool(d.get("sharp")) and max(wide, high) / most < 30       # the finer map wouldn't show in a view coarser than the usual one
     step = max(max(wide, high) / most, min(30.0 / ground.SHARP if sharp else 30.0, min(wide, high) / 60))      # as fine as the source, though a small area gets a smooth surface
     nx, ny = max(2, round(wide / step) + 1), max(2, round(high / step) + 1)
+    if ground.blocks(w, s, e, n) > ROUGH:
+        return (w, s, e, n), nx, ny, ground.rough(w, s, e, n, nx, ny).astype("<f4")
     G = ground.Ground(w, s, e, n, pad=200, sharp=sharp)
     lon, lat = np.meshgrid(np.linspace(w, e, nx), np.linspace(n, s, ny))
     return (w, s, e, n), nx, ny, G.at(lat, lon).astype("<f4")

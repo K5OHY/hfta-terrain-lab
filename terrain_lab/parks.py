@@ -33,6 +33,7 @@ SOTA = "https://storage.sota.org.uk/summitslist.csv"
 WWFF = "https://wwff.co/wwff-data/wwff_directory.csv"
 SUMMIT, AREA = re.compile(r"[A-Z0-9]{1,4}/[A-Z]{2}-\d{3}"), re.compile(r"[A-Z0-9]{1,4}FF-\d{4}")
 ZONE_M = 25                             # SOTA general rules 3.5: the activation zone normally reaches this far down from the top
+FAR_M = 160_000                         # the widest activation zone it follows
 ROUGH_KM = 1.6                          # radius of the circle around a park without an outline
 NUMBER = re.compile(r"([A-Z0-9]{1,2})-?(\d{4,5})")
 OLD = {"K": "US", "VE": "CA"}           # how the numbers used to begin
@@ -209,7 +210,7 @@ def circle(lat, lon, km=ROUGH_KM):
     return [[round(lat + km / 111.32 * math.cos(a), 5), round(lon + km / 111.32 / k * math.sin(a), 5)] for a in np.linspace(0, 2 * math.pi, 48, endpoint=False)]
 
 
-def zone(lat, lon, high_m):
+def zone(lat, lon, high_m, stop=None):
     """The activation zone of a summit: (its rings, the top's latitude and longitude, whether the elevation is measured bare ground).
 
     That is the ground around the top that is at most ZONE_M lower, without a break. Maps cut off sharp tops, so up to 15 m of what the
@@ -217,38 +218,54 @@ def zone(lat, lon, high_m):
     """
     from rasterio.features import shapes
     from rasterio.transform import from_origin
-    half = 700
+    ky, kx = 111320, 111320 * math.cos(math.radians(lat))
+    out = [700.0] * 4                                       # how far it looks to the west, south, east and north, in meters
+    top = None
     while True:
-        dy, dx = half / 111320, half / 111320 / math.cos(math.radians(lat))
-        G = ground.Ground(lon - dx, lat - dy, lon + dx, lat + dy, pad=200, sharp=True)
-        step = 5 if half < 1500 else 10
-        n = 2 * half // step
-        la, lo = lat + dy - (np.arange(n) + .5) / n * 2 * dy, lon - dx + (np.arange(n) + .5) / n * 2 * dx
+        w, s, e, n = lon - out[0] / kx, lat - out[1] / ky, lon + out[2] / kx, lat + out[3] / ky
+        wide, high = out[0] + out[2], out[1] + out[3]
+        sharp = max(wide, high) <= 4300                     # past that it is a mesa miles across, and the usual map is as good
+        step = 5 if max(wide, high) < 3000 else 10 if sharp else max(30, max(wide, high) / 3000)
+        G = ground.Ground(w, s, e, n, pad=200, sharp=sharp, stop=stop)
+        ny, nx = round(high / step), round(wide / step)
+        dy, dx = (n - s) / ny, (e - w) / nx
+        la, lo = n - (np.arange(ny) + .5) * dy, w + (np.arange(nx) + .5) * dx
         z = G.at(*np.meshgrid(la, lo, indexing="ij"))
-        off = np.hypot(*np.meshgrid((np.arange(n) + .5) * step - half, (np.arange(n) + .5) * step - half))
-        r, c = np.unravel_index(np.argmax(np.where(off <= 120, z, -np.inf)), z.shape)       # listed places are up to 100 m off
-        top = float(z[r, c]) + min(15.0, max(0.0, high_m - float(z[r, c])))
+        if top is None:
+            off = np.hypot(*np.meshgrid((la - lat) * ky, (lo - lon) * kx, indexing="ij"))
+            r, c = np.unravel_index(np.argmax(np.where(off <= 120, z, -np.inf)), z.shape)       # listed places are up to 100 m off
+            top, place = float(z[r, c]) + min(15.0, max(0.0, high_m - float(z[r, c]))), (float(la[r]), float(lo[c]))
         near = (z >= top - ZONE_M).astype(np.uint8)
-        at = from_origin(lon - dx, lat + dy, 2 * dx / n, 2 * dy / n)
-        for shape, _ in shapes(near, mask=near == 1, transform=at):
+        r, c = min(ny - 1, int((n - place[0]) / dy)), min(nx - 1, int((place[1] - w) / dx))
+        near[r, c] = 1                                      # also where a coarser map cuts the top off
+        for shape, _ in shapes(near, mask=near == 1, transform=from_origin(w, n, dx, dy)):
             rings = [[[round(y, 6), round(x, 6)] for x, y in q[:-1]] for q in shape["coordinates"]]
             if _holds(rings, la[r], lo[c]):
                 break
         y, x = np.array(rings[0]).T
-        edge = max(abs(y - lat).max() / dy, abs(x - lon).max() / dx) > .99
-        if edge and half < 6000:                            # it goes on: look farther out
-            half *= 3
+        edge = [x.min() < w + dx, y.min() < s + dy, x.max() > e - dx, y.max() > n - dy]
+        more = [v * 2.5 if go else v for v, go in zip(out, edge)]
+        if any(edge) and max(more[0] + more[2], more[1] + more[3]) < FAR_M:      # it goes on: look farther out on those sides
+            out = more
             continue
         i, j = G.index(np.array([lat]), np.array([lon]))
         src = G.src[i, j][0]
-        return [_smooth(q, 2 * dy / n) for q in rings], (round(float(la[r]), 6), round(float(lo[c]), 6)), src < len(ground.ORDER) and ground.SOURCES[ground.ORDER[src]]["kind"] == "bare"
+        if not sharp:                                       # leave out dips of a few acres, which would make it slow to draw
+            rings = [q for k, q in enumerate(rings) if not k or len(q) > 24]
+        return ([_smooth(q, dy) for q in rings], (round(place[0], 6), round(place[1], 6)),
+                bool(src < len(ground.ORDER) and ground.SOURCES[ground.ORDER[src]]["kind"] == "bare"))
 
 
-@lru_cache(maxsize=500)
-def _zone(key):
-    r = _others("SOTA")[key]
-    rings, top, bare = zone(r[2], r[3], r[4])
-    return {"rings": rings, "top": top, "bare": bare}
+_zones, _zone_locks = {}, {}
+
+
+def _zone(key, stop=None):
+    with _zone_locks.setdefault(key, threading.Lock()):     # the page asks for the outline and for the time at once
+        if key not in _zones:
+            r = _others("SOTA")[key]
+            rings, top, bare = zone(r[2], r[3], r[4], stop)
+            _zones[key] = {"rings": rings, "top": top, "bare": bare}
+        return _zones[key]
 
 
 def summits(rings, most=60):
