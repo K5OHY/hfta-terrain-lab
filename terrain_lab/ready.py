@@ -18,6 +18,7 @@ import numpy as np
 from . import area, cities, engine, ground, parks
 
 BAND, HEIGHT_FT = "20m", 30
+MOST = 300                                           # columns or rows of a map put together from several
 REGIONS = ("EU", "JA", "SA", "AF", "OC", "AS")      # the order of the grids in q/
 
 
@@ -52,22 +53,48 @@ def read(g, q):
     return edges, *size, out
 
 
+def together(parts):
+    """Several maps from read() as one, for a park across a state line, on a grid as fine as the finest of them."""
+    if len(parts) == 1:
+        return parts[0]
+    E = np.array([p[0] for p in parts])
+    w, s, e, n = *E[:, :2].min(0), *E[:, 2:].max(0)
+    dx, dy = min((p[0][2] - p[0][0]) / p[1] for p in parts), min((p[0][3] - p[0][1]) / p[2] for p in parts)
+    nx, ny = (max(2, min(MOST, round(v))) for v in ((e - w) / dx, (n - s) / dy))
+    lon, lat = w + (np.arange(nx) + .5) / nx * (e - w), n - (np.arange(ny) + .5) / ny * (n - s)
+    out = {k: np.full((ny, nx), np.nan) for k in parts[0][3]}
+    for (pw, ps, pe, pn), px, py, scores in parts:
+        c, r = np.floor((lon - pw) / (pe - pw) * px).astype(int), np.floor((pn - lat) / (pn - ps) * py).astype(int)
+        i, j = np.flatnonzero((c >= 0) & (c < px)), np.flatnonzero((r >= 0) & (r < py))
+        at = np.ix_(j, i)
+        for k, v in scores.items():
+            new = v.reshape(py, px)[np.ix_(r[j], c[i])]
+            out[k][at] = np.where(np.isnan(new), out[k][at], new)
+            q = np.flatnonzero(~np.isnan(v))               # and none is lost where a park is narrower than the new squares
+            to = (((n - pn) + (q // px + .5) / py * (pn - ps)) / (n - s) * ny).astype(int), ((pw - w + (q % px + .5) / px * (pe - pw)) / (e - w) * nx).astype(int)
+            out[k][to] = np.where(np.isnan(out[k][to]), v[q], out[k][to])
+    return [float(v) for v in (w, s, e, n)], nx, ny, {k: v.ravel() for k, v in out.items()}
+
+
 def plan(key, mhz):
     """What a Job needs to know, like area.check() for a run of the engine."""
     key = parks.number(key) or key
     where = places().get(key)
     if not where:
         raise parks.NoPark(f"POTA Terrain has no ready-made map of {key}. Score it here instead.")
-    raw = [parks._fetch(f"{k}/{where[2]}-{key}.gz", parks.KEEP_S) for k in "gq"]
-    if None in raw:
+    raw = [[parks._fetch(f"{k}/{a}-{key}.gz", parks.KEEP_S) for k in "gq"] for a in parks.areas(key, where[2])]
+    raw = [r for r in raw if None not in r]
+    if not raw:
         raise parks.NoPark(f"POTA Terrain has no ready-made map of {key}. Score it here instead.")
-    (w, s, e, n), nx, ny, scores = read(*raw)
+    (w, s, e, n), nx, ny, scores = together([read(*r) for r in raw])
     p = parks.park(key)
     ring = p["rings"] if p["shape"] == "outline" else [[[s, w], [n, w], [n, e], [s, e]]]
     T, missing = area.targets((s + n) / 2, (w + e) / 2, BAND, list(scores))
     if not T:
         raise parks.NoPark("There's no signal data for this park.")
     k = math.cos(math.radians((s + n) / 2))
+    if np.isnan(scores[T[0]["id"]]).all():
+        raise parks.NoPark("There are no scores in this park's ready-made map. Score it here instead.")
     return {"mode": "full", "ring": ring, "park": key, "name": f"{key} {p['name']}"[:80], "km2": area.size_km2(ring), "nx": nx, "ny": ny,
             "spacing_m": round(math.sqrt((e - w) * k * (n - s) / nx / ny) * 111320), "points": int((~np.isnan(scores[T[0]["id"]])).sum()), "bounds": [w, s, e, n],
             "scores": np.array([scores[t["id"]] for t in T]), "targets": T, "missing": missing, "cores": area.workers(),
@@ -79,7 +106,7 @@ def kept(key):
     for a in area.saved():
         if a["name"].startswith(key + " "):
             d = area.load(a["id"])
-            if d.get("ready") and d.get("park") == key:
+            if d.get("ready") and d.get("park") == key and (d.get("whole") or len(parks.areas(key, "")) == 1):      # version 0.9.11 took one state's part
                 return a["id"]
     return None
 
@@ -93,7 +120,7 @@ class Job(area.Job):
         lon, lat = (a.ravel() for a in np.meshgrid(w + (np.arange(nx) + .5) / nx * (e - w), n - (np.arange(ny) + .5) / ny * (n - s)))
         score = each.mean(0)
         with self.lock:                                    # the colors show while the land is on its way
-            self.result.update(ready=True, bounds=p["bounds"])
+            self.result.update(ready=True, whole=True, bounds=p["bounds"])
             self.score, self.done = score, p["points"]
         G = ground.Ground(*area._margin(p["bounds"]), progress=lambda a, b: setattr(self, "message", f"Getting the elevation, part {a} of {b}"))
         use = ~np.isnan(score)

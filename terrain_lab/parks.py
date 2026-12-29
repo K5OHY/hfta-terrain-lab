@@ -316,6 +316,19 @@ def _same(key, name):
     return got if got["shape"] == "outline" else None
 
 
+@lru_cache(maxsize=1)
+def _areas(day):
+    return {r[0]: r[2].split() for r in json.loads(_fetch("parks.json", KEEP_S) or "[]") if " " in r[2]}
+
+
+def areas(key, one):
+    """The areas of POTA Terrain that a park is in. One across a state line has a part of its outline in each; `one` is the area of any other."""
+    try:
+        return _areas(today()).get(key) or [one]
+    except (NoPark, ValueError):
+        return [one]
+
+
 @lru_cache(maxsize=8)
 def park(key):
     """A place with what to analyze there: rings, and how they came about: shape "outline", "zone" or "rough".
@@ -338,8 +351,12 @@ def park(key):
     if p is None:
         raise NoPark(f"There's no park {key} in the POTA list.")
     if p["outline"]:
-        raw = _fetch(f"l/{ELSEWHERE.get(key, p['where'].lower())}-{key}.gz")
-        rings, lines = read(raw) if raw else ([], [])
+        rings, lines = [], []
+        for a in areas(key, ELSEWHERE.get(key, p["where"].lower())):
+            raw = _fetch(f"l/{a}-{key}.gz")
+            if raw:
+                more = read(raw)
+                rings, lines = rings + more[0], lines + more[1]
         if rings:
             return {**p, "rings": rings, "lines": lines, "shape": "outline"}
     try:

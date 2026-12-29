@@ -276,11 +276,19 @@ function color(v) {
 }
 /** The scores inside each activation zone, a small picture each. */
 const patches = L.layerGroup();
+let soft = null;                                           // soft.js
+import("/static/soft.js?v=1").then((m) => { soft = m; if (current) paintZones(current); }, () => { /* square, then */ });
 function paintZones(d) {
   patches.clearLayers();
   if (!d.zones) return;
   patches.addTo(map);
-  for (const { bounds: [w, s, e, n], nx, ny, cells } of zoneCells(d)) {
+  for (const q of zoneCells(d)) {
+    const { bounds: [w, s, e, n], nx, ny, cells, rings } = q;
+    if (soft && rings && d.status !== "running") {
+      const p = soft.zone(q, color, 215), [W, S, E, N] = p.bounds;
+      L.imageOverlay(p.canvas.toDataURL(), [[S, W], [N, E]], { interactive: false, opacity: land ? 1 : 0 }).addTo(patches);
+      continue;
+    }
     const c = document.createElement("canvas"), g = c.getContext("2d");
     c.width = nx; c.height = ny;
     const im = g.createImageData(nx, ny);
@@ -291,7 +299,7 @@ function paintZones(d) {
   $("key").hidden = false;
 }
 /** Every zone's grid with its scores toward the chosen target. */
-const zoneCells = (d) => d.zones.filter((z) => z.cells).map((z) => ({ bounds: z.bounds, nx: z.nx, ny: z.ny, cells: (to && z.each?.[to]) || z.cells }));
+const zoneCells = (d) => d.zones.filter((z) => z.cells).map((z) => ({ bounds: z.bounds, nx: z.nx, ny: z.ny, rings: z.rings, cells: (to && z.each?.[to]) || z.cells }));
 function paint(d) {
   paintZones(d);
   if (!d.cells) return;
@@ -945,7 +953,7 @@ $("open3d").onclick = async () => {
   $("note3d").textContent = "Building the 3D view…";
   $("scores3d").checked = land; $("sat3d").checked = false;
   try {
-    const m = await import("/static/area3d.js?v=14");
+    const m = await import("/static/area3d.js?v=15");
     const v = await m.open($("view3d"), d, { color, sota: SOTA, looked: (...seen) => sharp?.look(...seen), ...look3(d, shown), keep: $("comp"), turn: turned, label: (q) => (bare(d) ? `${Math.round(q.m * 3.28084).toLocaleString()} ft` : q.db === null ? "Working…" : `About ${sign(q.db)} dB`), pick: (q) => { if (q.spot) { asking++; info3d(popup(d, q.spot, q.title)); last3d = { s: q.spot, title: q.title }; } else if (q.summit) { asking++; info3d(summitCard(d, q.summit, null)); } else { last3d = null; ask3d(d, q); } } });
     if (no !== opening) { v.free(); return; }
     view3d = v;
