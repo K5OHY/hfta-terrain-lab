@@ -264,7 +264,7 @@ function paintZones(d) {
     const im = g.createImageData(nx, ny);
     cells.forEach((v, i) => { if (v !== null) im.data.set([...color(v / 10), 215], i * 4); });
     g.putImageData(im, 0, 0);
-    L.imageOverlay(c.toDataURL(), [[s, w], [n, e]], { interactive: false, className: "cells", opacity: land || d.status === "running" ? 1 : 0 }).addTo(patches);
+    L.imageOverlay(c.toDataURL(), [[s, w], [n, e]], { interactive: false, className: d.status === "running" ? "cells" : "", opacity: land || d.status === "running" ? 1 : 0 }).addTo(patches);
   }
   $("key").hidden = false;
 }
@@ -282,13 +282,22 @@ function paint(d) {
       const y = Math.floor(i / nx), x = i % nx;
       for (const s of [2, 4, 8]) { const w = cells[(y - y % s) * nx + (x - x % s)]; if (w !== null) { v = w; a = 120; break; } }
     }
-    if (v === null || over && over.covers(i % nx, Math.floor(i / nx))) continue;
+    if (v === null) continue;
     const [r, gg, b] = color(v / 10);
     im.data.set([r, gg, b, a], i * 4);
   }
   g.putImageData(im, 0, 0);
   const [w, s, e, n] = d.bounds, at = [[s, w], [n, e]];
-  if (colors) colors.setUrl(c.toDataURL()); else colors = L.imageOverlay(c.toDataURL(), at, { interactive: false }).addTo(map);
+  let out = c;
+  if (over) {                                              // cut out what the finer scores lie over, in a bigger picture so that the cut is clean
+    const k = Math.max(1, Math.min(8, Math.floor(4096 / Math.max(nx, ny)))), q = document.createElement("canvas").getContext("2d");
+    out = q.canvas; out.width = nx * k; out.height = ny * k;
+    q.drawImage(c, 0, 0, out.width, out.height);
+    const [a, b, a1, b1] = [(over.bounds[0] - w) / (e - w) * out.width, (n - over.bounds[3]) / (n - s) * out.height, (over.bounds[2] - w) / (e - w) * out.width, (n - over.bounds[1]) / (n - s) * out.height].map(Math.round);
+    q.clearRect(a + 1, b + 1, a1 - a - 2, b1 - b - 2);       // a hair smaller, so that no gap shows
+  }
+  if (colors) colors.setUrl(out.toDataURL()); else colors = L.imageOverlay(out.toDataURL(), at, { interactive: false }).addTo(map);
+  colors.getElement()?.classList.toggle("cells", running);
   colors.setOpacity(land || running ? 1 : 0);              // the progress always shows
   $("key").hidden = false;
 }
@@ -321,28 +330,29 @@ function sharpLook() {
 }
 async function sharpenOn(d) {
   sharpenOff();
-  const no = sharpNo, m = await import("/static/sharp.js?v=1");
+  const no = sharpNo, m = await import("/static/sharp.js?v=2");
   if (no !== sharpNo || d !== current || !m.possible(d)) return;
   $("sharp-row").hidden = false;
   if (!$("sharpen").checked) return;
   sharp = m.sharpen(d, {
-    ask: (level, tiles) => api(`/api/area/${d.id}/sharpen`, { level, tiles }), say: (q) => { if (no === sharpNo) sharpSay(q); },
+    ask: (level, tiles, soon = false) => api(`/api/area/${d.id}/sharpen`, { level, tiles, soon }), cells: () => shown || d.cells, say: (q) => { if (no === sharpNo) sharpSay(q); },
     target: () => (to ? d.targets.findIndex((t) => t.id === to) : -1),
     show(p) {
       if (no !== sharpNo) return;
       patch = p;
+      if (view3d) { view3d.finer(p); return; }             // the flat map follows when it's back in view
       const c = document.createElement("canvas"), g = c.getContext("2d");
       c.width = p.nx; c.height = p.ny;
       const im = g.createImageData(p.nx, p.ny);
       p.cells.forEach((v, i) => { if (v !== null && v !== undefined) im.data.set([...color(v / 10), 190], i * 4); });
       g.putImageData(im, 0, 0);
       const [w, s, e, n] = p.bounds, old = finest;
-      finest = L.imageOverlay(c.toDataURL(), [[s, w], [n, e]], { interactive: false, className: "cells", opacity: land ? 1 : 0 }).addTo(map);
+      finest = L.imageOverlay(c.toDataURL(), [[s, w], [n, e]], { interactive: false, opacity: land ? 1 : 0 }).addTo(map);
       if (old) map.removeLayer(old);
       paint({ ...d, cells: shown || d.cells });
-      view3d?.finer(p);
     },
   });
+  sharp.soon();
   sharpLook();
 }
 map.on("moveend", sharpLook);
@@ -859,6 +869,7 @@ function close3d() {
   $("open-stl").disabled = true;
   print3d(false);
   info3d();
+  if (patch) sharp?.draw();
   sharpLook();                                             // what the flat map shows is in view again
 }
 /** The panel that makes an STL file of the land for a 3D printer. */
@@ -912,8 +923,8 @@ $("open3d").onclick = async () => {
   $("note3d").textContent = "Building the 3D view…";
   $("scores3d").checked = land; $("sat3d").checked = false;
   try {
-    const m = await import("/static/area3d.js?v=13");
-    const v = await m.open($("view3d"), d, { color, sota: SOTA, looked: (b, c) => sharp?.look(b, c), ...look3(d, shown), keep: $("comp"), turn: turned, label: (q) => (bare(d) ? `${Math.round(q.m * 3.28084).toLocaleString()} ft` : q.db === null ? "Working…" : `About ${sign(q.db)} dB`), pick: (q) => { if (q.spot) { asking++; info3d(popup(d, q.spot, q.title)); last3d = { s: q.spot, title: q.title }; } else if (q.summit) { asking++; info3d(summitCard(d, q.summit, null)); } else { last3d = null; ask3d(d, q); } } });
+    const m = await import("/static/area3d.js?v=14");
+    const v = await m.open($("view3d"), d, { color, sota: SOTA, looked: (...seen) => sharp?.look(...seen), ...look3(d, shown), keep: $("comp"), turn: turned, label: (q) => (bare(d) ? `${Math.round(q.m * 3.28084).toLocaleString()} ft` : q.db === null ? "Working…" : `About ${sign(q.db)} dB`), pick: (q) => { if (q.spot) { asking++; info3d(popup(d, q.spot, q.title)); last3d = { s: q.spot, title: q.title }; } else if (q.summit) { asking++; info3d(summitCard(d, q.summit, null)); } else { last3d = null; ask3d(d, q); } } });
     if (no !== opening) { v.free(); return; }
     view3d = v;
     if (patch) v.finer(patch);

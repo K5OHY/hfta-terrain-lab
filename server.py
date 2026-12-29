@@ -412,6 +412,7 @@ def area_stop(key: str):
 class Sharper(BaseModel):
     level: int
     tiles: list[tuple[int, int]] = Field([], max_length=sharpen.MOST)
+    soon: bool = False                     # only get ready
 
 
 @app.post("/api/area/{key}/sharpen")
@@ -422,7 +423,7 @@ def area_sharpen(key: str, s: Sharper):
         raise HTTPException(503, why)
     if any(j.status == "running" for j in _jobs.values()):
         raise HTTPException(409, "Another area is running.")
-    ready, left = _area(sharpen.look, _area(area.load, key), s.level, s.tiles)
+    ready, left = _area(sharpen.look, _area(area.load, key), s.level, s.tiles, s.soon)
     return {"left": left, "tiles": [[i, j, base64.b64encode(v).decode()] for (i, j), v in ready.items()]}
 
 

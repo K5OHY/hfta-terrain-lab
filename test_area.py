@@ -362,7 +362,7 @@ class WholeRun(unittest.TestCase):
             def __init__(self, w, s, e, n, progress=None, sharp=False):
                 self.x0, self.y0 = int((w + 180 - .07) * 3600), int((90 - n - .06) * 3600)
                 ny, nx = int((n - s + .12) * 3600), int((e - w + .14) * 3600)
-                x = np.linspace(-1, 1, nx)[None]
+                x = ((self.x0 + np.arange(nx)) / 3600 - 80)[None] / .08       # a ridge at 100 west, whichever part of it is asked for
                 self.z = np.array(np.broadcast_to(300 * np.exp(-(x / .1) ** 2), (ny, nx)), np.float32)
                 self.src = np.full((ny, nx), ground.ORDER.index("cop30"), np.uint8)
                 self.cover, self.cover_ok, self.failed = np.full((ny, nx), 10, np.uint8), True, {}
@@ -412,22 +412,24 @@ class WholeRun(unittest.TestCase):
 
     def sharpened(self, s, cells):
         d, tiles, t = area.load(s["id"]), [(0, 0), (1, 0), (0, 1), (1, 1), (900, 0)], time.time()
+        self.assertEqual(sharpen.look(d, 2, [], soon=True), ({}, 0))    # gets ready, without anything to do yet
+        crew = sharpen._crew
         ready, left = sharpen.look(d, 2, tiles)
+        self.assertIs(sharpen._crew, crew)
         self.assertEqual((ready, left), ({}, 4))           # it answers at once, and leaves out what isn't in the area
-        while not sharpen._crew.pool and time.time() - t < 30:
-            time.sleep(.1)
         for ask in ([], tiles[:1], tiles):                 # the view moves on and comes back
             left = sharpen.look(d, 2, ask)[1]
         while left and time.time() - t < 60:
             time.sleep(.3)
             ready, left = sharpen.look(d, 2, tiles)
         self.assertEqual(len(ready), 4)
-        fine = np.zeros((2, 32, 32))
+        n = sharpen.SIDE
+        fine = np.zeros((2, 2 * n, 2 * n))
         for (i, j), raw in ready.items():
-            fine[:, j * 16:j * 16 + 16, i * 16:i * 16 + 16] = np.frombuffer(raw, np.int8).reshape(2, 16, 16)
+            fine[:, j * n:j * n + n, i * n:i * n + n] = np.frombuffer(raw, np.int8).reshape(2, n, n)
         self.assertGreater((fine != area.NONE).mean(), .9)
-        four = fine.mean(0).reshape(16, 2, 16, 2).mean((1, 3))          # the four small squares of each of the area's own
-        self.assertLess(np.nanmedian(np.abs(four - cells.reshape(d["ny"], d["nx"])[:16, :16])), 5)
+        four = fine.mean(0).reshape(n, 2, n, 2).mean((1, 3))            # the four small squares of each of the area's own
+        self.assertLess(np.nanmedian(np.abs(four - cells.reshape(d["ny"], d["nx"])[:n, :n])), 5)
         sharpen.stop()
         with mock.patch.object(sharpen, "Crew", side_effect=AssertionError("these are kept")):
             self.assertEqual(sharpen.look(d, 2, tiles)[0], ready)

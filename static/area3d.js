@@ -85,10 +85,11 @@ export async function open(box, d, o) {
     g.drawImage(sky || land, 0, 0, pic.width, pic.height);
     const [x0, y0] = frac(d.bounds[3], d.bounds[0]), [x1, y1] = frac(d.bounds[1], d.bounds[2]);
     if (bare) { bare.getContext("2d").drawImage(pic, 0, 0); edge1(bare.getContext("2d")); fine.bareMap.value.needsUpdate = true; }
-    if (scored && tint) { g.globalAlpha = sky ? .5 : .8; g.imageSmoothingEnabled = false; g.drawImage(tint, x0 * pic.width, y0 * pic.height, (x1 - x0) * pic.width, (y1 - y0) * pic.height); g.globalAlpha = 1; }
+    if (scored && tint) { g.globalAlpha = sky ? .5 : .75; g.drawImage(tint, x0 * pic.width, y0 * pic.height, (x1 - x0) * pic.width, (y1 - y0) * pic.height); g.globalAlpha = 1; }
     edge1(g);
-    fine.fineAlpha.value = scored && patch ? (sky ? .5 : .8) : 0;
+    lit();
   };
+  const lit = () => { fine.fineAlpha.value = scored && patch ? (sky ? .5 : .75) : 0; };
   const edge1 = (g) => {                                    // the outline of the area
     g.beginPath(); for (const q of rings(d)) { q.forEach(([la, lon], i) => { const [x, y] = frac(la, lon); g[i ? "lineTo" : "moveTo"](x * pic.width, y * pic.height); }); g.closePath(); }
     g.lineWidth = 5; g.strokeStyle = "#f0a63a"; g.stroke();
@@ -113,12 +114,11 @@ export async function open(box, d, o) {
   const skin = new T.MeshLambertMaterial({ map: tex, polygonOffset: true, polygonOffsetFactor: 2, polygonOffsetUnits: 2 });
   skin.onBeforeCompile = (s) => {                           // where finer scores are known they take the place of the ones in the picture, which leaves the outline alone
     Object.assign(s.uniforms, fine);
-    s.fragmentShader = "uniform sampler2D fineMap, bareMap; uniform vec4 fineAt; uniform float fineAlpha;\n" + s.fragmentShader.replace("#include <map_fragment>", `#include <map_fragment>
+    s.fragmentShader = "uniform sampler2D fineMap, bareMap; uniform vec4 fineAt; uniform float fineAlpha;\nvec3 seen(vec3 c) { return mix(c * 12.92, 1.055 * pow(c, vec3(1. / 2.4)) - .055, step(.0031308, c)); }\nvec3 light(vec3 c) { return mix(c / 12.92, pow((c + .055) / 1.055, vec3(2.4)), step(.04045, c)); }\n" + s.fragmentShader.replace("#include <map_fragment>", `#include <map_fragment>
       vec2 part = (vec2(vMapUv.x, 1. - vMapUv.y) - fineAt.xy) / (fineAt.zw - fineAt.xy);
       if (fineAlpha > 0. && part.x >= 0. && part.y >= 0. && part.x < 1. && part.y < 1.) {
         vec4 f = texture2D(fineMap, part); vec3 under = texture2D(bareMap, vMapUv).rgb;
-        if (f.a > .5 && distance(under, diffuseColor.rgb) > .002) diffuseColor.rgb = pow(mix(pow(under, vec3(1. / 2.2)), f.rgb, fineAlpha), vec3(2.2));
-        else if (f.a > .2) diffuseColor.rgb = under;
+        if (distance(under, diffuseColor.rgb) > .002) diffuseColor.rgb = light(seen(under) * (1. - f.a * fineAlpha) + f.rgb * fineAlpha);      // equal: the outline
       }`);
   };
   const ground = new T.Mesh(geo, skin); block.add(ground);
@@ -338,7 +338,7 @@ export async function open(box, d, o) {
     for (let i = -1; i <= 1; i += .25) for (let j = -1; j <= 1; j += .25) { const p = hit(i, j); if (p && p[2] < 2 * mid[2]) tops.push(p); }
     if (!tops.length) return;
     const lon = (x) => B[0] + x * (B[2] - B[0]), lat = (y) => B[3] - y * (B[3] - B[1]), xs = tops.map((p) => p[0]), ys = tops.map((p) => p[1]);
-    o.looked([lon(Math.min(...xs)), lat(Math.max(...ys)), lon(Math.max(...xs)), lat(Math.min(...ys))], [lon(mid[0]), lat(mid[1])]);
+    o.looked([lon(Math.min(...xs)), lat(Math.max(...ys)), lon(Math.max(...xs)), lat(Math.min(...ys))], [lon(mid[0]), lat(mid[1])], tops.map((p) => [lon(p[0]), lat(p[1])]));
   };
 
   let asked = 0;
@@ -347,13 +347,15 @@ export async function open(box, d, o) {
     finer(p) {
       patch = p; fine.fineMap.value?.dispose(); fine.fineMap.value = null;
       if (p) {
-        if (!bare) { bare = document.createElement("canvas"); bare.width = pic.width; bare.height = pic.height; const t = fine.bareMap.value = new T.CanvasTexture(bare); t.colorSpace = T.SRGBColorSpace; t.anisotropy = tex.anisotropy; }
+        const first = !bare;
+        if (first) { bare = document.createElement("canvas"); bare.width = pic.width; bare.height = pic.height; const t = fine.bareMap.value = new T.CanvasTexture(bare); t.colorSpace = T.SRGBColorSpace; t.anisotropy = tex.anisotropy; }
         const data = new Uint8Array(4 * p.nx * p.ny);
-        p.cells.forEach((v, i) => { if (v !== undefined) data.set(v === null ? [0, 0, 0, 90] : [...o.color(v / 10), 255], 4 * i); });      // 90: known, but no score there
-        const t = fine.fineMap.value = new T.DataTexture(data, p.nx, p.ny); t.needsUpdate = true;
+        p.cells.forEach((v, i) => { if (v !== null) data.set([...o.color(v / 10), 255], 4 * i); });      // no score: clear and black, as the blending wants it
+        const t = fine.fineMap.value = new T.DataTexture(data, p.nx, p.ny); t.minFilter = t.magFilter = T.LinearFilter; t.needsUpdate = true;
         fine.fineAt.value.set(...frac(p.bounds[3], p.bounds[0]), ...frac(p.bounds[1], p.bounds[2]));
+        if (first) paint();                                 // fills in the picture without scores
       }
-      paint(); tex.needsUpdate = true; redraw();
+      lit(); redraw();
     },
     looked,
     zones,
