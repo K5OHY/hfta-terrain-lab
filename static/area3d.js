@@ -58,7 +58,7 @@ async function photo([W, S, E, N], width, height) {
  * o.patches: [{bounds: [west, south, east, north], nx, ny, cells, rings}], small grids of scores on the land, for the activation zones in SOTA mode.
  * o.aims: [{deg, text, line}], headings to point out: line for one long arrow from the best spot, else a short one at the edge.
  * o.keep: an element their labels stay off. o.turn(deg): called with the way the view faces.
- * Returns {face(deg): turn that way, target({cells, patches, pins, aims}): the same view scored toward somewhere else, land(): the land itself, for stl.js, auto, height(k), scores(on), satellite(on), trails(module, data, bands) with either left out, bands: roads and trails by score, zones(list of rings): outlines on the land, say(text), north(), look(lat, lon, meters across to fit), free()}.
+ * Returns {face(deg): turn that way, target({cells, patches, pins, aims}): the same view scored toward somewhere else, land(): the land itself, for stl.js, auto, height(k), scores(on), satellite(on), trails(module, data, bands) with either left out, bands: roads and trails by score, zones(list of rings): outlines on the land, say(text), unmark(), north(), look(lat, lon, meters across to fit), free()}.
  */
 export async function open(box, d, o) {
   const { bounds: B, nx: NX, ny: NY, h: H } = await heights(d.id);
@@ -126,6 +126,10 @@ export async function open(box, d, o) {
   box.append(R.domElement);
   const ctl = new OrbitControls(cam, R.domElement);
   ctl.maxPolarAngle = 1.5; ctl.minDistance = 4 * close; ctl.enableDamping = true;
+  // As on POTA Terrain: holding the wheel down slides the view, like the right button. Arrow keys slide it once the map was clicked, with Shift they turn it, + and - zoom.
+  ctl.mouseButtons.MIDDLE = T.MOUSE.PAN; R.domElement.addEventListener("mousedown", (e) => { if (e.button === 1) e.preventDefault(); });
+  R.domElement.tabIndex = 0; R.domElement.style.outline = "none"; R.domElement.setAttribute("aria-label", "The land in 3D. Arrow keys slide it, Shift with arrow keys turns it, plus and minus zoom.");
+  ctl.keyPanSpeed = ctl.keyRotateSpeed = 25; ctl.listenToKeyEvents(R.domElement);
   const night = new T.Color(SKY); let day = night, haze = [0, 0];
   scene.background = night;
   const dome = new T.HemisphereLight("#dfeaf2", "#39424a", 2.1); scene.add(dome);
@@ -281,6 +285,11 @@ export async function open(box, d, o) {
     const by = e.deltaY * (e.deltaMode === 1 ? 33 : e.deltaMode === 2 ? 500 : 1);
     zoom = Math.max(-1.5, Math.min(1.5, zoom + Math.max(-240, Math.min(240, by)) * (e.ctrlKey ? .01 : .0007)));
   }
+  R.domElement.addEventListener("keydown", (e) => {
+    if (e.key.startsWith("Arrow")) { flight = null; redraw(); }
+    const by = { "+": -1, "=": -1, "-": 1, _: 1 }[e.key];
+    if (by && !e.ctrlKey && !e.metaKey) { e.preventDefault(); flight = null; zoom = Math.max(-1.5, Math.min(1.5, zoom + by * .17)); redraw(); }
+  });
   const press = () => { held++; flight = null; }, lift = () => { held = Math.max(0, held - 1); };
   R.domElement.addEventListener("pointerdown", press);
   for (const t of ["pointerup", "pointercancel"]) addEventListener(t, lift);
@@ -534,6 +543,7 @@ export async function open(box, d, o) {
       }
       scene.background = day; dome.intensity = on ? 2.5 : 2.1; redraw(); if (on) looked();
     },
+    unmark() { drop(); },                                   // takes the mark on the clicked place away
     say(text) { if (here) { here.e.textContent = text; here.wide = 0; redraw(); } },      // the label of the place last clicked
     /** Where the view is from, or put it back there. */
     eye(e) { if (!e) return { to: ctl.target.toArray(), from: cam.position.toArray(), tall: ex }; flight = null; zoom = 0; ctl.target.fromArray(e.to); cam.position.fromArray(e.from); ctl.update(); redraw(); },

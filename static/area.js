@@ -19,14 +19,14 @@ function rangeText([a, b]) {
 }
 
 const saved = store.get("setup") || {};
-const S = { ring: null, park: null, band: saved.band || "20m", h: saved.h || 30, regions: saved.regions || ["EU", "JA", "SA", "AF", "OC", "AS", "US"], detail: saved.detail || "normal", make: saved.make || (saved.band ? "full" : "map") };
-/** What the page can make. id is the server's mode; start is how the start window offers it. */
+const S = { ring: null, park: null, spot: null, band: saved.band || "20m", h: saved.h || 30, regions: saved.regions || ["EU", "JA", "SA", "AF", "OC", "AS", "US"], detail: saved.detail || "normal", make: saved.make || "full", miles: saved.miles || 5 };
+/** What the page can make. id is the server's mode. */
 const MODES = [
-  { id: "map", name: "Just the 3D map", text: "The land only, ready in seconds.", go: "Make the 3D map", start: "Make a 3D map" },
-  { id: "full", name: "3D map with signal scores", text: "Colors the land by where your signal does best. Takes longer.", go: "Score it and show it in 3D", start: "Find the best radio spots" },
-  { id: "sota", name: "SOTA summits in 3D", text: "The 3D map of the land around them. Only their activation zones are scored.", go: "Make the map and score the summits", start: "Map SOTA summits" },
+  { id: "full", name: "Find the best radio spots", text: "3D map with the land colored by how your signal does.", go: "Find the best radio spots" },
+  { id: "map", name: "Just the 3D map", text: "The land only, ready in seconds. You can add scores later.", go: "Make the 3D map" },
+  { id: "sota", name: "Score the SOTA summits", text: "3D map with scores only in the activation zones.", go: "Score the summits" },
 ];
-if (!MODES.some((m) => m.id === S.make)) S.make = "map";
+if (!MODES.some((m) => m.id === S.make)) S.make = "full";
 const bare = (d) => d.mode === "map";                      // only the land: no engine run, so no scores or targets
 const tops1 = (d) => d.mode === "sota";                    // the land, with scores only in the activation zones (d.zones)
 let current = null, polling = null;
@@ -77,15 +77,25 @@ function draw(m) {
   showDots();
   map.dragging[mode === "box" ? "disable" : "enable"]();
   map.doubleClickZoom[mode ? "disable" : "enable"]();
-  $("draw-hint").textContent = mode === "box" ? "Press on one corner, drag to the opposite corner and let go."
-    : mode === "line" ? "Click each corner of the area. Double-click the last one to finish."
-      : S.park ? S.park.say || `${S.park.id} ${S.park.name}` : S.ring ? "Draw again to change it." : "Move the map to your area first, then press Draw a box and drag across it.";
+  landSay();
+}
+/** What the sidebar says about the land: where to start, how to draw, or what is picked. It only shows what fits that step. */
+function landSay() {
+  const on = !!S.ring && !mode;
+  $("setup").classList.toggle("has-land", on);
+  $("unpick").hidden = !on;
+  $("land-title").textContent = mode ? "Mark your area" : !on ? "Where to?" : S.park ? S.park.name : S.spot?.label || "Your area";
+  $("draw-hint").textContent = mode === "box" ? "Press on one corner, drag to the opposite corner and let go. Esc stops."
+    : mode === "line" ? "Click each corner of the area. Double-click the last one to finish. Esc stops."
+      : S.park ? S.park.say || S.park.id : S.spot ? `${S.spot.miles} miles across. Click the map again to move it.` : on ? "The area you marked." : "Click the map, or search at the top.";
 }
 function setRing(ring) {
   setPlace(ring.map((p) => [p.lat, p.lng]), null);
-  if (mode) draw(mode);
+  drew = Date.now();
+  if (mode) { draw(mode); setTimeout(() => { if (S.ring && !polling && !mode) landCard(outline.getBounds().getCenter()); }, 60); } else landSay();
   plan();
 }
+let drew = 0;                                              // when a drawing was finished: letting go of the mouse is no click
 $("draw-box").onclick = () => draw("box");
 $("draw-line").onclick = () => draw("line");
 const square = (a, b) => [L.latLng(a.lat, a.lng), L.latLng(a.lat, b.lng), L.latLng(b.lat, b.lng), L.latLng(b.lat, a.lng)];
@@ -111,53 +121,192 @@ map.on("dblclick", () => {
 });
 document.addEventListener("keydown", (e) => { if (e.key === "Escape" && mode) { draw(mode); outline.setLatLngs(S.ring || []); } });
 
+// ------------------------------------------------------------------ search: places, parks, summits and coordinates in one box
+/** Pasted coordinates, not a park number such as S5-0001. */
+const isCoords = (q) => /^[-+\d\s.,;:°º˚'"′″’”()−–NSEW]+$/i.test(q) && /\d.*[\s,;°NSEW].*\d/i.test(q) || /^(geo:|lat|https?:)/i.test(q);
+const isNumber = (q) => /^([a-z0-9]{1,2}[- ]?\d{4,5}|[a-z0-9]{1,4}ff-\d{4}|[a-z0-9]{1,4}\/[a-z]{2}-\d{3})$/i.test(q);
+let hunt = 0, hunting = null;
+function hits(items, say) {
+  const row = ({ name, sub, pick }) => { const li = el("li"), b = el("button", "", name); b.type = "button"; b.append(el("small", "", sub)); b.onclick = () => { noHits(); pick(); }; li.append(b); return li; };
+  $("hits").hidden = false;
+  $("hits").replaceChildren(...items.map(row), ...(say ? [el("li", "say", say)] : []));
+}
+function noHits() { hunt++; clearTimeout(hunting); $("hits").hidden = true; }
+const parkHit = (p) => ({ name: p.name, sub: `${p.kind} ${p.id}${p.where ? `, ${p.where}` : ""}${p.ready ? " · ready-made map" : ""}`, pick: () => pickPark(p) });
+const placeHit = (p) => ({ name: p.label.split(",")[0], sub: `Place${p.label.includes(",") ? `, ${p.label.split(",").slice(1, 4).join(",").trim()}` : ""}`, pick: () => goTo(p) });
+/** Goes to a park or summit from the search. */
+async function pickPark(p) {
+  if (polling) { if (p.lat) map.setView([p.lat, p.lon], 12); return; }
+  fresh();
+  if (p.kind === "SOTA") { map.setView([p.lat, p.lon], 13); peakCard(p); return; }
+  await usePark(p.id);
+}
+/** Shows a place, {lat, lon, label, point: true for coordinates}, with the land around it marked. */
+function goTo(p) {
+  if (polling) { map.setView([p.lat, p.lon], 12); return; }
+  fresh();
+  pickLand(L.latLng(p.lat, p.lon), p.point ? p.label : p.label.split(",")[0], true);
+}
 $("find").onsubmit = async (e) => {
   e.preventDefault();
   const q = $("q").value.trim();
   if (!q) return;
-  fail();
-  if (/^([a-z0-9]{1,2}-\d{4,5}|[a-z0-9]{1,4}ff-\d{4}|[a-z0-9]{1,4}\/[a-z]{2}-\d{3})$/i.test(q)) { if (!$("setup").hidden) { usePark(q); return; } }
-  goTo(q);
+  clearTimeout(hunting);
+  const no = ++hunt, code = isNumber(q);
+  let parks = [], places = [], wrong = null, left = 2;
+  const show = () => { if (no === hunt) hits([...places.slice(0, 1).map(placeHit), ...parks.map(parkHit)], left ? "Searching…" : parks.length + places.length ? "" : wrong?.message || "Nothing by that name. Try a town, a park number or GPS coordinates."); };
+  show();
+  await Promise.all([
+    code || isCoords(q) ? 0 : api("/api/parks?q=" + encodeURIComponent(q)).then((r) => { parks = r; }, () => { /* the places are still worth showing */ }).then(() => { left--; show(); }),
+    code ? api("/api/parks?q=" + encodeURIComponent(q)).then((r) => { parks = r; }, (x) => { wrong = x; }) : api("/api/find?q=" + encodeURIComponent(q)).then((r) => { places = [r]; }, (x) => { wrong = /^Address lookup failed/.test(x.message) ? new Error("Towns and addresses can't be looked up right now. A park, a summit or GPS coordinates still work.") : x; }).then(() => { left--; show(); }),
+  ]);
+  left = 0;
+  if (no !== hunt) return;
+  if (parks.length + places.length === 1) { noHits(); parks[0] ? parkHit(parks[0]).pick() : placeHit(places[0]).pick(); } else show();
 };
-let here = null;                                           // the ring around pasted coordinates
-/** Shows a place. Coordinates get the area around them, about 20 miles across, with a ring on the spot. */
-async function goTo(q) {
-  try {
-    const p = await api("/api/find?q=" + encodeURIComponent(q));
-    if (here) { map.removeLayer(here); here = null; }
-    map.setView([p.lat, p.lon], p.point ? 12 : 14);
-    if (!S.ring && !mode) draw(null);
-    if (!p.point) return;
-    here = L.circleMarker([p.lat, p.lon], { radius: 9, color: "#f0a63a", weight: 3, fillOpacity: 0, interactive: false }).addTo(map).bindTooltip(p.label, { permanent: true, direction: "top", offset: [0, -9] });
-    if (!S.ring && !mode) $("draw-hint").textContent = `The ring is ${p.label}. Press Draw a box and drag across the area you want.`;
-  } catch (err) { $("setup").hidden ? alertLine(err.message) : fail(err); }
+$("q").oninput = () => {                                   // parks and summits are on this computer, so they can be listed while typing
+  noHits();
+  const q = $("q").value.trim(), no = hunt;
+  if (q.length < 3 || isCoords(q)) return;
+  hunting = setTimeout(async () => { try { const r = await api("/api/parks?q=" + encodeURIComponent(q)); if (no === hunt && r.length) hits(r.map(parkHit), "Press Enter to look for towns and addresses too."); } catch { /* Enter says what is wrong */ } }, 250);
+};
+$("find").addEventListener("keydown", (e) => {
+  if (e.key === "Escape") { noHits(); return; }
+  if (e.key !== "ArrowDown" && e.key !== "ArrowUp" || $("hits").hidden) return;
+  const all = [$("q"), ...$("hits").querySelectorAll("button")], i = all.indexOf(document.activeElement) + (e.key === "ArrowDown" ? 1 : -1);
+  if (all[i]) { e.preventDefault(); all[i].focus(); }
+});
+document.addEventListener("pointerdown", (e) => { if (!e.target.closest("#find")) noHits(); });
+
+// ------------------------------------------------------------------ picking land on the map, and the popups that offer what to make of it
+const inLand = (lat, lon) => { const R = typeof S.ring?.[0]?.[0] === "number" ? [S.ring] : S.ring || []; return R.reduce((odd, q) => q.reduce((o, [a, b], i) => { const [c, d] = q[(i || q.length) - 1]; return (a > lat) !== (c > lat) && lon < (d - b) * (lat - a) / (c - a) + b ? !o : o; }, odd), false); };
+/** A square of land around a place. */
+const around = (at, miles) => { const y = miles * 1.609344 / 2 / 111.32, x = y / Math.cos(at.lat * Math.PI / 180); return square(L.latLng(at.lat - y, at.lng - x), L.latLng(at.lat + y, at.lng + x)).map((p) => [p.lat, p.lng]); };
+const card = (at, e, more = {}) => L.popup({ minWidth: 270, maxWidth: 300, className: "pick-pop", autoPanPadding: [30, 30], ...more }).setLatLng(at).setContent(e).openOn(map);
+/** A big button for a popup: what it does, and under it how long that takes. */
+function doIt(text, sub, go, main) { const b = el("button", "btn wide go" + (main ? " primary" : "")); b.append(el("span", "", text), el("small", "", sub)); b.onclick = go; return b; }
+/** Starts making a map of the picked land. Anything wrong shows in `e`, the popup. */
+async function start(make, e) {
+  const say = (t) => { if (!e) return fail(t ? new Error(t) : null); let p = e.querySelector(".error"); if (!p) e.append(p = el("p", "error")); p.textContent = t; };
+  if (S.make !== make) { S.make = make; showMake(); }
+  keep(); say("");
+  e?.querySelectorAll("button").forEach((b) => { b.disabled = true; });
+  $("go").disabled = true;
+  try { const { id } = await api("/api/area", request()); map.closePopup(); clear(); plain(make === "map"); follow(id); } catch (x) {
+    say(x instanceof TypeError ? "The app isn't answering. Is it still running?" : x.message);
+    e?.querySelectorAll("button").forEach((b) => { b.disabled = false; }); $("go").disabled = false;
+  }
 }
-/** Pasted coordinates, not a park number such as S5-0001. */
-const isCoords = (q) => /^[-+\d\s.,;:°º˚'"′″’”()−–NSEW]+$/i.test(q) && /\d.*[\s,;°NSEW].*\d/i.test(q) || /^(geo:|lat|https?:)/i.test(q);
+/** Marks the land around a place that was clicked or searched for. */
+function pickLand(at, label, move) {
+  setPlace(around(at, S.miles), null);
+  S.spot = { lat: at.lat, lng: at.lng, miles: S.miles, label };
+  landSay(); plan();
+  if (move || map.getZoom() < 9) map.fitBounds(outline.getBounds(), { padding: [90, 90], maxZoom: 12, animate: false });
+  landCard(at);
+}
+/** The popup for the picked land. */
+function landCard(at) {
+  const e = el("div", "hud pick"), sizes = el("div", "part-sizes"), spot = S.spot;
+  e.append(el("h3", "", S.park?.name || spot?.label || (spot ? "This land" : "Your area")));
+  if (spot) {
+    if (!/^[-\d., ]+$/.test(spot.label || "")) e.append(el("div", "hud-at", `${spot.lat.toFixed(5)}, ${spot.lng.toFixed(5)}`));
+    for (const m of [2, 5, 10]) { const b = el("button", "btn small" + (m === spot.miles ? " on" : ""), `${m} miles`); b.title = `${m} miles across`; b.setAttribute("aria-pressed", m === spot.miles); b.onclick = () => { S.miles = m; keep(); map.closePopup(); pickLand(L.latLng(spot.lat, spot.lng), spot.label, !map.getBounds().contains(L.latLngBounds(around(spot, m)))); }; sizes.append(b); }
+    e.append(sizes);
+  } else if (S.park) e.append(el("div", "hud-at", S.park.id));
+  const best = doIt("Find the best radio spots", "…", () => start("full", e), true);
+  e.append(best, doIt("Just the 3D map", "Ready in seconds", () => start("map", e)));
+  const foot = el("div", "spot-links"), set = el("button", "", "Settings");
+  set.onclick = () => { map.closePopup(); settings(); };
+  if (spot) { const one = el("a", "", "Check this one spot"); one.href = "/#" + new URLSearchParams({ lat: spot.lat.toFixed(5), lon: spot.lng.toFixed(5) }); one.target = "one-spot"; foot.append(one); }
+  foot.append(set); e.append(foot);
+  const p = card(at, e), sub = best.querySelector("small");
+  if (S.regions.length) api("/api/area/check", { ...request("full") }).then((q) => { sub.textContent = `${rangeText(q.seconds)} · ${S.band}, ${S.h} ft`; }, (x) => { best.disabled = true; sub.textContent = x instanceof TypeError ? "The app isn't answering." : x.message; }).then(() => p.isOpen() && p.update());
+  else { best.disabled = true; sub.textContent = "Pick a part of the world in the settings."; }
+}
+/** The popup for a summit: p as /api/summits lists it. */
+function peakCard(p) {
+  const e = el("div", "hud pick"), mine = (make) => () => { setPlace([], { id: p.id, name: p.name }); start(make, e); };
+  e.append(el("h3", "", p.name), el("div", "hud-at", `${p.id} · ${Math.round(p.high_m * 3.28084).toLocaleString()} ft${p.stats ? ` · ${p.stats.points} ${p.stats.points === 1 ? "point" : "points"}` : ""}`),
+    doIt("Find the best spot up there", `Scores its activation zone · ${S.band}, ${S.h} ft`, mine("sota"), true), doIt("Just the 3D map", "Ready in seconds", mine("map")), sotaPart(p));
+  const set = el("button", "", "Settings"); set.onclick = async () => { map.closePopup(); S.make = "sota"; showMake(); await usePark(p.id, true); settings(); };
+  e.querySelector(".sota-links").append(set);
+  card([p.lat, p.lon], e);
+}
+let turning = null;                                        // the small 3D map in the open popup
+/** The popup for a park with a ready-made map, with a small 3D map of it that turns. */
+async function readyCard([id, lat, lon, name]) {
+  const e = el("div", "hud pick"), pic = el("button", "mini"), wait = el("span", "", "Loading the 3D map…"), open = () => openReady(id, e);
+  pic.type = "button"; pic.setAttribute("aria-label", `Open ${name} in 3D`); pic.append(wait);
+  pic.onclick = () => { if (!turning?.dragged()) open(); };
+  const foot = el("div", "spot-links"), own = el("button", "", "Make my own, with my settings");
+  own.onclick = () => { map.closePopup(); usePark(id, true).then(settings); };
+  foot.append(own);
+  e.append(el("h3", "", name), el("div", "hud-at", id), pic, doIt("Open 3D map", "Ready-made · 20m, dipole at 30 ft", open, true), foot);
+  const p = card([lat, lon], e);
+  let m = null;
+  p.on("remove", () => { m?.free(); if (turning === m) turning = null; m = null; });
+  try {
+    const [d, q] = await Promise.all([api(`/api/ready/${id}/preview`), import("/static/mini3d.js?v=1")]);
+    if (!p.isOpen()) return;
+    turning = m = q.mini(pic, matchMedia("(prefers-reduced-motion: reduce)").matches);
+    if (await m.show(d, color)) wait.remove();
+  } catch (x) { console.error(x); if (p.isOpen()) { m?.free(); m = null; pic.classList.add("none"); wait.textContent = "No preview right now"; } }
+}
+async function openReady(id, e) {
+  const say = (t) => { let p = e?.querySelector(".error"); if (!e) return fail(t ? new Error(t) : null); if (!p) e.append(p = el("p", "error")); p.textContent = t; };
+  say("");
+  e?.querySelectorAll("button").forEach((b) => { b.disabled = true; });
+  try { const r = await api("/api/ready/" + id, {}); map.closePopup(); clear(); plain(false); follow(r.id); } catch (x) { say(x instanceof TypeError ? "The app isn't answering. Is it still running?" : x.message); }
+  e?.querySelectorAll("button").forEach((b) => { b.disabled = false; });
+}
+let clicking = null;
+map.on("click", (e) => {
+  if ($("setup").hidden || mode || polling || Date.now() - drew < 400) return;
+  clearTimeout(clicking);
+  clicking = setTimeout(() => { if (mode || $("setup").hidden) return; if (S.ring && !S.spot && inLand(e.latlng.lat, e.latlng.lng)) landCard(e.latlng); else pickLand(e.latlng); }, 230);      // a double click zooms in
+});
+map.on("dblclick", () => clearTimeout(clicking));
 let peak = null;                                           // the marker on a summit
 /** Marks a park by its outline or a rough circle, or a summit by its activation zone. */
-async function usePark(id) {
-  fail(); $("parks").replaceChildren(); $("draw-hint").textContent = "Looking it up…";
+async function usePark(id, quiet) {
+  fail(); $("draw-hint").textContent = "Looking it up…";
   try {
     const p = await api("/api/park/" + encodeURIComponent(id));
     if (mode) draw(mode);
-    const say = { zone: S.make !== "full" ? `${p.id} ${p.name}, with the land about 2 miles each way.` : `${p.id} ${p.name}. The outline is the activation zone: up to 25 m (82 ft) below the top. It's an estimate${p.bare ? "" : " that may count trees"}, so check your height there.`,
-      rough: `${p.id} ${p.name}. There's no outline for it, so this is 1 mile around its listed place. Draw your own if you know better.` }[p.shape];
+    const say = { zone: S.make !== "full" ? `${p.id}, with the land about 2 miles each way.` : `${p.id}. The outline is the activation zone: up to 25 m (82 ft) below the top. It's an estimate${p.bare ? "" : " that may count trees"}, so check your height there.`,
+      rough: `${p.id}. There's no outline for it, so this is 1 mile around its listed place. Draw your own if you know better.` }[p.shape];
     setPlace(p.around && S.make !== "full" ? p.around : p.rings, { id: p.id, name: p.name, say, wide: S.make !== "full" });
     if (p.top) peak = L.marker(p.top, { icon: L.divIcon({ className: "", html: '<div class="peak">▲</div>', iconSize: [22, 22] }), title: `${p.name}, ${Math.round(p.high_m * 3.28084).toLocaleString()} ft`, interactive: false }).addTo(map);
-    map.fitBounds(outline.getBounds(), { padding: [30, 30], maxZoom: 17 });
-    $("park").value = p.id; draw(null); plan();
+    const b = outline.getBounds();
+    map.fitBounds(b, { padding: [30, 30], maxZoom: 17, animate: false });
+    landSay(); plan();
     $("ready").hidden = !p.ready;
-  } catch (e) { draw(null); fail(e); }
+    if (quiet) return;
+    const dot = p.ready && dots?.find((d) => d[0] === p.id);
+    if (dot) readyCard(dot); else landCard(b.getCenter());
+  } catch (e) { landSay(); fail(e); }
 }
 // ------------------------------------------------------------------ parks with a ready-made map (terrain_lab/ready.py), as dots to click
 let dots = null, dotted = null;                            // all of them, and the layer with those in view
+const CELL = 88;                                           // zoomed out, the parks in a square this many pixels wide are one bubble with their number
 function showDots() {
   dotted ??= L.layerGroup().addTo(map);
   dotted.clearLayers();
   if (!dots || !$("dots").checked || $("setup").hidden || mode) return;
-  const b = map.getBounds().pad(.1), z = map.getZoom(), radius = z < 6 ? 1.2 : z < 8 ? 2.5 : z < 10 ? 4 : 6;
-  for (const [id, lat, lon] of dots) if (b.contains([lat, lon])) L.circleMarker([lat, lon], { renderer: dotsOn, radius, color: "#0b1219", weight: z < 8 ? .5 : 1.5, fillColor: "#5ec8d8", fillOpacity: .95 }).on("click", () => usePark(id)).bindTooltip(id).addTo(dotted);
+  const b = map.getBounds().pad(.1), z = map.getZoom(), cells = new Map();
+  for (const d of dots) {
+    if (!b.contains([d[1], d[2]])) continue;
+    const p = map.project([d[1], d[2]], z), k = z < 9 ? `${Math.floor(p.x / CELL)},${Math.floor(p.y / CELL)}` : d[0];
+    if (cells.has(k)) cells.get(k).push(d); else cells.set(k, [d]);
+  }
+  for (const all of cells.values()) {
+    if (all.length > 2) {
+      const n = all.length, wide = n < 10 ? 26 : n < 100 ? 31 : n < 1000 ? 37 : 42, at = [all.reduce((t, d) => t + d[1], 0) / n, all.reduce((t, d) => t + d[2], 0) / n];
+      L.marker(at, { icon: L.divIcon({ className: "", html: `<div class="bunch">${n}</div>`, iconSize: [wide, wide] }), title: `${n} parks with a ready-made map. Click to zoom in.`, zIndexOffset: -1000 })
+        .on("click", () => map.fitBounds(L.latLngBounds(all.map((d) => [d[1], d[2]])), { padding: [60, 60], maxZoom: z + 3 })).addTo(dotted);
+    } else for (const d of all) L.circleMarker([d[1], d[2]], { renderer: dotsOn, radius: 7, color: "#0b1219", weight: 1.5, fillColor: "#5ec8d8", fillOpacity: .95, bubblingMouseEvents: false }).on("click", () => readyCard(d)).bindTooltip(d[3]).addTo(dotted);
+  }
 }
 // ------------------------------------------------------------------ SOTA summits on the map before there is an area, to see where to draw
 const FROM = 9, NAMED = 12;                                // zoom levels: where the summits appear, and where their names do
@@ -165,14 +314,14 @@ map.createPane("peaks").style.zIndex = 620;
 let peaks = null, peakNo = 0;
 async function showPeaks() {
   const no = ++peakNo, z = map.getZoom(), say = (t) => { $("peaks-say").textContent = t; };
-  if ($("setup").hidden || !$("peaks").checked || z < FROM) { peaks?.clearLayers(); say($("peaks").checked && z < FROM ? "Zoom in to see them." : ""); return; }
+  if ($("setup").hidden || !$("peaks").checked || z < FROM) { peaks?.clearLayers(); say($("peaks").checked && z < FROM ? "Zoom in to see the summits." : ""); return; }
   const b = map.getBounds().pad(.1), slow = setTimeout(() => { if (no === peakNo) say("Getting SOTA's list. The first time takes longer…"); }, 600);
   try {
     const r = await api("/api/summits?" + new URLSearchParams({ w: Math.max(-180, b.getWest()), s: Math.max(-90, b.getSouth()), e: Math.min(180, b.getEast()), n: Math.min(90, b.getNorth()) }));
     if (no !== peakNo) return;
     (peaks ??= L.layerGroup().addTo(map)).clearLayers();
     for (const p of r.summits) {
-      const m = L.marker([p.lat, p.lon], { pane: "peaks", icon: L.divIcon({ className: "", html: '<div class="peak small">▲</div>', iconSize: [20, 20] }) }).on("click", () => usePark(p.id)).addTo(peaks);
+      const m = L.marker([p.lat, p.lon], { pane: "peaks", icon: L.divIcon({ className: "", html: '<div class="peak small">▲</div>', iconSize: [20, 20] }) }).on("click", () => peakCard(p)).addTo(peaks);
       m.bindTooltip(`${p.name}, ${Math.round(p.high_m * 3.28084).toLocaleString()} ft${p.stats ? `, ${p.stats.points} points` : ""}`, { pane: "peaks", direction: "bottom", offset: [0, 8], permanent: z >= NAMED && r.summits.length <= 40, className: "peak-name" });
     }
     say(r.count > r.summits.length ? `The ${r.summits.length} highest of ${r.count.toLocaleString()} here. Zoom in for the rest.` : r.count ? "" : "None in view.");
@@ -187,46 +336,39 @@ $("dots").checked = store.get("dots") !== false;
 $("dots").onchange = () => { store.set("dots", $("dots").checked); showDots(); };
 map.on("moveend", showDots);
 api("/api/ready").then((r) => { dots = r; $("dots-row").hidden = !r.length; showDots(); }).catch(() => {});
-$("open-ready").onclick = async () => {
-  $("open-ready").disabled = true;
-  try { const { id } = await api("/api/ready/" + S.park.id, {}); clear(); plain(false); follow(id); } catch (e) { fail(e); }
-  $("open-ready").disabled = false;
-};
+$("open-ready").onclick = () => openReady(S.park.id);
 /** The area to analyze: rings, with the park or summit they belong to, or null for a drawn one. */
 function setPlace(rings, park) {
-  S.ring = rings; S.park = park;
+  S.ring = rings.length ? rings : null; S.park = park; S.spot = null;
   $("ready").hidden = true;
   if (peak) { map.removeLayer(peak); peak = null; }
   outline.setLatLngs(rings);
 }
-$("find-park").onsubmit = async (e) => {
-  e.preventDefault();
-  const q = $("park").value.trim();
-  if (!q) return;
-  if (isCoords(q)) { fail(); $("parks").replaceChildren(); draw(null); goTo(q); return; }
-  fail(); $("parks").replaceChildren(); $("draw-hint").textContent = "Searching. The first time takes longer, to get the lists…";
-  try {
-    const found = await api("/api/parks?q=" + encodeURIComponent(q));
-    if (!found.length) throw new Error("No park or summit by that number or name.");
-    if (found.length === 1) { usePark(found[0].id); return; }
-    draw(null);
-    $("parks").replaceChildren(...found.map((p) => { const li = el("li"), b = el("button", "", p.name); b.type = "button"; b.append(el("small", "", `${p.kind} ${p.id}, ${p.where}`)); b.onclick = () => usePark(p.id); li.append(b); return li; }));
-  } catch (err) { draw(null); fail(err); }
-};
 const alertLine = (t) => { $("res-sub").textContent = t; };
 
-const marked = (d) => { S.ring = d.ring; S.park = d.park ? { id: d.park, name: d.name.replace(d.park, "").trim() } : null; };
+const marked = (d) => { S.ring = d.ring; S.spot = null; S.park = d.park ? { id: d.park, name: d.name.replace(d.park, "").trim() || d.park } : null; landSay(); };
 
 // ------------------------------------------------------------------ settings
-const request = () => (S.make === "map" ? { ...(S.park ? { park: S.park.id } : { ring: S.ring }), mode: "map" } : { ...(S.park ? { park: S.park.id } : { ring: S.ring }), mode: S.make, band: S.band, height_ft: S.h, regions: S.regions, detail: S.detail });
-const hint = () => (S.make === "map" ? "Pick the land first." : "Pick the land to see how long each one takes.");
+const request = (make = S.make) => (make === "map" ? { ...(S.park ? { park: S.park.id } : { ring: S.ring }), mode: "map" } : { ...(S.park ? { park: S.park.id } : { ring: S.ring }), mode: make, band: S.band, height_ft: S.h, regions: S.regions, detail: S.detail });
+const keep = () => store.set("setup", { band: S.band, h: S.h, regions: S.regions, detail: S.detail, make: S.make, miles: S.miles });
+/** The settings in one line, and the sidebar's choice and button. */
+function showMake() {
+  const world = ["EU", "JA", "SA", "AF", "OC", "AS"], R = S.regions, where = world.every((k) => R.includes(k)) ? "the whole world" : R.length > 2 ? `${R.length} parts of the world` : R.map((k) => NAMES[k]).join(" and ") || "nowhere yet";
+  $("set-say").textContent = `${S.band}, dipole at ${S.h} ft, toward ${where}, ${$("detail").querySelector(".on")?.firstChild.textContent.toLowerCase() || S.detail} detail`;
+  $("modes").querySelectorAll("input").forEach((i) => { i.checked = i.value === S.make; });
+  $("scoring").hidden = S.make === "map";
+  $("go").firstChild.textContent = MODES.find((x) => x.id === S.make).go;
+}
+/** Opens the settings in the sidebar. */
+function settings() {
+  if (document.querySelector(".area-body").classList.contains("folded")) $("fold").onclick();
+  if (S.make === "map") setMake("full");
+  $("scoring").open = true; $("scoring").scrollIntoView({ block: "nearest" });
+}
 function setMake(id) {
   S.make = id;
-  const m = MODES.find((x) => x.id === id);
-  $("modes").querySelectorAll("input").forEach((i) => { i.checked = i.value === id; });
-  $("scoring").hidden = id === "map";
-  $("go").textContent = m.go;
-  if (S.park && /\//.test(S.park.id) && S.park.wide !== (id !== "full")) { usePark(S.park.id); return; }      // a summit is its zone alone, or the land around it
+  showMake();
+  if (S.park && /\//.test(S.park.id) && S.park.wide !== (id !== "full")) { usePark(S.park.id, true); return; }      // a summit is its zone alone, or the land around it
   plan();
 }
 $("modes").replaceChildren(...MODES.map((m) => {
@@ -238,11 +380,11 @@ $("modes").replaceChildren(...MODES.map((m) => {
 }));
 let planning = null, planNo = 0;
 function plan() {
-  store.set("setup", { band: S.band, h: S.h, regions: S.regions, detail: S.detail, make: S.make });
+  keep(); showMake();
   clearTimeout(planning);
   const no = ++planNo;
   $("go").disabled = true;
-  if (!S.ring) { times(null); $("plan").textContent = hint(); return; }
+  if (!S.ring) { times(null); $("plan").textContent = ""; return; }
   if (S.make === "sota") $("plan").textContent = "Looking up the summits. The first time takes longer, to get the list…";
   planning = setTimeout(async () => {
     try {
@@ -250,7 +392,7 @@ function plan() {
       if (S.make !== "map" && !(S.h >= 6 && S.h <= 200)) throw new Error("The height has to be between 6 and 200 ft.");
       const p = await api("/api/area/check", request());
       if (no !== planNo) return;
-      if (p.mode === "map") { times(null); $("plan").textContent = `${sizeText(p.km2)}. Usually ready in under a minute.`; fail(); $("go").disabled = false; return; }
+      if (p.mode === "map") { times(null); $("plan").textContent = `${sizeText(p.km2)}.`; $("go").lastChild.textContent = "Ready in seconds"; fail(); $("go").disabled = false; return; }
       times(p);
       if (p.mode === "sota") $("plan").textContent = `${sizeText(p.km2)}, ${p.summits === 1 ? "1 summit" : `${p.summits} summits`}` + (p.summits > p.scored ? `. It scores the ${p.scored} highest.` : "");
       else $("plan").textContent = `${sizeText(p.km2)}, ${p.points.toLocaleString()} spots` + (p.finer === false ? ". There is no finer land map here, so Fine may be enough." : "");
@@ -266,6 +408,7 @@ function times(p) {
     b.querySelector("small")?.remove();
     if (p) b.append(el("small", "", rangeText(p.times[b.dataset.v].seconds)));
   });
+  $("go").lastChild.textContent = p ? `About ${rangeText(p.seconds)}` : "";
   const long = p && p.seconds[1] >= 900;
   $("long").hidden = !long;
   if (long) $("long").textContent = `Up to ${timeText(p.seconds[1])}. Keep the app open and the computer awake.`;
@@ -421,10 +564,7 @@ $("sharpen").onchange = () => {
 function show(part) { for (const k of ["setup", "run", "result"]) $(k).hidden = k !== part; showDots(); showPeaks(); }
 /** Hides what a map without scores has no use for. */
 const plain = (on) => { document.body.classList.toggle("plain", on); document.body.classList.remove("tops"); };
-$("go").onclick = async () => {
-  $("go").disabled = true;
-  try { const { id } = await api("/api/area", request()); clear(); plain(S.make === "map"); follow(id); } catch (e) { fail(e); $("go").disabled = false; }
-};
+$("go").onclick = () => start(S.make);
 $("stop").onclick = () => { if (polling) { $("stop").disabled = true; api(`/api/area/${polling}/stop`, null, "POST").catch(() => {}); } };
 const clock = (s) => { s = Math.floor(s); const h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60, two = (v) => String(v).padStart(2, "0"); return (h ? `${h}:${two(m)}` : m) + ":" + two(s % 60); };
 const many = (n) => (n >= 1e9 ? `${(n / 1e9).toFixed(1)} billion` : n >= 1e6 ? `${(n / 1e6).toFixed(n < 1e7 ? 1 : 0)} million` : n.toLocaleString());
@@ -434,17 +574,18 @@ setInterval(() => { if (polling && began) $("clock").textContent = clock((Date.n
 function used(d) {
   $("res-time").textContent = clock(d.seconds);
   $("res-calcs").textContent = many(d.work.strengths);
-  const ft = (m) => `${Math.round(m * 3.2808)} ft`, rows = [
-    ["Spots scored", d.points.toLocaleString() + (tops1(d) ? ` in ${d.zones.filter((z) => z.points).length} activation zones` : `, ${ft(d.spacing_m)} apart`)],
-    ["Directions from each", Math.round(d.work.paths / d.points)],
-    ["Strips of land checked", `${many(d.work.paths)}, 2.7 miles each`],
-    ["Land heights read", many(d.work.heights)],
-    ["Signal strengths", `${many(d.work.strengths)} (${Math.round(d.work.strengths / d.work.paths)} angles)`]];
-  if (d.checked) rows.push(["Double-checked", `${d.checked} best and worst spots`]);
+  const ft = (m) => `${Math.round(m * 3.2808)} ft`, rows = [["Spots scored", d.points.toLocaleString()]];
+  if (tops1(d)) rows.push(["Activation zones", d.zones.filter((z) => z.points).length]); else rows.push(["Distance between spots", ft(d.spacing_m)]);
+  rows.push(["Directions from each spot", Math.round(d.work.paths / d.points)], ["Land profiles followed", many(d.work.paths)], ["Length of each profile", "2.7 miles"], ["Land heights read", many(d.work.heights)],
+    ["Angles in each direction", Math.round(d.work.strengths / d.work.paths)], ["Signal strengths worked out", many(d.work.strengths)]);
+  if (d.checked) rows.push(["Best and worst spots checked twice", d.checked]);
   rows.push(["Land map", d.sources.map((s) => s.name).join(", ")]);
   // the 90 m world map is spread over closer points, so only their number is said there
-  if (d.ground) rows.push(["Land map points", many(d.ground.points) + (d.sharp === 0 || d.sources.some((s) => s.id === "cop90") ? "" : `, ${ft(d.ground.apart_m)} apart`)]);
-  rows.push(["Computer", `${d.cores} cores`], ["Calculations a second", many(Math.round(d.work.strengths / d.seconds))]);
+  if (d.ground) {
+    rows.push(["Points in the land map", many(d.ground.points)]);
+    if (d.sharp !== 0 && !d.sources.some((s) => s.id === "cop90")) rows.push(["Distance between those points", ft(d.ground.apart_m)]);
+  }
+  rows.push(["Computer cores used", d.cores], ["Calculations a second", many(Math.round(d.work.strengths / d.seconds))]);
   $("used").replaceChildren(...rows.flatMap(([k, v]) => [el("dt", "", k), el("dd", "", v)]));
 }
 async function follow(id) {
@@ -491,12 +632,17 @@ function labLink(d, s, t) {
 /** Ways to open a clicked spot in "One spot": all share one tab, and once a spot was opened, the next can be compared with it. */
 let opened = [];                                           // the last spots opened there, [lat, lon]
 try { opened = JSON.parse(sessionStorage.getItem("hfta.opened")) || []; } catch { /* private mode */ }
-function openSpot(d, s) {
-  const e = el("div", "open-spot"), to3 = el("div", "spot-links"), maps = el("a", "", "Google Maps"), copy = el("button", "", "Copy GPS"), gps = `${(+s.lat).toFixed(5)}, ${(+s.lon).toFixed(5)}`;
+/** Copy GPS and Google Maps for a place. */
+function gpsLinks(s) {
+  const to3 = el("div", "spot-links"), maps = el("a", "", "Google Maps"), copy = el("button", "", "Copy GPS"), gps = `${(+s.lat).toFixed(5)}, ${(+s.lon).toFixed(5)}`;
   maps.href = "https://www.google.com/maps/search/?api=1&query=" + encodeURIComponent(gps.replace(" ", "")); maps.target = "_blank"; maps.rel = "noopener";
   copy.type = "button"; copy.title = gps;
   copy.onclick = async () => { try { await navigator.clipboard.writeText(gps); copy.textContent = "Copied"; } catch { copy.textContent = gps; } setTimeout(() => { copy.textContent = "Copy GPS"; }, 2500); };
-  to3.append(copy, maps); e.append(to3);
+  to3.append(copy, maps); return to3;
+}
+function openSpot(d, s) {
+  const e = el("div", "open-spot");
+  e.append(gpsLinks(s));
   const here = [+(+s.lat).toFixed(5), +(+s.lon).toFixed(5)], before = opened.filter((p) => p.join() !== here.join()).slice(-3);
   const t = d.targets?.find((q) => q.id === to) || d.targets?.[0], url = s.each && t ? labLink(d, s, t) : "/#" + new URLSearchParams({ lat: here[0], lon: here[1] });
   const link = (text, vs, main) => {
@@ -615,6 +761,8 @@ function heightCard(d, lat, lon, m) {
   return e;
 }
 const inParts = (d, s) => d.parts.some(([w, a, e, n]) => s.lon >= w && s.lon <= e && s.lat >= a && s.lat <= n);
+/** Scoring more land, folded away on a card that has a score already. */
+function more(d, s) { const e = el("details", "more-part"); e.append(el("summary", "", "Color the land around here too")); e.ontoggle = () => { if (e.open && e.children.length < 2) e.append(partBox(d, s.lat, s.lon)); }; if (parting) e.open = true; return e; }
 /** The card for one spot: its score toward each part of the world, as meters that fill left (hurts) or right (helps) of the middle. */
 function popup(d, s, title) {
   const e = el("div", "hud"), big = el("div", "hud-big"), g = el("ul", "ways");
@@ -634,7 +782,7 @@ function popup(d, s, title) {
   water.hidden = true;
   saltAt(d, s).then((q) => saltNote(water, d, q), () => { /* the scores stand without it */ });
   way.dataset.at = `${s.lat},${s.lon}`; nearby(way);
-  e.append(g, water, ...(s.summit ? [sotaPart(s.summit)] : []), way, el("div", "hud-at", `${s.lat.toFixed(5)}, ${s.lon.toFixed(5)} · ${s.ground_ft.toLocaleString()} ft`), openSpot(d, s), el("small", "", "Or click a direction to see its full charts."), ...(d.parts && !inParts(d, s) ? [partBox(d, s.lat, s.lon)] : []));
+  e.append(g, water, ...(s.summit ? [sotaPart(s.summit)] : []), way, el("div", "hud-at", `${s.lat.toFixed(5)}, ${s.lon.toFixed(5)} · ${s.ground_ft.toLocaleString()} ft`), openSpot(d, s), el("small", "", "Or click a direction to see its full charts."), ...(d.parts && !inParts(d, s) ? [more(d, s)] : []));
   return e;
 }
 
@@ -781,6 +929,7 @@ function summits(d) {
   zones.clearLayers();
   const R = ranked();
   $("by-summit").hidden = !R.length;
+  answer(d);
   $("summits").replaceChildren(...R.map(({ p, s }) => {
     const card = () => summitCard(d, p, s);
     const m = L.marker(p.top || [p.lat, p.lon], { icon: L.divIcon({ className: "", html: '<div class="pin sota">▲</div>', iconSize: [22, 22] }), title: topTitle(p), zIndexOffset: 700 }).addTo(zones).bindPopup(card, { minWidth: 230 });
@@ -799,7 +948,7 @@ function summits(d) {
     li.append(b); return li;
   }));
 }
-async function showSummits(on) {
+async function showSummits(on, asked = false) {
   const d = current, no = ++topNo, say = (t) => { $("sota-note").textContent = t; };
   $("sota").checked = $("sota3d").checked = on;
   const draw = () => { summits(d); pins3(d); view3d?.zones(tops ? tops.list.filter((p) => p.rings).map((p) => p.rings) : []); };
@@ -815,7 +964,7 @@ async function showSummits(on) {
     const j = await api(`/api/area/${d.id}/summits`), mine = { id: d.id, list: j.summits.filter((p) => bare(d) || p.id !== d.park) };
     if (no !== topNo || current !== d) return;
     tops = mine; draw();
-    if (!mine.list.length) { say(j.count ? "" : "No SOTA summits in this area."); return; }
+    if (!mine.list.length) { say(j.count || !asked ? "" : "No SOTA summits in this area."); return; }
     const less = j.count > j.summits.length ? `The ${j.summits.length} highest of ${j.count} summits. ` : "", todo = [...mine.list];
     let done = 0;
     const tell = () => say(done < mine.list.length ? `${less}Working out activation zones: ${done} of ${mine.list.length}…` : `${less}${bare(d) ? "" : "The score is the best place found in each activation zone. "}Zones are estimates, so check your height there.`);
@@ -835,7 +984,7 @@ async function showSummits(on) {
     }));
   } catch (e) { console.error(e); if (no === topNo) say(e instanceof TypeError ? "The app isn't answering. Is it still running?" : e.message); }
 }
-for (const id of ["sota", "sota3d"]) $(id).onchange = () => { store.set("sota", $(id).checked); showSummits($(id).checked); };
+for (const id of ["sota", "sota3d"]) $(id).onchange = () => { store.set("sota", $(id).checked); showSummits($(id).checked, true); };
 
 // ------------------------------------------------------------------ one target or all of them
 let to = "", scoredBy = null, picking = 0;                 // the target the scores are for, "" for all; the scores toward each one
@@ -863,7 +1012,7 @@ function look3(d, cells) {
   const pins = rated?.best ? [...rated.best.road.map((s, i) => [s, `By car ${i + 1}`, `Best by car ${i + 1}`, "road"]), ...rated.best.trail.map((s, i) => [s, `On foot ${i + 1}`, `Best on foot ${i + 1}`, "trail"])]
     : [...L0.best.map((s, i) => [s, `Best ${i + 1}`, `Best spot ${i + 1}`, ""]), ...L0.worst.map((s, i) => [s, `Avoid ${i + 1}`, `Avoid ${i + 1}`, "bad"])];
   const high = ranked().map(({ p, s }, i) => ({ shy: i > 7, lat: (tops1(d) && s) ? s.lat : (p.top || [p.lat])[0], lon: (tops1(d) && s) ? s.lon : p.top ? p.top[1] : p.lon, kind: "sota", summit: p, text: `▲ ${p.name}${s ? `: ${sign(score(s))} dB` : ""}`, spot: s, title: topTitle(p) }));
-  const rest = pins.map(([s, n, title, kind]) => ({ lat: s.lat, lon: s.lon, kind, text: `${n}: ${sign(score(s))} dB`, spot: s, title, shy: kind === "bad" && high.length > 0 }));
+  const rest = pins.map(([s, n, title, kind]) => ({ lat: s.lat, lon: s.lon, kind, text: `${n}: ${sign(score(s))} dB`, spot: s, title, shy: kind === "bad" && high.length > 0 || kind === "" && +n.split(" ")[1] > 3 }));
   return { cells, patches: d.zones && zoneCells(d), pins: [...rest.filter((p) => !p.shy), ...high, ...rest.filter((p) => p.shy)],
   // the US population lies many ways: the ones that count for a tenth or more
   aims: many ? many.filter((q) => q.share >= .1).map((q) => ({ deg: q.deg, text: `US ${q.deg}° (${Math.round(q.share * 100)}%)` })) : on.map((t) => ({ deg: t.deg, line: on.length === 1, text: `${SHORT[t.id] || t.name} ${t.deg}°` })) };
@@ -887,7 +1036,20 @@ async function choose(k) {
 }
 let shown = null, last3d = null;                           // the scores on the map now; the spot whose card is open in 3D
 for (const id of ["to", "to3d"]) $(id).onchange = () => { store.set("to", $(id).value); choose($(id).value); };
+/** The answer first: the best spot of this map, in the sidebar. */
+function answer(d) {
+  const box = $("answer"), first = leaders(d).best[0], R = bare(d) ? [] : ranked().filter((q) => q.s), high = R.find((q) => q.p.id === d.park) || R[0];      // a map made for one summit answers for that one
+  const top = high && (!first || score(high.s) > score(first)) ? high : null, s = top ? top.s : bare(d) ? null : first;
+  box.hidden = !s;
+  if (!s) return;
+  const b = Object.entries(s.each).sort((x, y) => y[1] - x[1])[0], see = el("button", "btn small", "Show me");
+  see.onclick = () => (top ? $("summits").querySelectorAll("button")[ranked().findIndex((q) => q.p === top.p)] : $("best").querySelector("button"))?.click();
+  const links = gpsLinks(s), big = el("div", "answer-big"); links.prepend(see);
+  big.append(el("b", "", `${sign(score(s))} dB`), el("span", "", to ? `toward ${NAMES[to]}` : "vs the same antenna over flat ground"));
+  box.replaceChildren(el("h3", "", (tops?.list.some((p) => !p.got && !p.failed) ? "Best spot so far" : top ? "Best spot" : "Your best spot") + (top ? `: ${top.p.name}` : "")), big, el("p", "caption", (to || d.targets.length < 2 ? "" : `Strongest to ${NAMES[b[0]]}, ${sign(b[1])} dB. `) + "Check that you may be there: it can be private or have no road."), links);
+}
 function lists(d) {
+  answer(d);
   const L1 = leaders(d);
   spots.clearLayers();
   $("by-road").hidden = !rated;
@@ -983,9 +1145,15 @@ function result(d) {
   sharpenOn(d);
 }
 // ------------------------------------------------------------------ 3D
-const moves = () => `Drag to turn, scroll to zoom, right-drag to move. Click any spot to ${current && bare(current) ? "see how high it is or score the land around it" : "score it in every direction"}.`;
+const moves = () => `Drag to turn, scroll to zoom, hold the wheel to slide. Click any spot to ${current && bare(current) ? "see how high it is or score the land around it" : "score it in every direction"}.`;
 let view3d = null, opening = 0, asking = 0;
-function info3d(e) { last3d = null; if (e) print3d(false); $("info3d").hidden = !e; $("info3d").replaceChildren(...(e ? [e] : [])); }
+function info3d(e) {
+  last3d = null; if (e) print3d(false);
+  const x = el("button", "shut", "×"); x.type = "button"; x.title = "Close (Esc)"; x.setAttribute("aria-label", "Close"); x.onclick = shut3d;
+  $("info3d").hidden = !e; $("info3d").replaceChildren(...(e ? [x, e] : []));
+}
+/** Closes the card in the 3D view, and takes the green marker of the clicked spot away. */
+function shut3d() { asking++; info3d(); view3d?.unmark(); }
 function close3d() {
   opening++; asking++;
   if (view3d) view3d.free();
@@ -1049,7 +1217,7 @@ $("open3d").onclick = async () => {
   $("note3d").textContent = "Building the 3D view…";
   $("scores3d").checked = land; $("sat3d").checked = false;
   try {
-    const m = await import("/static/area3d.js?v=16");
+    const m = await import("/static/area3d.js?v=17");
     const v = await m.open($("view3d"), d, { color, sota: SOTA, looked: (...seen) => sharp?.look(...seen), ...look3(d, shown), keep: $("comp"), turn: turned, label: (q) => (bare(d) ? `${Math.round(q.m * 3.28084).toLocaleString()} ft` : q.db === null ? "Working…" : `About ${sign(q.db)} dB`), pick: (q) => { if (q.spot) { asking++; info3d(popup(d, q.spot, q.title)); last3d = { s: q.spot, title: q.title }; } else if (q.summit) { asking++; info3d(summitCard(d, q.summit, null)); } else { last3d = null; ask3d(d, q); } } });
     if (no !== opening) { v.free(); return; }
     view3d = v;
@@ -1070,6 +1238,12 @@ $("open3d").onclick = async () => {
   }
 };
 $("close3d").onclick = close3d;
+$("add-scores").onclick = () => {
+  const e = el("div", "hud pick");
+  asking++;
+  e.append(el("h3", "", "Add radio scores"), el("p", "", "Click the land where you'd like to know the best spots. Then pick how far around it to score."), doIt("Score the whole map", "Shows the time and settings first", () => $("score-it").onclick()));
+  info3d(e);
+};
 $("north3d").onclick = () => { asking++; info3d(); view3d?.north(); };
 $("tall3d").oninput = () => { view3d?.height(Number($("tall3d").value)); followStretch?.(); };
 $("sat3d").onchange = () => { store.set("photo", $("sat3d").checked); photo3d(); };
@@ -1079,13 +1253,16 @@ async function photo3d() {
   try { await view3d.satellite($("sat3d").checked); $("note3d").textContent = $("sat3d").checked ? "Imagery © Esri, Maxar, Earthstar Geographics" : moves(); }
   catch { $("sat3d").checked = false; $("note3d").textContent = "The satellite photo couldn't be loaded."; }
 }
-document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !$("view3d").hidden && !document.querySelector("dialog[open]")) close3d(); });
+document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !$("view3d").hidden && !document.querySelector("dialog[open]")) { if ($("info3d").hidden) close3d(); else shut3d(); } });
 
-$("new").onclick = () => { close3d(); current = null; showTrails(false); showRated(false); showSummits(false); clear(); setPlace([], null); S.ring = null; $("park").value = ""; $("parks").replaceChildren(); show("setup"); draw(null); times(null); $("plan").textContent = hint(); $("go").disabled = true; };
+/** Back to picking land, with nothing picked. */
+function fresh() { close3d(); map.closePopup(); current = null; showTrails(false); showRated(false); showSummits(false); clear(); setPlace([], null); fail(); show("setup"); if (mode) draw(mode); else landSay(); times(null); $("plan").textContent = ""; $("go").disabled = true; }
+$("new").onclick = $("unpick").onclick = fresh;
 $("score-it").onclick = () => {                            // the same land again, this time with scores
   const d = current;
   close3d(); current = null; showTrails(false); showSummits(false); marked(d);
-  show("setup"); draw(null); setMake("full");
+  if (S.park?.id.includes("/")) S.park = null;             // the land that was mapped, not only the summit's zone
+  show("setup"); landSay(); setMake("full");
 };
 
 function save(name, type, text) {
@@ -1119,13 +1296,24 @@ async function list() {
   if (!j.saved.some((a) => a.naming)) asked = 0;
   else if (asked++ < 20) list.again = setTimeout(() => ($("saved").querySelector("input") ? 0 : list().catch(() => {})), 2500);      // not while a name is being typed
   $("saved-card").hidden = !j.saved.length;
-  $("saved").replaceChildren(...j.saved.map((a) => {
+  maps = j.saved; savedRows();
+  return j;
+}
+let maps = [];                                             // the saved maps, as the server lists them
+/** The saved maps that fit the search, in the chosen order. */
+function savedRows() {
+  const q = $("saved-find").value.trim().toLowerCase(), by = { made: (a, b) => b.made - a.made, old: (a, b) => a.made - b.made, name: (a, b) => (a.title || "~").localeCompare(b.title || "~", undefined, { numeric: true }), size: (a, b) => b.km2 - a.km2, best: (a, b) => (b.best ?? -999) - (a.best ?? -999) }[$("saved-sort").value];
+  $("saved-count").textContent = `(${maps.length})`;
+  $("saved-tools").hidden = maps.length < 4;
+  const found = maps.filter((a) => !q || `${a.title} ${a.band}`.toLowerCase().includes(q)).sort(by);
+  $("saved").dataset.none = maps.length ? "No saved map by that name." : "";
+  $("saved").replaceChildren(...found.map((a) => {
     const li = el("li"), b = el("button", "open"), x = el("button", "btn small", "Delete"), r = el("button", "btn small", "Rename");
     b.append(el("b", "", a.title || sizeText(a.km2)), el("small", "", `${a.title ? `${sizeText(a.km2)} · ` : ""}${new Date(a.made * 1000).toLocaleString([], { dateStyle: "medium", timeStyle: "short" })} · ${a.best === null ? "3D map" : `${a.mode === "sota" ? "SOTA, " : ""}${a.band}, ${a.height_ft} ft · best ${sign(a.best)} dB`}`));
     b.onclick = async () => {
       if (polling) return;
       const d = await api("/api/area/" + a.id);
-      clear(); outline.setLatLngs(d.ring); marked(d);
+      map.closePopup(); if (mode) draw(mode); clear(); outline.setLatLngs(d.ring); marked(d);
       const [w, s, e, n] = d.bounds;
       map.fitBounds([[s, w], [n, e]], { padding: [30, 30] });
       paint(d); result(d);
@@ -1145,8 +1333,11 @@ async function list() {
     li.append(b, r, x);
     return li;
   }));
-  return j;
 }
+$("saved-find").oninput = savedRows;
+$("saved-sort").value = store.get("sort") || "made"; if (!$("saved-sort").value) $("saved-sort").value = "made";
+$("saved-sort").onchange = () => { store.set("sort", $("saved-sort").value); savedRows(); };
+for (const id of ["saved-card", "layers-box", "more-spots", "more"]) { $(id).open = store.get("open." + id) === true; $(id).ontoggle = () => store.set("open." + id, $(id).open); }
 
 // ------------------------------------------------------------------ the start window and the guide
 document.querySelectorAll("dialog").forEach((d) => {
@@ -1154,32 +1345,70 @@ document.querySelectorAll("dialog").forEach((d) => {
   d.addEventListener("click", (e) => { if (e.target === d) d.close(); });      // beside the window
 });
 $("guide-open").onclick = () => $("guide").showModal();
+$("tour-open").onclick = () => { if (!polling) fresh(); tour(); };
 $("hello-guide").onclick = () => { $("hello").close(); $("guide").showModal(); };
 $("hello-off").onchange = () => store.set("hello", !$("hello-off").checked);
-$("guide-modes").replaceChildren(...MODES.flatMap((m) => [el("dt", "", m.name), el("dd", "", m.text)]));
 /** Shows the Grand Canyon, so there's something to turn around without picking anything. */
 async function example() {
-  setMake("map");
+  fresh();
   setRing(square(L.latLng(36.05, -112.2), L.latLng(36.2, -112.02)));
   map.fitBounds(outline.getBounds(), { padding: [30, 30] });
-  await $("go").onclick();
+  await start("map");
 }
 {
   const add = (title, text, go) => { const b = el(go ? "button" : "a"); b.append(el("b", "", title), el("small", "", text)); if (go) b.onclick = () => { $("hello").close(); go(); }; else b.href = "/"; return b; };
-  $("starts").append(add("Show me an example", "The Grand Canyon, in a few seconds.", example), ...MODES.map((m) => add(m.start, m.text, () => setMake(m.id))),
-    add("Check one spot", "Full charts for one antenna at one place."));
+  $("starts").append(add("Show me an example", "The Grand Canyon, in a few seconds.", example), add("Pick my own land", "Three quick tips, then you're off.", tour), add("Check one spot", "Full charts for one antenna at one place."));
   $("starts").firstChild.autofocus = true;                 // else the browser picks the Close button
+}
+
+// ------------------------------------------------------------------ short tips: on the first visit, and beside what you point at
+function tour() {
+  const steps = [["#map", "Click anywhere on the map", "A little window offers what to make there. Blue dots are parks with a ready-made 3D map."], ["#find", "Or search", "A park, a summit, a town, or GPS coordinates you copied."], ["#tour-open", "That's it", "Your finished maps collect here in the sidebar. This link shows the tips again."]];
+  document.querySelector(".tour")?.remove();
+  const box = el("div", "tour"), n = el("small"), h = el("b"), p = el("p"), row = el("div", "row-inline"), next = el("button", "btn small primary"), skip = el("button", "btn small", "Skip");
+  box.setAttribute("role", "dialog"); box.setAttribute("aria-label", "Tips");
+  let i = 0;
+  const place = () => {
+    const [at, title, text] = steps[i], r = document.querySelector(at).getBoundingClientRect(), wide = 290;
+    h.textContent = title; p.textContent = text; n.textContent = `${i + 1} of ${steps.length}`; next.textContent = i < steps.length - 1 ? "Next" : "Got it"; skip.hidden = i === steps.length - 1;
+    const mid = at === "#map", up = !mid && r.top > innerHeight / 2;
+    box.className = "tour" + (mid ? "" : up ? " up" : " down");
+    box.style.left = `${Math.max(12, Math.min(innerWidth - wide - 12, mid ? r.left + r.width / 2 - wide / 2 : r.left))}px`;
+    box.style.top = up ? "" : `${mid ? r.top + Math.min(r.height * .3, 220) : r.bottom + 14}px`; box.style.bottom = up ? `${innerHeight - r.top + 14}px` : "";
+    next.focus();
+  };
+  const done = () => { box.remove(); removeEventListener("resize", place); };
+  next.onclick = () => { if (++i < steps.length) place(); else done(); };
+  skip.onclick = done; box.onkeydown = (e) => { if (e.key === "Escape") { e.stopPropagation(); done(); } };
+  row.append(next, skip, n); box.append(h, p, row); document.body.append(box);
+  addEventListener("resize", place); place();
+}
+{
+  const tip = el("div", "tip"); let soon = null;
+  tip.hidden = true; tip.id = "tip"; tip.setAttribute("role", "tooltip"); document.body.append(tip);
+  const hide = () => { clearTimeout(soon); tip.hidden = true; };
+  document.addEventListener("pointerover", (e) => {
+    const t = e.target.closest?.("[data-tip]"); hide();
+    if (!t || e.pointerType === "touch") return;
+    soon = setTimeout(() => {
+      const r = t.getBoundingClientRect(); tip.textContent = t.dataset.tip; tip.hidden = false;
+      tip.style.left = `${Math.max(8, Math.min(innerWidth - tip.offsetWidth - 8, r.left))}px`; tip.style.top = `${r.bottom + 6 + tip.offsetHeight > innerHeight ? r.top - tip.offsetHeight - 6 : r.bottom + 6}px`;
+    }, 450);
+  });
+  document.addEventListener("pointerdown", hide, true);
 }
 
 (async () => {
   try {
     const o = await api("/api/options");
     if (!o.area) {
+      polling = "none";                                    // nothing to click or search for here
       $("setup").replaceChildren(el("h2", "", "Not available here"), el("p", "caption", "Analyzing a whole area only works in the copy of HF Terrain Lab that runs on your own computer. If this is that copy, run setup.sh again."));
       return;
     }
+    if (o.version) $("version").textContent = `Version ${o.version}`;
     $("band").replaceChildren(...o.bands.map((b) => new Option(b, b)));
-    $("band").value = S.band;
+    $("band").value = S.band; landSay();
     const j = await list();
     if (j.running) follow(j.running); else if (store.get("hello") !== false) $("hello").showModal();
   } catch (e) { fail(e); }
