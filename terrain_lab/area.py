@@ -142,8 +142,14 @@ def grid(ring, detail):
     want = max(size_km2(ring) * 1e6 / DETAIL[detail], (e - w) * k * (n - s) * 111320 / MAX_CELLS)
     sp = next((x for x in SPACINGS if x >= FINEST[detail] and x * x >= want), SPACINGS[-1])
     nx, ny = max(1, round((e - w) * k / sp)), max(1, round((n - s) * 111320 / sp))
+    return sp, nx, ny, *places_on((w, s, e, n), nx, ny)
+
+
+def places_on(box, nx, ny):
+    """Latitudes and longitudes of the middles of a grid's squares, row by row from the north-west."""
+    w, s, e, n = box
     lon, lat = np.meshgrid(w + (np.arange(nx) + .5) / nx * (e - w), n - (np.arange(ny) + .5) / ny * (n - s))
-    return sp, nx, ny, lat.ravel(), lon.ravel()
+    return lat.ravel(), lon.ravel()
 
 
 def targets(lat, lon, band, wanted):
@@ -253,11 +259,11 @@ def _trial():
     return 1.25 * min(out), 1.25 * max(out)                # slower with every core busy, and the slices of ground have to be cut
 
 
-# speed2.json: the engine got more than twice as fast after 0.9.9, so what was learned before (speed.json) no longer counts
+# speed3.json: the engine got more than twice as fast after 0.9.9 and again after 0.9.12, so what was learned before no longer counts
 def speed():
     """Milliseconds for one engine run on one core, on easy and on mountainous ground, from this computer's own runs once there are some."""
     try:
-        v = sorted(json.loads((SAVED / "speed2.json").read_text()))
+        v = sorted(json.loads((SAVED / "speed3.json").read_text()))
     except (OSError, ValueError):
         v = []
     if len(v) > 2:
@@ -268,10 +274,10 @@ def speed():
 
 def _learn(ms):
     try:
-        v = json.loads((SAVED / "speed2.json").read_text())
+        v = json.loads((SAVED / "speed3.json").read_text())
     except (OSError, ValueError):
         v = []
-    _write(SAVED / "speed2.json", json.dumps([*v, round(ms, 3)][-20:]))
+    _write(SAVED / "speed3.json", json.dumps([*v, round(ms, 3)][-20:]))
 
 
 def _write(path, text):
@@ -533,13 +539,19 @@ class Job:
 
     def _work(self):
         p, T = self.plan, self.plan["targets"]
-        w, s, e, n = bounds(p["ring"])
+        w, s, e, n = p.get("part") or bounds(p["ring"])
         G = ground.Ground(w, s, e, n, progress=lambda a, b: setattr(self, "message", f"Getting the elevation, part {a} of {b}"),
-                          sharp=p["detail"] == SHARP)
+                          sharp=p["detail"] == SHARP or p.get("sharp", False))
         if self.stop.is_set():
             return
-        sp, nx, ny, lat, lon = grid(p["ring"], p["detail"])
-        use = inside(p["ring"], lat, lon) & (G.share((WATER,), lat, lon, 0) == 0)
+        if p.get("part"):                                  # some of a grid that lies over the whole area
+            sp, nx, ny = p["spacing_m"], p["nx"], p["ny"]
+            lat, lon = places_on(bounds(p["ring"]), nx, ny)
+            use = p["use"]
+        else:
+            sp, nx, ny, lat, lon = grid(p["ring"], p["detail"])
+            use = inside(p["ring"], lat, lon)
+        use = use & (G.share((WATER,), lat, lon, 0) == 0)
         r, c = G.index(lat, lon)
         use &= G.src[r, c] != ground.SEA
         if not use.any():

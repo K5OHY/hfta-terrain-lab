@@ -9,7 +9,7 @@ from unittest import mock
 
 import numpy as np
 
-from terrain_lab import area, ground, parks, places, ready, sharpen, sota, update
+from terrain_lab import area, ground, parks, part, places, ready, sharpen, sota, update
 
 ALL = list(area.aoa.REGION_NAMES)
 
@@ -354,20 +354,20 @@ class SaltWater(unittest.TestCase):
         self.assertEqual(self.near(self.shore(1), high=100), {"high": True})
 
 
+class Ridge(ground.Ground):
+    def __init__(self, w, s, e, n, pad=0, progress=None, sharp=False):
+        self.x0, self.y0 = int((w + 180 - .07) * 3600), int((90 - n - .06) * 3600)
+        ny, nx = int((n - s + .12) * 3600), int((e - w + .14) * 3600)
+        x = ((self.x0 + np.arange(nx)) / 3600 - 80)[None] / .08       # a ridge at 100 west, whichever part of it is asked for
+        self.z = np.array(np.broadcast_to(300 * np.exp(-(x / .1) ** 2), (ny, nx)), np.float32)
+        self.src = np.full((ny, nx), ground.ORDER.index("cop30"), np.uint8)
+        self.cover, self.cover_ok, self.failed = np.full((ny, nx), 10, np.uint8), True, {}
+
+
 class WholeRun(unittest.TestCase):
     def test_a_ridge_beats_the_valley(self):
         ring = box(40, -100, .008)
-
-        class Fake(ground.Ground):
-            def __init__(self, w, s, e, n, progress=None, sharp=False):
-                self.x0, self.y0 = int((w + 180 - .07) * 3600), int((90 - n - .06) * 3600)
-                ny, nx = int((n - s + .12) * 3600), int((e - w + .14) * 3600)
-                x = ((self.x0 + np.arange(nx)) / 3600 - 80)[None] / .08       # a ridge at 100 west, whichever part of it is asked for
-                self.z = np.array(np.broadcast_to(300 * np.exp(-(x / .1) ** 2), (ny, nx)), np.float32)
-                self.src = np.full((ny, nx), ground.ORDER.index("cop30"), np.uint8)
-                self.cover, self.cover_ok, self.failed = np.full((ny, nx), 10, np.uint8), True, {}
-
-        with tempfile.TemporaryDirectory() as d, mock.patch.object(ground, "Ground", Fake), \
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(ground, "Ground", Ridge), \
                 mock.patch.object(area, "SAVED", ground.Path(d) / "new"), mock.patch.object(area, "_learn"), \
                 mock.patch.dict(os.environ, HFTA_AREA_CORES="2"):      # "new": a first run, nothing saved yet
             job = area.Job(area.check(ring, "20m", 30, ["EU", "JA"], "quick", 14.2), "ridge").start()
@@ -398,6 +398,43 @@ class WholeRun(unittest.TestCase):
             old = {k: v for k, v in s.items() if k != "work"}          # saved by an earlier version
             area.save(old)
             self.assertEqual(area.load(s["id"])["work"], s["work"])
+
+    def test_parts_of_a_plain_map(self):
+        def run(d, lat, lon, **set):
+            plans = part.check(d, lat, lon, set.get("band", "20m"), set.get("height", 30), ["EU", "JA"], 14.2)
+            job = part.Job(plans[.5], d).start()
+            job.thread.join(120)
+            self.assertEqual((job.status, job.error), ("done", None))
+            return plans[.5], area.load(d["id"])
+        ring = box(40, -100, .04)
+        with tempfile.TemporaryDirectory() as t, mock.patch.object(ground, "Ground", Ridge), mock.patch.object(ground, "sharp_here", lambda *a: False), \
+                mock.patch.object(area, "SAVED", ground.Path(t)), mock.patch.object(area, "_learn"), mock.patch.dict(os.environ, HFTA_AREA_CORES="2"):
+            job = area.Job(area.check(ring, "20m", 30, [], "quick", 14.2, mode="map"), "plain").start()
+            job.thread.join(60)
+            plain = area.load(job.id)
+            p, one = run(plain, 40, -100)
+            scored = lambda d: np.array([c is not None for c in d["cells"]])
+            self.assertEqual((one["id"], one["mode"], one["name"], one["made"], one["parts"]), (plain["id"], "full", "plain", plain["made"], [p["part"]]))
+            self.assertEqual((scored(one) == p["use"]).all() and one["points"], p["use"].sum())
+            sharpen._keep(one["id"], 2, (0, 0), b"x")
+            q, two = run(one, 40.01, -100.01, band="10m", height=60)          # it overlaps the first, and keeps that one's antenna
+            self.assertEqual((two["band"], two["height_ft"], len(two["parts"])), ("20m", 30, 2))
+            self.assertEqual((scored(two) == (p["use"] | q["use"])).all() and two["points"], p["points"] + q["points"])
+            self.assertFalse((p["use"] & q["use"]).any())
+            self.assertEqual([c for c, u in zip(two["cells"], p["use"]) if u], [c for c in one["cells"] if c is not None])
+            self.assertEqual(sharpen._kept(one["id"], 2, [(0, 0)]), {})       # that said "no score" where there is one now
+            top = [x["db"] for x in two["best"]]
+            self.assertEqual(top, sorted(top, reverse=True))
+            self.assertGreaterEqual(top[0], one["best"][0]["db"])
+            self.assertEqual(part.check(two, 40, -100, "20m", 30, [], 14.2)[.5]["points"], 0)
+            for why, d, at in (("scores already", {**plain, "mode": "full"}, 40), ("outside", plain, 41)):
+                with self.assertRaisesRegex(area.AreaError, why):
+                    part.check(d, at, -100, "20m", 30, ["EU"], 14.2)
+            before = area.load(one["id"])                                     # one that's stopped leaves the map as it was
+            job = part.Job(part.check(before, 40.03, -99.97, "20m", 30, [], 14.2)[2], before)
+            job.stop.set()
+            job.start().thread.join(60)
+            self.assertEqual((job.status, area.load(one["id"])), ("stopped", before))
 
     def test_done_means_saved(self):
         """The page asks for the saved map the moment it hears "done", so the slowest disk must not be able to lose that race."""

@@ -383,7 +383,7 @@ function sharpLook() {
 }
 async function sharpenOn(d) {
   sharpenOff();
-  const no = sharpNo, m = await import("/static/sharp.js?v=4");
+  const no = sharpNo, m = await import("/static/sharp.js?v=5");
   if (no !== sharpNo || d !== current || !m.possible(d)) return;
   $("sharp-row").hidden = false;
   if (!$("sharpen").checked) return;
@@ -539,14 +539,82 @@ function saltNote(box, d, q) {
   } else box.append(el("div", "", "It does little toward the parts of the world you picked."));
   box.append(el("small", "", `Estimate for a quarter-wave vertical on ${d.band} over flat, average soil, not checked on the air. It isn't part of the score.`));
 }
+// ------------------------------------------------------------------ scoring just the land around a spot of a 3D map
+let parting = null;                                        // {id: the map's, miles, done, points}: the part being scored now
+const mileText = (m) => (m === .5 ? "½ mile" : m === 1 ? "1 mile" : `${m} miles`);
+/** In the card of a clicked spot: score the land around it, on this same map. */
+function partBox(d, lat, lon) {
+  const e = el("div", "part"), say = el("p", "caption"), sizes = el("div", "part-sizes"), wrong = (x) => { say.className = "error"; say.textContent = x instanceof TypeError ? "The app isn't answering. Is it still running?" : x.message; };
+  if (parting) { e.append(el("b", "", "Scoring…")); const bar = el("div", "bar"), stop = el("button", "btn small", "Stop"); bar.append(el("i")); say.textContent = "Starting…"; stop.onclick = () => { stop.disabled = true; api(`/api/area/${parting.id}/stop`, null, "POST").catch(() => {}); }; e.append(bar, say, stop); e.dataset.running = "1"; partTell(e); return e; }
+  const ask = () => ({ lat, lon, band: S.band, height_ft: S.h, regions: S.regions.length ? S.regions : REGIONS.map((r) => r[0]) });
+  e.append(el("b", "", "Score around here"));
+  if (d.parts) e.append(el("p", "caption", `${d.band}, dipole at ${d.height_ft} ft, like the rest of this map.`));
+  else {
+    const row = el("div", "part-set"), band = $("band").cloneNode(true), h = el("input");
+    band.removeAttribute("id"); band.value = S.band; band.setAttribute("aria-label", "Band");
+    Object.assign(h, { type: "number", min: 6, max: 200, step: 1, value: S.h }); h.setAttribute("aria-label", "Height of the dipole in feet");
+    band.onchange = () => { S.band = $("band").value = band.value; plan(); times2(); };
+    h.onchange = () => { S.h = Number($("height").value = h.value); plan(); times2(); };
+    row.append(band, el("span", "", "dipole at"), h, el("span", "", "ft")); e.append(row);
+  }
+  e.append(sizes, say);
+  const times2 = async () => {
+    say.className = "caption"; say.textContent = "This far each way from the spot.";
+    try {
+      const { sizes: Q } = await api(`/api/area/${d.id}/part`, ask());
+      sizes.replaceChildren(...Q.map((q) => {
+        const b = el("button", "btn small", mileText(q.miles)); b.append(el("small", "", q.points ? rangeText(q.seconds) : "done")); b.disabled = !q.points;
+        b.onclick = () => scorePart(d, { ...ask(), miles: q.miles }, e, wrong); return b;
+      }));
+    } catch (x) { sizes.replaceChildren(); wrong(x); }
+  };
+  times2();
+  return e;
+}
+/** The progress, in the card that is open now, if any. */
+function partTell(e = document.querySelector(".part[data-running]")) {
+  if (!e || !parting) return;
+  const { done, points, message } = parting, part = points ? done / points : 0;
+  e.querySelector(".bar i").style.width = `${Math.round(part * 100)}%`;
+  e.querySelector("p").textContent = done ? `${mileText(parting.miles)} each way: ${Math.round(part * 100)}%` : `${message}…`;
+}
+async function scorePart(d, ask, e, wrong) {
+  if (parting) return;
+  e.querySelectorAll("button").forEach((b) => { b.disabled = true; });
+  try { await api(`/api/area/${d.id}/part`, ask); } catch (x) { wrong(x); e.querySelectorAll("button").forEach((b) => { b.disabled = false; }); return; }
+  sharpenOff();                                            // every core for this; it starts again with the new scores
+  parting = { id: d.id, miles: ask.miles, done: 0, points: 0, message: "Getting the elevation" };
+  e.replaceWith(partBox(d, ask.lat, ask.lon));
+  let q, misses = 0;
+  for (;;) {
+    await new Promise((r) => setTimeout(r, 500));
+    try { q = await api(`/api/area/${d.id}/part`); misses = 0; } catch (x) { if (++misses < 6) continue; q = { status: "failed", error: "The app isn't answering. Is it still running?" }; }
+    Object.assign(parting, q); partTell();
+    if (q.status !== "running") break;
+  }
+  parting = null;
+  const open = document.querySelector(".part[data-running]");
+  if (q.status !== "done") {
+    if (current === d) sharpenOn(d);
+    if (open && current === d) { const again = partBox(d, ask.lat, ask.lon); open.replaceWith(again); if (q.error) again.append(el("p", "error", q.error)); }
+    return;
+  }
+  list();
+  if (current !== d) return;
+  const now = await api("/api/area/" + d.id), eye = view3d?.eye();
+  if (current !== d) return;
+  map.closePopup(); again3 = eye || "flat"; paint(now); result(now);      // the same view, now with the scores
+}
+let again3 = null;                                         // where to look from when the 3D view opens again, or "flat" to stay on the map
 /** The card for a place on a map without scores. */
 function heightCard(d, lat, lon, m) {
   const e = el("div", "hud"), big = el("div", "hud-big");
   big.append(el("b", "", Math.round(m * 3.28084).toLocaleString()), document.createTextNode(" ft above sea level"));
   const way = el("div", "near"); way.dataset.at = `${lat},${lon}`; nearby(way);
-  e.append(el("h3", "", "This spot"), big, way, el("div", "hud-at", `${lat.toFixed(5)}, ${lon.toFixed(5)}`), openSpot(d, { lat, lon }));
+  e.append(el("h3", "", "This spot"), big, way, el("div", "hud-at", `${lat.toFixed(5)}, ${lon.toFixed(5)}`), partBox(d, lat, lon), openSpot(d, { lat, lon }));
   return e;
 }
+const inParts = (d, s) => d.parts.some(([w, a, e, n]) => s.lon >= w && s.lon <= e && s.lat >= a && s.lat <= n);
 /** The card for one spot: its score toward each part of the world, as meters that fill left (hurts) or right (helps) of the middle. */
 function popup(d, s, title) {
   const e = el("div", "hud"), big = el("div", "hud-big"), g = el("ul", "ways");
@@ -566,7 +634,7 @@ function popup(d, s, title) {
   water.hidden = true;
   saltAt(d, s).then((q) => saltNote(water, d, q), () => { /* the scores stand without it */ });
   way.dataset.at = `${s.lat},${s.lon}`; nearby(way);
-  e.append(g, water, ...(s.summit ? [sotaPart(s.summit)] : []), way, el("div", "hud-at", `${s.lat.toFixed(5)}, ${s.lon.toFixed(5)} · ${s.ground_ft.toLocaleString()} ft`), openSpot(d, s), el("small", "", "Or click a direction to see its full charts."));
+  e.append(g, water, ...(s.summit ? [sotaPart(s.summit)] : []), way, el("div", "hud-at", `${s.lat.toFixed(5)}, ${s.lon.toFixed(5)} · ${s.ground_ft.toLocaleString()} ft`), openSpot(d, s), el("small", "", "Or click a direction to see its full charts."), ...(d.parts && !inParts(d, s) ? [partBox(d, s.lat, s.lon)] : []));
   return e;
 }
 
@@ -887,10 +955,10 @@ function result(d) {
   show("result");
   $("res-title").textContent = titleOf(d);
   plain(bare(d)); document.body.classList.toggle("tops", tops1(d)); document.body.classList.toggle("premade", !!d.ready);
-  $("land-text").textContent = tops1(d) ? "Color the activation zones by score" : "Color the whole area by score";
+  $("land-text").textContent = d.parts ? "Color the scored land" : tops1(d) ? "Color the activation zones by score" : "Color the whole area by score";
   if (tops1(d)) { $("res-sub").textContent = `${d.band}, dipole at ${d.height_ft} ft. ${d.zones.length === 1 ? "1 summit" : `${d.zones.length} summits`}, scored only inside ${d.zones.length === 1 ? "its activation zone" : "their activation zones"}.`; used(d); }
   else if (bare(d)) $("res-sub").textContent = `${sizeText(d.km2)}, from ${d.ground_ft.low.toLocaleString()} to ${d.ground_ft.high.toLocaleString()} ft above sea level.`;
-  else { $("res-sub").textContent = `${d.ready ? "Ready-made by POTA Terrain. " : ""}${d.band}, dipole at ${d.height_ft} ft. The middle spot scores ${sign(d.spread.middle)} dB; most fall between ${sign(d.spread.low)} and ${sign(d.spread.high)}.`;
+  else { $("res-sub").textContent = `${d.ready ? "Ready-made by POTA Terrain. " : ""}${d.parts ? `${d.parts.length === 1 ? "One part is" : `${d.parts.length} parts are`} scored. Click other land to add more. ` : ""}${d.band}, dipole at ${d.height_ft} ft. The middle spot scores ${sign(d.spread.middle)} dB; most fall between ${sign(d.spread.low)} and ${sign(d.spread.high)}.`;
   used(d); }
   const w = d.warning, skipped = Object.keys(d.skipped || {}), box = $("warning");
   box.hidden = !w;
@@ -909,13 +977,13 @@ function result(d) {
   to = many && d.targets.some((t) => t.id === store.get("to")) ? store.get("to") : "";
   $("to-row").hidden = $("to3d").hidden = !many;
   for (const id of ["to", "to3d"]) $(id).replaceChildren(...[["", "All, averaged"], ...d.targets.map((t) => [t.id, NAMES[t.id] || t.name])].map(([k, n]) => { const e = el("option", "", n); e.value = k; return e; }));
-  lists(d); choose(to).then(() => { if (current === d && !view3d) $("open3d").onclick(); });      // the 3D view is what people came for
+  lists(d); choose(to).then(() => { if (again3 === "flat") { again3 = null; return; } if (current === d && !view3d) $("open3d").onclick(); });      // the 3D view is what people came for
   showTrails(!!store.get("trails")); showRated(false); showSummits(tops1(d) || store.get("sota") !== false);
   $("credit").textContent = (bare(d) ? "" : "Scored with OpenHFTA. ") + d.sources.map((s) => `${s.credit}.`).join(" ") + (bare(d) && d.sources.some((s) => s.kind === "surface") ? " It counts treetops and roofs as ground." : "") + (d.sharp ? ` The finer elevation map covers ${d.sharp > .995 ? "all" : `${Math.max(1, Math.round(d.sharp * 100))}%`} of this area.` : "") + (d.cover ? " Land cover: © ESA WorldCover project 2021, contains modified Copernicus Sentinel data, CC BY 4.0." : "");
   sharpenOn(d);
 }
 // ------------------------------------------------------------------ 3D
-const moves = () => `Drag to turn, scroll to zoom, right-drag to move. Click any spot to ${current && bare(current) ? "see how high it is" : "score it in every direction"}.`;
+const moves = () => `Drag to turn, scroll to zoom, right-drag to move. Click any spot to ${current && bare(current) ? "see how high it is or score the land around it" : "score it in every direction"}.`;
 let view3d = null, opening = 0, asking = 0;
 function info3d(e) { last3d = null; if (e) print3d(false); $("info3d").hidden = !e; $("info3d").replaceChildren(...(e ? [e] : [])); }
 function close3d() {
@@ -981,7 +1049,7 @@ $("open3d").onclick = async () => {
   $("note3d").textContent = "Building the 3D view…";
   $("scores3d").checked = land; $("sat3d").checked = false;
   try {
-    const m = await import("/static/area3d.js?v=15");
+    const m = await import("/static/area3d.js?v=16");
     const v = await m.open($("view3d"), d, { color, sota: SOTA, looked: (...seen) => sharp?.look(...seen), ...look3(d, shown), keep: $("comp"), turn: turned, label: (q) => (bare(d) ? `${Math.round(q.m * 3.28084).toLocaleString()} ft` : q.db === null ? "Working…" : `About ${sign(q.db)} dB`), pick: (q) => { if (q.spot) { asking++; info3d(popup(d, q.spot, q.title)); last3d = { s: q.spot, title: q.title }; } else if (q.summit) { asking++; info3d(summitCard(d, q.summit, null)); } else { last3d = null; ask3d(d, q); } } });
     if (no !== opening) { v.free(); return; }
     view3d = v;
@@ -989,11 +1057,12 @@ $("open3d").onclick = async () => {
     globe(d);
     $("open-stl").disabled = false;
     $("tall3d").value = v.auto;
+    if (again3) { $("tall3d").value = again3.tall; v.height(again3.tall); v.eye(again3); again3 = null; }
     if (!land) v.scores(false);
     if (tops) v.zones(tops.list.filter((p) => p.rings).map((p) => p.rings));
     if (trails || rated) v.trails(trails?.m, trails?.data, bands3());
     $("note3d").textContent = moves();
-    if (store.get("photo") ?? d.mode !== "full") { $("sat3d").checked = true; photo3d(); }
+    if (store.get("photo") ?? (d.mode !== "full" || !!d.parts)) { $("sat3d").checked = true; photo3d(); }
   } catch (e) {
     if (no !== opening) return;
     close3d();

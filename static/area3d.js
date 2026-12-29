@@ -535,6 +535,8 @@ export async function open(box, d, o) {
       scene.background = day; dome.intensity = on ? 2.5 : 2.1; redraw(); if (on) looked();
     },
     say(text) { if (here) { here.e.textContent = text; here.wide = 0; redraw(); } },      // the label of the place last clicked
+    /** Where the view is from, or put it back there. */
+    eye(e) { if (!e) return { to: ctl.target.toArray(), from: cam.position.toArray(), tall: ex }; flight = null; zoom = 0; ctl.target.fromArray(e.to); cam.position.fromArray(e.from); ctl.update(); redraw(); },
     north: () => start(true),
     look(lat, lon, wide = 0) {                                        // go close to a spot, keeping the direction of view
       const [x, y] = frac(lat, lon), to = v.set((x - .5) * w, at(x, y) * ex, (y - .5) * dep).clone(), a = cam.position.clone().sub(ctl.target);
