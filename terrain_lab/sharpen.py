@@ -144,6 +144,8 @@ class Crew:
         lat, lon, on = points(self.d, level, *t)
         use = on.copy()
         use[on] = area.inside(self.d["ring"], lat[on], lon[on])
+        if self.d.get("parts"):                            # a 3D map with scores in some of it
+            use &= np.any([(lon >= w) & (lon <= e) & (lat >= s) & (lat <= n) for w, s, e, n in self.d["parts"]], 0)
         if use.any():
             r, c = G.index(lat[use], lon[use])
             use[use] = (G.src[r, c] != ground.SEA) & (G.cover[r, c] != area.WATER)

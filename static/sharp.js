@@ -98,6 +98,7 @@ export function sharpen(d, o) {
         const w = SIDE / (d.nx * L), h = SIDE / (d.ny * L), i0 = Math.floor(x0 / w), j0 = Math.floor(y0 / h), i1 = Math.ceil(x1 / w), j1 = Math.ceil(y1 / h), out = [];
         if ((i1 - i0) * (j1 - j0) > 40000) return null;
         for (let j = j0; j < Math.min(j1, Math.ceil(1 / h)); j++) for (let i = i0; i < Math.min(i1, Math.ceil(1 / w)); i++) {
+          if (d.parts && !d.parts.some(([a, b, c, e]) => fx(a) < (i + 1) * w && fx(c) > i * w && fy(e) < (j + 1) * h && fy(b) > j * h)) continue;
           if (P && ![[.5, .5], [0, 0], [1, 0], [0, 1], [1, 1]].some(([a, b]) => inside(P, (i + a) * w, (j + b) * h)) && !P.some(([x, y]) => Math.floor(x / w) === i && Math.floor(y / h) === j)) continue;
           out.push([i, j, Math.hypot(((i + .5) * w - fx(mid[0])) * d.nx, ((j + .5) * h - fy(mid[1])) * d.ny)]);
         }

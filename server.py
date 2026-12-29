@@ -21,7 +21,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 import terrain_lab
-from terrain_lab import area, model, parks, ready, sharpen, sota, update
+from terrain_lab import area, model, parks, part, ready, sharpen, sota, update
 from terrain_lab.model import Cancelled, InputError, TerrainUnavailable
 
 # Re-exported for tools and tests that used the old single-file server.
@@ -344,13 +344,48 @@ def _begin(kind, plan, name):
 def area_list():
     done = area.saved()
     area.find_places(done)
-    return {"running": next((k for k, j in _jobs.items() if j.status == "running"), None), "saved": done}
+    return {"running": next((k for k, j in _jobs.items() if j.status == "running" and not isinstance(j, part.Job)), None), "saved": done}
 
 
 @app.get("/api/area/{key}")
 def area_state(key: str):
     job = _jobs.get(key)
-    return job.state() if job else _area(area.load, key)
+    return job.state() if job and not isinstance(job, part.Job) else _area(area.load, key)      # a map stays as it was while a part of it is scored
+
+
+class Around(BaseModel):
+    lat: float = Field(..., ge=-90, le=90)
+    lon: float = Field(..., ge=-180, le=180)
+    miles: float = 0                       # how far each way; 0 only asks how long each size would take
+    band: str = "20m"
+    height_ft: float = Field(30, ge=6, le=200)
+    regions: list[str] = Field([], max_length=8)
+
+
+@app.post("/api/area/{key}/part")
+def area_part(key: str, a: Around):
+    """Score the land around one spot of a 3D map."""
+    why = area.available()
+    if why:
+        raise HTTPException(503, why)
+    if a.band not in BANDS:
+        raise HTTPException(400, "Unknown band.")
+    d = _area(area.load, key)
+    plans = _area(part.check, d, a.lat, a.lon, a.band, a.height_ft, a.regions, BANDS[a.band])
+    if not a.miles:
+        return {"sizes": [{"miles": m, "points": p["points"], "seconds": p["seconds"]} for m, p in plans.items()]}
+    if a.miles not in plans:
+        raise HTTPException(400, "Unknown size.")
+    return _begin(part.Job, plans[a.miles], d)
+
+
+@app.get("/api/area/{key}/part")
+def area_part_state(key: str):
+    """How far the scoring of a part is."""
+    job = _jobs.get(key)
+    if not isinstance(job, part.Job):
+        raise HTTPException(404, "Nothing is being scored.")
+    return {"status": job.status, "message": job.message, "error": job.error, "done": job.done, "points": job.plan["points"]}
 
 
 @app.get("/api/area/{key}/heights")
