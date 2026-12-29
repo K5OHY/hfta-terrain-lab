@@ -210,7 +210,7 @@ def elevation(lat: float, lon: float):
 
 @app.get("/api/options")
 def options():
-    return {**model.options(), "area": area.available() is None}
+    return {**model.options(), "area": area.available() is None, "version": update.version()}
 
 
 @app.get("/api/update")
@@ -303,8 +303,16 @@ def park_shape(key: str):
 
 @app.get("/api/ready")
 def ready_places():
-    """The parks POTA Terrain has a finished map of: [number, latitude, longitude] each."""
-    return [[k, v[0], v[1]] for k, v in _parks(lambda _: ready.places(), None).items()]
+    """The parks POTA Terrain has a finished map of: [number, latitude, longitude, name] each."""
+    have = _parks(lambda _: ready.places(), None)
+    names = parks.names() if have else {}
+    return [[k, v[0], v[1], names.get(k, k)] for k, v in have.items()]
+
+
+@app.get("/api/ready/{key}/preview")
+def ready_preview(key: str):
+    """The colors of a ready-made map, for the small one that turns in its popup."""
+    return _parks(lambda k: ready.preview(k, BANDS[ready.BAND]), key)
 
 
 @app.post("/api/ready/{key}")

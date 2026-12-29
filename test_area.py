@@ -539,6 +539,9 @@ class Parks(unittest.TestCase):
             self.assertLess(abs(s["best"][0]["db"]), .3)                    # flat land, whatever the grid says
             self.assertEqual(len(area.toward(job.id)), 7 * nx * ny)
             self.assertEqual(ready.kept("US-0001"), job.id)
+            small = ready.preview("US-0001", 14.2)                          # the same colors, for the map in its popup
+            self.assertEqual((small["bounds"], small["nx"], small["ny"]), (bb, nx, ny))
+            self.assertEqual((small["cells"][0], small["cells"][2 * nx + 3]), (None, s["cells"][2 * nx + 3]))
             with self.assertRaises(parks.NoPark):
                 ready.plan("US-0002", 14.2)
 

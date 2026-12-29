@@ -20,21 +20,21 @@ Check all 72 directions at once. Bars pointing outward mean the land helps that 
 
 ## 3D maps of any land
 
-Draw a box anywhere in the world, or pick a park or summit, and turn its hills around in 3D with the satellite photo on them. **Just the 3D map** is usually ready in under a minute. **3D map with signal scores** also shows where your signal does best. This part runs on [your own computer](#run-it-on-your-own-computer): Windows, Mac or Linux.
+Click anywhere on the map, or search for a park, a summit or a town, and turn its hills around in 3D with the satellite photo on them. **Just the 3D map** is usually ready in under a minute. **Find the best radio spots** also shows where your signal does best. This part runs on [your own computer](#run-it-on-your-own-computer): Windows, Mac or Linux.
 
 ![The Grand Canyon in 3D, drawn with the satellite photo](static/hello-3d.jpg)
 
 ## Where should you set up?
 
-**3D map with signal scores** scores every spot in an area you draw, anywhere in the world, or in a park or summit you pick by its POTA, WWFF or SOTA number or its name, and marks the best and worst places, along with any SOTA summits there and their activation zones. Pick how closely to look, from Quick to Ultra fine, and it tells you how long each one will take. It uses all of your computer's processor cores.
+**Find the best radio spots** scores every spot around the place you click, in an area you draw, or in a park or summit you search for by its POTA, WWFF or SOTA number or its name. It starts with your best spot, and marks the best and worst places, along with any SOTA summits there and their activation zones. Pick how closely to look, from Quick to Ultra fine, and it tells you how long each one will take. It uses all of your computer's processor cores.
 
-**Ready-made maps.** The blue dots on the map are more than 18,000 parks that [POTA Terrain](https://k5ohy.github.io/pota-terrain/) has scored already, for 20m and a dipole at 30 ft. Click one, or type its number, and press **Open the ready-made map**. It is saved with your own maps. One check box hides the dots.
+**Ready-made maps.** The blue dots on the map are more than 18,000 parks that [POTA Terrain](https://k5ohy.github.io/pota-terrain/) has scored already, for 20m and a dipole at 30 ft. Click one, or search for its name or number, and press **Open 3D map**. It is saved with your own maps. One check box hides the dots.
 
-**SOTA summits in 3D** makes the 3D map of an area, or of the land around one summit, and scores only the summits' activation zones, each on a fine grid of its own. A few summits take well under a minute.
+**Score the SOTA summits** makes the 3D map of an area, or of the land around one summit, and scores only the summits' activation zones, each on a fine grid of its own. A few summits take well under a minute.
 
 ![85 square miles of the Guadalupe Mountains, 27,384 spots scored in Fine mode in about 2 minutes](docs/area-map.jpg)
 
-See it in 3D, turn it around, and click any spot to score it toward each part of the world. Zoom in, and the app sharpens the colors there and saves them with the map, so you can start with a quick map of a big area. Turn on **Trails and camps** to see hiking trails, camping areas, peaks and water, with the satellite photo under them if you like. **Color roads and trails by score** shows the best places you can drive or hike to. You can also download the land as an STL file for a 3D printer.
+See it in 3D, turn it around, and click any spot to score it toward each part of the world. Zoom in, and the app sharpens the colors there and saves them with the map, so you can start with a quick map of a big area. Turn on **Trails and camps** to see hiking trails, camping areas, peaks and water, with the satellite photo under them if you like. **Roads by score** shows the best places you can drive or hike to. You can also download the land as an STL file for a 3D printer.
 
 ![The same area in 3D, with the best spots and the ones to avoid marked](docs/area-3d.jpg)
 

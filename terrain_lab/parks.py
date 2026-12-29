@@ -81,6 +81,14 @@ def _all():
     return _list(today())
 
 
+def names():
+    """{number: name} of the POTA parks, empty while the list can't be reached."""
+    try:
+        return {p[0]: p[1] for p in _all()}
+    except (NoPark, ValueError):
+        return {}
+
+
 def _rows(raw, first):
     """The rows of a list, whose heading is the line that starts with `first`."""
     text = raw.decode("utf-8-sig", "replace")

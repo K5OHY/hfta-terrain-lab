@@ -101,6 +101,13 @@ def plan(key, mhz):
             "band": BAND, "mhz": mhz, "height_ft": HEIGHT_FT, "detail": "quick"}
 
 
+def preview(key, mhz):
+    """The colors of a park's ready-made map for a small picture of it: tenths of a dB, averaged over the targets, None where nothing is scored."""
+    p = plan(key, mhz)
+    score = p["scores"].mean(0)
+    return {"bounds": p["bounds"], "nx": p["nx"], "ny": p["ny"], "cells": [None if math.isnan(v) else round(v * 10) for v in score.tolist()]}
+
+
 def kept(key):
     """The number of the saved area this park was opened as before, or None."""
     for a in area.saved():
