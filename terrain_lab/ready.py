@@ -101,6 +101,22 @@ def plan(key, mhz):
             "band": BAND, "mhz": mhz, "height_ft": HEIGHT_FT, "detail": "quick"}
 
 
+def here(lat, lon):
+    """The number of the park with a ready-made map that a place lies in, or None. Only the closest few are looked at, so the far end of a very long park can be missed."""
+    k = math.cos(math.radians(lat))
+    near = sorted((math.hypot(v[0] - lat, (v[1] - lon) * k), key) for key, v in places().items() if abs(v[0] - lat) < .6)[:6]
+    for far, key in near:
+        if far > .6:
+            break
+        try:
+            p = parks.park(key)
+        except (parks.NoPark, ground.NotReached):
+            continue
+        if p["shape"] == "outline" and area.inside(p["rings"], np.array([lat]), np.array([lon]))[0]:
+            return key
+    return None
+
+
 def preview(key, mhz):
     """The colors of a park's ready-made map for a small picture of it: tenths of a dB, averaged over the targets, None where nothing is scored."""
     p = plan(key, mhz)
