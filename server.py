@@ -287,6 +287,13 @@ def park_find(q: str = Query(..., max_length=80)):
     return [{**p, "ready": p["id"] in have} for p in _parks(parks.find, q)]
 
 
+@app.get("/api/summits")
+def summits_in_view(w: float = Query(..., ge=-180, le=180), s: float = Query(..., ge=-90, le=90), e: float = Query(..., ge=-180, le=180), n: float = Query(..., ge=-90, le=90)):
+    """The SOTA summits in a box, the highest first, to see where to draw an area."""
+    found, count = _parks(lambda r: parks.summits(r, 300), [[s, w], [s, e], [n, e], [n, w]])
+    return {"summits": found, "count": count}
+
+
 @app.get("/api/park/{key:path}")
 def park_shape(key: str):
     """A park's outline, roads and trails, or a summit's activation zone and the square around it for SOTA mode."""

@@ -565,6 +565,14 @@ W0/AA-002,USA - Test,Test,Gone,2000,6562,-105,40,-105,40,10,0,01/01/2010,31/12/2
             self.assertEqual(([p["name"] for p in found], count), (["Higher"], 2))
             self.assertEqual(parks.summits(box(10, 10, .1)), ([], 0))
 
+    def test_summits_for_the_map(self):
+        import server
+        L = {f"W0/AA-{k:03}": (f"No {k}", "Test", 40, -100 + k / 1000, 100 + k) for k in range(1, 400)}
+        with mock.patch.object(parks, "_others", lambda k: L), mock.patch.object(area, "available", lambda: None):
+            r = server.summits_in_view(-100.5, 39.5, -99, 40.5)
+            self.assertEqual((len(r["summits"]), r["count"], r["summits"][0]["name"]), (300, 399, "No 399"))
+            self.assertEqual(server.summits_in_view(10, 10, 11, 11), {"summits": [], "count": 0})
+
     def test_activation_zone_of_a_cone(self):
         """A cone that falls 1 m every 4 m, with a second top beyond a dip: the zone is a circle of 100 m around the first."""
         class Cones(ground.Ground):
