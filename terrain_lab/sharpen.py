@@ -1,6 +1,6 @@
 """Finer scores for the part of a finished area that the page is zoomed in on. They are kept beside the area.
 
-A level of 2, 4 or 8 cuts every square of the area's own grid into that many a side. The finer squares come in tiles of
+A level of 2, 4, 8, 16 or 32 cuts every square of the area's own grid into that many a side. The finer squares come in tiles of
 SIDE by SIDE, counted from the north-west.
 """
 import atexit
@@ -18,7 +18,7 @@ import numpy as np
 
 from . import area, ground
 
-LEVELS = (2, 4, 8)
+LEVELS = (2, 4, 8, 16, 32)
 SIDE = 8                                # small, so that the first ones are ready within seconds
 FINEST_M = 10.0                         # meters: the elevation has no more to say below this
 MOST = 1000                             # tiles asked for at once

@@ -261,3 +261,9 @@ button.tag3d { cursor: pointer; }
 .area-page .open-spot a.btn { color: var(--text); }
 .area-page .open-spot a.primary { color: #14100a; }
 @media (max-width: 820px) { .ramp-key { bottom: 58px; } }      /* clear of the photo credit */
+
+/* parks POTA Terrain has scored already */
+.dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; background: #5ec8d8; border: 1.5px solid #0b1219; vertical-align: 0; margin-left: 2px; }
+.ready { margin: 14px 0 4px; }
+.ready .caption { margin: 8px 0 0; }
+.premade .made { display: none !important; }

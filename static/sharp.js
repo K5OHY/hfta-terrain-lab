@@ -1,6 +1,6 @@
 // Finer scores for the part of a finished area that the map or the 3D view is zoomed in on. The app works them out on this
-// computer (terrain_lab/sharpen.py) and keeps them with the area. Every square of the area's own grid is cut into 2, 4 or 8 a side.
-const SIDE = 8, LEVELS = [8, 4, 2], FINEST = 20, NONE = -128;       // small squares a side in a tile; meters between the closest ones
+// computer (terrain_lab/sharpen.py) and keeps them with the area. Every square of the area's own grid is cut into 2 to 32 a side.
+const SIDE = 8, LEVELS = [32, 16, 8, 4, 2], FINEST = 20, NONE = -128;       // small squares a side in a tile; meters between the closest ones
 const RUN = .006, SOON = 60, WAIT = 120, KEEP = 16000;              // seconds for one direction from one spot with every core busy, how long a view should take, the longest it may, tiles in memory
 
 /** Whether there is anything to sharpen on this area: its own spots may be as close together as is useful. */
@@ -38,7 +38,7 @@ export function sharpen(d, o) {
   const [W, S, E, N] = d.bounds, known = new Map(), T = d.targets.length;
   const spots = (seconds) => Math.min(60000, Math.max(1500, seconds * d.cores / (d.work.paths / d.points) / RUN));
   let view = null, turn = 0, last = "", due = 0;
-  const name = (level, i, j) => (j * 1e6 + i) * 10 + level, tile = (level, i, j) => known.get(name(level, i, j));
+  const name = (level, i, j) => (j * 1e6 + i) * 100 + level, tile = (level, i, j) => known.get(name(level, i, j));
   const score = (t, q) => {
     const k = o.target(), n = SIDE * SIDE;
     if (t[q] === NONE) return null;

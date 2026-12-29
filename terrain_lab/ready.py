@@ -1,0 +1,143 @@
+"""Ready-made maps: whole parks that POTA Terrain (https://k5ohy.github.io/pota-terrain) has scored already, for 20 m and a dipole at 30 ft.
+
+places.json there lists them. A park's scores are in g/<area>-<park>.gz (toward the US population) and q/<area>-<park>.gz (toward each
+distant region), a grid of 144 by 92 over the park. Opened here one becomes a saved area like any other, which can be sharpened.
+"""
+import gzip
+import json
+import math
+import multiprocessing
+import shutil
+import tempfile
+from concurrent.futures import ProcessPoolExecutor
+from functools import lru_cache
+from pathlib import Path
+
+import numpy as np
+
+from . import area, cities, engine, ground, parks
+
+BAND, HEIGHT_FT = "20m", 30
+REGIONS = ("EU", "JA", "SA", "AF", "OC", "AS")      # the order of the grids in q/
+
+
+@lru_cache(maxsize=1)
+def _places(day):
+    raw = parks._fetch("places.json", 7 * 86400)
+    if raw is None:
+        raise parks.NoPark("The list of ready-made maps isn't there.")       # and so not remembered: the next look tries again
+    return {r[0]: tuple(r[1:]) for r in json.loads(raw)}
+
+
+def places():
+    """{number: (latitude, longitude, area)} of the parks that have a map. Empty while the list can't be reached."""
+    try:
+        return _places(parks.today())
+    except (parks.NoPark, ValueError):
+        return {}
+
+
+def read(g, q):
+    """The two files of a park: (edges [west, south, east, north], columns, rows, {target: dB from the north-west, NaN where nothing is scored})."""
+    out = {}
+    for raw, ids, step in ((g, (cities.KEY,), .1), (q, REGIONS, .5)):
+        b = gzip.decompress(raw)
+        nx, ny, n = (int(v) for v in np.frombuffer(b, "<u2", 3))
+        head = json.loads(b[6:6 + n])
+        if out and (size, edges) != ((nx, ny), head["bb"]):
+            raise parks.NoPark("This park's ready-made map can't be read. Score it here instead.")
+        size, edges = (nx, ny), head["bb"]
+        v = np.frombuffer(b, np.int8, len(ids) * nx * ny, 6 + n).reshape(len(ids), -1)
+        out.update({k: np.where(row == area.NONE, np.nan, row * step) for k, row in zip(ids, v)})
+    return edges, *size, out
+
+
+def plan(key, mhz):
+    """What a Job needs to know, like area.check() for a run of the engine."""
+    key = parks.number(key) or key
+    where = places().get(key)
+    if not where:
+        raise parks.NoPark(f"POTA Terrain has no ready-made map of {key}. Score it here instead.")
+    raw = [parks._fetch(f"{k}/{where[2]}-{key}.gz", parks.KEEP_S) for k in "gq"]
+    if None in raw:
+        raise parks.NoPark(f"POTA Terrain has no ready-made map of {key}. Score it here instead.")
+    (w, s, e, n), nx, ny, scores = read(*raw)
+    p = parks.park(key)
+    ring = p["rings"] if p["shape"] == "outline" else [[[s, w], [n, w], [n, e], [s, e]]]
+    T, missing = area.targets((s + n) / 2, (w + e) / 2, BAND, list(scores))
+    if not T:
+        raise parks.NoPark("There's no signal data for this park.")
+    k = math.cos(math.radians((s + n) / 2))
+    return {"mode": "full", "ring": ring, "park": key, "name": f"{key} {p['name']}"[:80], "km2": area.size_km2(ring), "nx": nx, "ny": ny,
+            "spacing_m": round(math.sqrt((e - w) * k * (n - s) / nx / ny) * 111320), "points": int((~np.isnan(scores[T[0]["id"]])).sum()), "bounds": [w, s, e, n],
+            "scores": np.array([scores[t["id"]] for t in T]), "targets": T, "missing": missing, "cores": area.workers(),
+            "band": BAND, "mhz": mhz, "height_ft": HEIGHT_FT, "detail": "quick"}
+
+
+def kept(key):
+    """The number of the saved area this park was opened as before, or None."""
+    for a in area.saved():
+        if a["name"].startswith(key + " "):
+            d = area.load(a["id"])
+            if d.get("ready") and d.get("park") == key:
+                return a["id"]
+    return None
+
+
+class Job(area.Job):
+    """Gets the land for the 3D view, and makes the lists of spots from the scores there are."""
+
+    def _work(self):
+        p, T = self.plan, self.plan["targets"]
+        (w, s, e, n), nx, ny, each = p["bounds"], p["nx"], p["ny"], p["scores"]
+        lon, lat = (a.ravel() for a in np.meshgrid(w + (np.arange(nx) + .5) / nx * (e - w), n - (np.arange(ny) + .5) / ny * (n - s)))
+        score = each.mean(0)
+        with self.lock:                                    # the colors show while the land is on its way
+            self.result.update(ready=True, bounds=p["bounds"])
+            self.score, self.done = score, p["points"]
+        G = ground.Ground(*area._margin(p["bounds"]), progress=lambda a, b: setattr(self, "message", f"Getting the elevation, part {a} of {b}"))
+        use = ~np.isnan(score)
+        r, c = G.index(lat, lon)
+        kind = [ground.SOURCES[ground.ORDER[k]]["kind"] if k < len(ground.ORDER) else "" for k in G.src[r, c]]
+
+        def spot(i):
+            v = final[i]
+            return {"lat": round(float(lat[i]), 6), "lon": round(float(lon[i]), 6), "db": round(sum(v) / len(T), 1), "each": {t["id"]: round(x, 1) for t, x in zip(T, v)},
+                    "ground_ft": round(float(G.at(lat[i:i + 1], lon[i:i + 1])[0]) * engine.FT_PER_M),
+                    "source": ground.ORDER[min(G.src[r[i], c[i]], len(ground.ORDER) - 1)], "off_db": area.error_db(kind[i], 1.0, len(T) < 3)}
+
+        def ends(picks, value):
+            best = sorted(picks[0], key=lambda i: -value(final[i]))[:area.SHOWN]
+            return {"best": [spot(i) for i in best], "worst": [spot(i) for i in sorted(picks[1], key=lambda i: value(final[i])) if i not in best]}
+        # the highest of thousands of points are partly luck, so the ones on the lists are scored again, with the ground around them
+        self.message = "Checking the best and worst spots"
+        apart = max(60.0, 2.5 * p["spacing_m"])
+        picks = [[area.pick(v, lat, lon, k, apart, sign) for k, sign in ((most, 1), (area.ENDED, -1))] for v, most in [(score, area.LEADERS), *((row, area.SHOWN) for row in each)]]
+        final = self._again(G, list(dict.fromkeys(i for q in picks for i in q[0] + q[1])), lat, lon)
+        if self.stop.is_set():
+            return
+        self.each = np.where(np.isnan(each), area.NONE, np.clip(np.nan_to_num(each) * 10, -127, 127).round()).astype(np.int8)
+        src, v = G.src[r, c][use], score[use]
+        with self.lock:
+            self.result.update(ends(picks[0], sum), by={t["id"]: ends(picks[k + 1], lambda v, k=k: v[k]) for k, t in enumerate(T)} if len(T) > 1 else {}, cover=G.cover_ok, skipped={},
+                               sources=[{"id": k, **ground.SOURCES[k], "share": round(float((src == i).mean()), 3)} for i, k in enumerate(ground.ORDER) if (src == i).any()],
+                               spread={"low": round(float(np.percentile(v, 5)), 1), "middle": round(float(np.median(v)), 1), "high": round(float(np.percentile(v, 95)), 1)})
+
+    def _again(self, G, spots, lat, lon):
+        """{number of a spot: its score toward each target}, worked out on every core."""
+        p, folder = self.plan, tempfile.mkdtemp(prefix="hfta-ready-")
+        z, x0, y0, px = G.grid()
+        np.save(Path(folder, "z.npy"), z)
+        Path(folder, "job.json").write_text(json.dumps({"lib": area.library(), "x0": x0, "y0": y0, "px": px, "targets": p["targets"], "height_ft": p["height_ft"], "mhz": p["mhz"]}))
+        pool = ProcessPoolExecutor(p["cores"], mp_context=multiprocessing.get_context("spawn"), initializer=area._start, initargs=(folder,))
+        try:
+            out = {}
+            for f in [pool.submit(area._nearly, i, float(lat[i]), float(lon[i])) for i in spots]:
+                if self.stop.is_set():
+                    break
+                i, v = f.result()
+                out[i] = v
+            return out
+        finally:
+            pool.shutdown(wait=True, cancel_futures=True)
+            shutil.rmtree(folder, ignore_errors=True)

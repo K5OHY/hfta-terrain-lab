@@ -9,7 +9,7 @@
   <link rel="stylesheet" href="/static/vendor/leaflet/leaflet.css">
   <link rel="stylesheet" href="/static/style.css?v=21">
   <link rel="stylesheet" href="/static/workbench.css?v=27">
-  <link rel="stylesheet" href="/static/area.css?v=21">
+  <link rel="stylesheet" href="/static/area.css?v=22">
 </head>
 <body class="area-page">
 <header class="wb-top">
@@ -27,6 +27,8 @@
       <div class="row-inline"><button class="btn primary" id="draw-box" aria-pressed="false">Draw a box</button><button class="btn" id="draw-line" aria-pressed="false">Draw an outline</button></div>
       <form id="find-park" class="find-park"><input id="park" type="text" placeholder="Or a park or summit: POTA, WWFF, SOTA" aria-label="Park or summit, by name or number"><button class="btn">Find</button></form>
       <ul class="parks" id="parks"></ul>
+      <label class="check" id="dots-row" hidden><input type="checkbox" id="dots" checked> <span>Show parks with a ready-made map <i class="dot" aria-hidden="true"></i></span></label>
+      <div class="ready" id="ready" hidden><button class="btn primary wide" id="open-ready">Open the ready-made map</button><p class="caption">Already scored by POTA Terrain for 20m and a dipole at 30 ft. To use other settings, make your own below.</p></div>
       <p class="caption" id="draw-hint">Move the map to your area first, then press Draw a box and drag across it.</p>
       <h2 id="modes-title">2. Pick what to make</h2>
       <div class="modes" id="modes" role="radiogroup" aria-labelledby="modes-title"></div>
@@ -54,8 +56,8 @@
     <section id="result" class="card" hidden>
       <div class="card-head"><h2 id="res-title"></h2><button class="btn small" id="new">New area</button></div>
       <p class="caption" id="res-sub"></p>
-      <div class="tally scored"><div><b id="res-time"></b><span>time</span></div><div><b id="res-calcs"></b><span>calculations</span></div></div>
-      <details class="used scored"><summary>What went into it</summary><dl id="used"></dl></details>
+      <div class="tally scored made"><div><b id="res-time"></b><span>time</span></div><div><b id="res-calcs"></b><span>calculations</span></div></div>
+      <details class="used scored made"><summary>What went into it</summary><dl id="used"></dl></details>
       <button class="btn primary wide" id="open3d">See it in 3D</button>
       <button class="btn wide unscored" id="score-it">Find the best radio spots here</button>
       <label class="check scored"><input type="checkbox" id="land" checked> <span id="land-text">Color the whole area by score</span></label>
@@ -106,7 +108,7 @@
   <button class="iconbtn" data-close aria-label="Close"><svg viewBox="0 0 24 24" class="ico"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
   <h2 id="guide-title">How to use the 3D maps</h2>
   <ol class="guide-steps">
-    <li><b>Pick the land.</b> Type a place at the top and press Go. Then press <b>Draw a box</b> and drag across the land you want. You can also type the name or number of a park or summit.</li>
+    <li><b>Pick the land.</b> Type a place at the top and press Go. Then press <b>Draw a box</b> and drag across the land you want. You can also type the name or number of a park or summit. The blue dots are POTA parks with a ready-made map: click one to open it.</li>
     <li><b>Pick what to make.</b><dl id="guide-modes"></dl></li>
     <li><b>Press the big button.</b> The map opens in 3D when it's ready.</li>
   </ol>
@@ -129,7 +131,7 @@
   <div class="help-foot"><button class="btn primary" data-close>Got it</button></div>
 </dialog>
 <script src="/static/vendor/leaflet/leaflet.js"></script>
-<script src="/static/area.js?v=24"></script>
+<script src="/static/area.js?v=25"></script>
 <script src="/static/update.js?v=1"></script>
 </body>
 </html>

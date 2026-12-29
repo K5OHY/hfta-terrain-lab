@@ -9,7 +9,7 @@ from unittest import mock
 
 import numpy as np
 
-from terrain_lab import area, ground, parks, places, sharpen, sota, update
+from terrain_lab import area, ground, parks, places, ready, sharpen, sota, update
 
 ALL = list(area.aoa.REGION_NAMES)
 
@@ -469,6 +469,41 @@ class Parks(unittest.TestCase):
         self.assertEqual(rings, [[[41, -102], [41, -100], [40, -100], [40, -102]]])
         self.assertEqual([q["road"] for q in lines], [True, False])
         self.assertEqual(lines[0]["line"], [[40.5, -101], [41, -102]])
+
+    def test_ready_made_map(self):
+        """A park POTA Terrain has scored opens as a saved area, with its lists scored again, and is used again the next time."""
+        nx, ny, bb = 24, 16, [-100.02, 39.99, -99.98, 40.01]
+        head = json.dumps({"bb": bb}).encode()
+        g = np.full((2, ny, nx), area.NONE, np.int8)
+        g[:, 2:14, 3:21] = np.arange(18) * 4 - 30                            # better toward the east
+        q = np.where(np.repeat(g[:1], 6, 0) == area.NONE, area.NONE, np.repeat(g[:1], 6, 0) // 5).astype(np.int8)
+        files = {f"{k}/ks-US-0001.gz": gzip.compress(np.array([nx, ny, len(head)], "<u2").tobytes() + head + v.tobytes()) for k, v in (("g", g), ("q", q))}
+        files["places.json"] = b'[["US-0001",40,-100,"ks"]]'
+
+        class Flat(ground.Ground):
+            def __init__(self, w, s, e, n, pad=4600, progress=None, sharp=False):
+                self.x0, self.y0 = int((w + 180 - .06) * 3600), int((90 - n - .05) * 3600)
+                size = int((n - s + .1) * 3600), int((e - w + .12) * 3600)
+                self.z, self.src = np.full(size, 300, np.float32), np.zeros(size, np.uint8)
+                self.cover, self.cover_ok, self.failed = np.full(size, 10, np.uint8), True, {}
+        park = {"id": "US-0001", "name": "Test Park", "shape": "outline", "rings": [box(40, -100, .009)]}
+        ready._places.cache_clear()
+        self.addCleanup(ready._places.cache_clear)
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(ground, "Ground", Flat), mock.patch.object(area, "SAVED", ground.Path(d) / "new"), \
+                mock.patch.object(parks, "_fetch", lambda path, keep=None: files.get(path)), mock.patch.object(parks, "park", lambda key: park):
+            self.assertIsNone(ready.kept("US-0001"))
+            job = ready.Job(p := ready.plan("k-0001", 14.2), p["name"]).start()
+            job.thread.join(60)
+            s = area.load(job.id)
+            self.assertEqual((s["status"], s["error"], s["ready"], s["park"]), ("done", None, True, "US-0001"))
+            self.assertEqual((s["points"], s["bounds"], len(s["targets"])), (12 * 18, bb, 7))
+            self.assertEqual(s["cells"][2 * nx + 3], round(np.mean([-30] + [-30] * 6)))
+            self.assertIsNone(s["cells"][0])
+            self.assertLess(abs(s["best"][0]["db"]), .3)                    # flat land, whatever the grid says
+            self.assertEqual(len(area.toward(job.id)), 7 * nx * ny)
+            self.assertEqual(ready.kept("US-0001"), job.id)
+            with self.assertRaises(parks.NoPark):
+                ready.plan("US-0002", 14.2)
 
     def test_numbers_and_names(self):
         self.assertEqual([parks.number(q) for q in ("us-0035", "K-0035", "US 0035", "ve 1234", "Austin")], ["US-0035", "US-0035", "US-0035", "CA-1234", None])

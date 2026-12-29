@@ -74,6 +74,7 @@ function draw(m) {
   $("draw-box").setAttribute("aria-pressed", mode === "box");
   $("draw-line").setAttribute("aria-pressed", mode === "line");
   document.querySelector(".area-map-wrap").classList.toggle("drawing", !!mode);
+  showDots();
   map.dragging[mode === "box" ? "disable" : "enable"]();
   map.doubleClickZoom[mode ? "disable" : "enable"]();
   $("draw-hint").textContent = mode === "box" ? "Press on one corner, drag to the opposite corner and let go."
@@ -146,11 +147,32 @@ async function usePark(id) {
     if (p.top) peak = L.marker(p.top, { icon: L.divIcon({ className: "", html: '<div class="peak">▲</div>', iconSize: [22, 22] }), title: `${p.name}, ${Math.round(p.high_m * 3.28084).toLocaleString()} ft`, interactive: false }).addTo(map);
     map.fitBounds(outline.getBounds(), { padding: [30, 30], maxZoom: 17 });
     $("park").value = p.id; draw(null); plan();
+    $("ready").hidden = !p.ready;
   } catch (e) { draw(null); fail(e); }
 }
+// ------------------------------------------------------------------ parks with a ready-made map (terrain_lab/ready.py), as dots to click
+let dots = null, dotted = null;                            // all of them, and the layer with those in view
+function showDots() {
+  dotted ??= L.layerGroup().addTo(map);
+  dotted.clearLayers();
+  if (!dots || !$("dots").checked || $("setup").hidden || mode) return;
+  const b = map.getBounds().pad(.1), z = map.getZoom(), radius = z < 6 ? 1.2 : z < 8 ? 2.5 : z < 10 ? 4 : 6;
+  for (const [id, lat, lon] of dots) if (b.contains([lat, lon])) L.circleMarker([lat, lon], { renderer: dotsOn, radius, color: "#0b1219", weight: z < 8 ? .5 : 1.5, fillColor: "#5ec8d8", fillOpacity: .95 }).on("click", () => usePark(id)).bindTooltip(id).addTo(dotted);
+}
+const dotsOn = L.canvas({ tolerance: 4 });
+$("dots").checked = store.get("dots") !== false;
+$("dots").onchange = () => { store.set("dots", $("dots").checked); showDots(); };
+map.on("moveend", showDots);
+api("/api/ready").then((r) => { dots = r; $("dots-row").hidden = !r.length; showDots(); }).catch(() => {});
+$("open-ready").onclick = async () => {
+  $("open-ready").disabled = true;
+  try { const { id } = await api("/api/ready/" + S.park.id, {}); clear(); plain(false); follow(id); } catch (e) { fail(e); }
+  $("open-ready").disabled = false;
+};
 /** The area to analyze: rings, with the park or summit they belong to, or null for a drawn one. */
 function setPlace(rings, park) {
   S.ring = rings; S.park = park;
+  $("ready").hidden = true;
   if (peak) { map.removeLayer(peak); peak = null; }
   outline.setLatLngs(rings);
 }
@@ -330,7 +352,7 @@ function sharpLook() {
 }
 async function sharpenOn(d) {
   sharpenOff();
-  const no = sharpNo, m = await import("/static/sharp.js?v=2");
+  const no = sharpNo, m = await import("/static/sharp.js?v=3");
   if (no !== sharpNo || d !== current || !m.possible(d)) return;
   $("sharp-row").hidden = false;
   if (!$("sharpen").checked) return;
@@ -365,7 +387,7 @@ $("sharpen").onchange = () => {
 };
 
 // ------------------------------------------------------------------ running
-function show(part) { for (const k of ["setup", "run", "result"]) $(k).hidden = k !== part; }
+function show(part) { for (const k of ["setup", "run", "result"]) $(k).hidden = k !== part; showDots(); }
 /** Hides what a map without scores has no use for. */
 const plain = (on) => { document.body.classList.toggle("plain", on); document.body.classList.remove("tops"); };
 $("go").onclick = async () => {
@@ -828,11 +850,11 @@ function result(d) {
   current = d;
   show("result");
   $("res-title").textContent = titleOf(d);
-  plain(bare(d)); document.body.classList.toggle("tops", tops1(d));
+  plain(bare(d)); document.body.classList.toggle("tops", tops1(d)); document.body.classList.toggle("premade", !!d.ready);
   $("land-text").textContent = tops1(d) ? "Color the activation zones by score" : "Color the whole area by score";
   if (tops1(d)) { $("res-sub").textContent = `${d.band}, dipole at ${d.height_ft} ft. ${d.zones.length === 1 ? "1 summit" : `${d.zones.length} summits`}, scored only inside ${d.zones.length === 1 ? "its activation zone" : "their activation zones"}.`; used(d); }
   else if (bare(d)) $("res-sub").textContent = `${sizeText(d.km2)}, from ${d.ground_ft.low.toLocaleString()} to ${d.ground_ft.high.toLocaleString()} ft above sea level.`;
-  else { $("res-sub").textContent = `${d.band}, dipole at ${d.height_ft} ft. The middle spot scores ${sign(d.spread.middle)} dB; most fall between ${sign(d.spread.low)} and ${sign(d.spread.high)}.`;
+  else { $("res-sub").textContent = `${d.ready ? "Ready-made by POTA Terrain. " : ""}${d.band}, dipole at ${d.height_ft} ft. The middle spot scores ${sign(d.spread.middle)} dB; most fall between ${sign(d.spread.low)} and ${sign(d.spread.high)}.`;
   used(d); }
   const w = d.warning, skipped = Object.keys(d.skipped || {}), box = $("warning");
   box.hidden = !w;

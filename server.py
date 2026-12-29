@@ -21,7 +21,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 import terrain_lab
-from terrain_lab import area, model, parks, sharpen, sota, update
+from terrain_lab import area, model, parks, ready, sharpen, sota, update
 from terrain_lab.model import Cancelled, InputError, TerrainUnavailable
 
 # Re-exported for tools and tests that used the old single-file server.
@@ -283,13 +283,29 @@ def _parks(fn, arg):
 @app.get("/api/parks")
 def park_find(q: str = Query(..., max_length=80)):
     """Parks and summits by number or by words of their name."""
-    return _parks(parks.find, q)
+    have = ready.places()
+    return [{**p, "ready": p["id"] in have} for p in _parks(parks.find, q)]
 
 
 @app.get("/api/park/{key:path}")
 def park_shape(key: str):
     """A park's outline, roads and trails, or a summit's activation zone and the square around it for SOTA mode."""
-    return _park(key)
+    p = _park(key)
+    return {**p, "ready": p["id"] in ready.places()}
+
+
+@app.get("/api/ready")
+def ready_places():
+    """The parks POTA Terrain has a finished map of: [number, latitude, longitude] each."""
+    return [[k, v[0], v[1]] for k, v in _parks(lambda _: ready.places(), None).items()]
+
+
+@app.post("/api/ready/{key}")
+def ready_open(key: str):
+    """Opens a park's ready-made map as a saved area. One opened before is used again."""
+    p = _parks(lambda k: ready.plan(k, BANDS[ready.BAND]), key)
+    old = ready.kept(p["park"])
+    return {"id": old} if old else _begin(ready.Job, p, p["name"])
 
 
 @app.post("/api/area/check")
@@ -302,12 +318,16 @@ def area_check(s: AreaSettings):
 @app.post("/api/area")
 def area_start(s: AreaSettings):
     plan = _area_plan(s)
+    return _begin(sota.Job if plan["mode"] == sota.MODE else area.Job, plan, s.name.strip())
+
+
+def _begin(kind, plan, name):
     with _job_lock:
         if any(j.status == "running" for j in _jobs.values()):
             raise HTTPException(409, "Another area is still running. Stop it or let it finish first.")
         _jobs.clear()                          # finished ones are on disk
         sharpen.stop()                         # every core for the new one
-        job = (sota.Job if plan["mode"] == sota.MODE else area.Job)(plan, s.name.strip())
+        job = kind(plan, name)
         _jobs[job.id] = job
         job.start()
     return {"id": job.id}
