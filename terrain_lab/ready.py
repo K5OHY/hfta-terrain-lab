@@ -15,9 +15,10 @@ from pathlib import Path
 
 import numpy as np
 
-from . import area, cities, engine, ground, parks
+from . import area, cities, engine, ground, parks, sota
 
 BAND, HEIGHT_FT = "20m", 30
+AT_ONCE = 30                                         # blocks of elevation: a bigger park only gets the ground around its best and worst spots
 MOST = 300                                           # columns or rows of a map put together from several
 REGIONS = ("EU", "JA", "SA", "AF", "OC", "AS")      # the order of the grids in q/
 
@@ -145,48 +146,74 @@ class Job(area.Job):
         with self.lock:                                    # the colors show while the land is on its way
             self.result.update(ready=True, whole=True, bounds=p["bounds"])
             self.score, self.done = score, p["points"]
-        G = ground.Ground(*area._margin(p["bounds"]), progress=lambda a, b: setattr(self, "message", f"Getting the elevation, part {a} of {b}"))
         use = ~np.isnan(score)
-        r, c = G.index(lat, lon)
-        kind = [ground.SOURCES[ground.ORDER[k]]["kind"] if k < len(ground.ORDER) else "" for k in G.src[r, c]]
+        whole = ground.blocks(*area._margin(p["bounds"])) <= AT_ONCE
+        # the highest of thousands of points are partly luck, so the ones on the lists are scored again, with the ground around them
+        apart, few = max(60.0, 2.5 * p["spacing_m"]), lambda n: n if whole else math.ceil(n / 3)
+        picks = [[area.pick(v, lat, lon, few(k), apart, sign) for k, sign in ((most, 1), (area.ENDED, -1))] for v, most in [(score, area.LEADERS), *((row, area.SHOWN) for row in each)]]
+        spots = list(dict.fromkeys(i for q in picks for i in q[0] + q[1]))
+        if whole:
+            G = ground.Ground(*area._margin(p["bounds"]), stop=self.stop.is_set, progress=lambda a, b: setattr(self, "message", f"Getting the elevation, part {a} of {b}"))
+            lands = [(G, spots)]
+        else:                                              # a park as big as a state: only the ground around those places
+            lands = self._pieces(spots, lat, lon)
+        of = {i: G for G, some in lands for i in some}
+        self.message = "Checking the best and worst spots"
+        final = self._again(lands, lat, lon)
+        if self.stop.is_set():
+            return
+        src = {i: int(G.src[tuple(v[0] for v in G.index(lat[i:i + 1], lon[i:i + 1]))]) for i, G in of.items()}
 
         def spot(i):
-            v = final[i]
+            v, k = final[i], ground.ORDER[min(src[i], len(ground.ORDER) - 1)]
             return {"lat": round(float(lat[i]), 6), "lon": round(float(lon[i]), 6), "db": round(sum(v) / len(T), 1), "each": {t["id"]: round(x, 1) for t, x in zip(T, v)},
-                    "ground_ft": round(float(G.at(lat[i:i + 1], lon[i:i + 1])[0]) * engine.FT_PER_M),
-                    "source": ground.ORDER[min(G.src[r[i], c[i]], len(ground.ORDER) - 1)], "off_db": area.error_db(kind[i], 1.0, len(T) < 3)}
+                    "ground_ft": round(float(of[i].at(lat[i:i + 1], lon[i:i + 1])[0]) * engine.FT_PER_M),
+                    "source": k, "off_db": area.error_db(ground.SOURCES[k]["kind"] if src[i] < len(ground.ORDER) else "", 1.0, len(T) < 3)}
 
         def ends(picks, value):
             best = sorted(picks[0], key=lambda i: -value(final[i]))[:area.SHOWN]
             return {"best": [spot(i) for i in best], "worst": [spot(i) for i in sorted(picks[1], key=lambda i: value(final[i])) if i not in best]}
-        # the highest of thousands of points are partly luck, so the ones on the lists are scored again, with the ground around them
-        self.message = "Checking the best and worst spots"
-        apart = max(60.0, 2.5 * p["spacing_m"])
-        picks = [[area.pick(v, lat, lon, k, apart, sign) for k, sign in ((most, 1), (area.ENDED, -1))] for v, most in [(score, area.LEADERS), *((row, area.SHOWN) for row in each)]]
-        final = self._again(G, list(dict.fromkeys(i for q in picks for i in q[0] + q[1])), lat, lon)
-        if self.stop.is_set():
-            return
         self.each = np.where(np.isnan(each), area.NONE, np.clip(np.nan_to_num(each) * 10, -127, 127).round()).astype(np.int8)
-        src, v = G.src[r, c][use], score[use]
+        if whole:
+            r, c = lands[0][0].index(lat, lon)
+            from_, v = lands[0][0].src[r, c][use], score[use]
+        else:
+            from_, v = np.array(list(src.values())), score[use]
         with self.lock:
-            self.result.update(ends(picks[0], sum), by={t["id"]: ends(picks[k + 1], lambda v, k=k: v[k]) for k, t in enumerate(T)} if len(T) > 1 else {}, cover=G.cover_ok, skipped={},
-                               sources=[{"id": k, **ground.SOURCES[k], "share": round(float((src == i).mean()), 3)} for i, k in enumerate(ground.ORDER) if (src == i).any()],
+            self.result.update(ends(picks[0], sum), by={t["id"]: ends(picks[k + 1], lambda v, k=k: v[k]) for k, t in enumerate(T)} if len(T) > 1 else {}, cover=all(G.cover_ok for G, _ in lands), skipped={},
+                               sources=[{"id": k, **ground.SOURCES[k], "share": round(float((from_ == i).mean()), 3)} for i, k in enumerate(ground.ORDER) if (from_ == i).any()],
                                spread={"low": round(float(np.percentile(v, 5)), 1), "middle": round(float(np.median(v)), 1), "high": round(float(np.percentile(v, 95)), 1)})
 
-    def _again(self, G, spots, lat, lon):
+    def _pieces(self, spots, lat, lon):
+        """The ground around these places alone: [(Ground, the places in it)]."""
+        near = {}
+        for i in spots:                                    # places in the same tenth of a degree share a piece
+            near.setdefault((round(lat[i], 1), round(lon[i], 1)), []).append(i)
+
+        def one(some):
+            return ground.Ground(lon[some].min(), lat[some].min(), lon[some].max(), lat[some].max(), stop=self.stop.is_set), some
+        out = []
+        for q in ground.each(one, near.values(), self.stop.is_set, 6):
+            out.append(q)
+            self.message = f"Getting the elevation around the best spots, {len(out)} of {len(near)}"
+        return out
+
+    def _again(self, lands, lat, lon):
         """{number of a spot: its score toward each target}, worked out on every core."""
         p, folder = self.plan, tempfile.mkdtemp(prefix="hfta-ready-")
-        z, x0, y0, px = G.grid()
-        np.save(Path(folder, "z.npy"), z)
-        Path(folder, "job.json").write_text(json.dumps({"lib": area.library(), "x0": x0, "y0": y0, "px": px, "targets": p["targets"], "height_ft": p["height_ft"], "mhz": p["mhz"]}))
+        Path(folder, "job.json").write_text(json.dumps({"lib": area.library(), "targets": p["targets"], "height_ft": p["height_ft"], "mhz": p["mhz"]}))
+        jobs = []
+        for k, (G, some) in enumerate(lands):
+            z, x0, y0, px = G.grid()
+            np.save(Path(folder, f"z{k}.npy"), z)
+            jobs += [({"file": f"z{k}.npy", "x0": x0, "y0": y0, "px": px}, i) for i in some]
         pool = ProcessPoolExecutor(p["cores"], mp_context=multiprocessing.get_context("spawn"), initializer=area._start, initargs=(folder,))
         try:
             out = {}
-            for f in [pool.submit(area._nearly, i, float(lat[i]), float(lon[i])) for i in spots]:
+            for f, i in [(pool.submit(sota._best, folder, ref, float(lat[i]), float(lon[i]), False), i) for ref, i in jobs]:
                 if self.stop.is_set():
                     break
-                i, v = f.result()
-                out[i] = v
+                out[i] = f.result()
             return out
         finally:
             pool.shutdown(wait=True, cancel_futures=True)

@@ -30,7 +30,7 @@ Click anywhere on the map, or search for a park, a summit or a town, and turn it
 
 **Ready-made maps.** The blue dots on the map are more than 18,000 parks that [POTA Terrain](https://k5ohy.github.io/pota-terrain/) has scored already, for 20m and a dipole at 30 ft. Click one, or search for its name or number, and press **Open 3D map**. It is saved with your own maps. One check box hides the dots.
 
-**Score the SOTA summits** makes the 3D map of an area, or of the land around one summit, and scores only the summits' activation zones, each on a fine grid of its own. A few summits take well under a minute.
+**Score the SOTA summits** makes the 3D map of an area, or of the land around one summit, and scores only the summits' activation zones, each on a fine grid of its own. A few summits take well under a minute. In the US, each summit's triangle shows who can go there: green is public land, yellow has limits, gray is probably private.
 
 ![85 square miles of the Guadalupe Mountains, 27,384 spots scored in Fine mode in about 2 minutes](docs/area-map.jpg)
 

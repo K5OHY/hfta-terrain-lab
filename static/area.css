@@ -366,3 +366,21 @@ button.tag3d { cursor: pointer; }
 .saved .btn.small { flex: none; min-height: 0; padding: 4px 8px; font-size: 12px; }
 .saved .open b { font-size: 13.5px; }
 .part-sizes .btn { white-space: nowrap; padding-left: 4px; padding-right: 4px; }
+
+/* who owns the land under a summit */
+.tag3d.tri { padding: 0 3px; background: none; color: #fff; font: 700 17px/18px Arial, sans-serif; text-shadow: 0 0 3px #000, 0 0 3px #000, 0 0 3px #000; }
+.peak.public, .land-key .public, .tag3d.tri.public { color: #6fe08a; }
+.peak.limited, .land-key .limited, .tag3d.tri.limited { color: #ffcf4a; }
+.peak.private, .land-key .private, .tag3d.tri.private { color: #a9b3bb; }
+.land-key { display: flex; flex-wrap: wrap; gap: 2px 12px; margin: 0 0 6px 26px; font-size: 12.5px; }
+.land-key[hidden] { display: none; }
+.land-key .check { flex-basis: 100%; margin: 2px 0 0; }
+.land-line { margin: 4px 0 6px; padding-left: 8px; border-left: 3px solid #a9b3bb; }
+.land-line.public { border-color: #6fe08a; }
+.land-line.limited { border-color: #ffcf4a; }
+.zone-wait { margin: 0 0 8px; }
+.zone-wait .bar { margin: 4px 0; }
+.zone-wait .error { margin: 0 0 6px; }
+.tag3d.low { background: #e8edf1; color: #8f1f3a; }
+.tag3d.sea, .pin.sea { background: #4f9fee; color: #04182c; }
+#few .btn { display: block; margin-top: 8px; }

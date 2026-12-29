@@ -18,40 +18,54 @@ from . import area, engine, ground, parks
 
 MODE = "sota"
 DETAIL = {"quick": 100, "normal": 300, "fine": 1000, "ultra": 3000}     # most points in one activation zone
-SPACINGS = [5, 7, 10, 15, 20, 30, 45, 60, 90, 120, 180, 250]            # meters between them
+SPACINGS = [5, 7, 10, 15, 20, 30, 45, 60, 90, 120, 180, 250, 400]       # meters between them
 MOST = 200                              # summits in one run, the highest first
 AROUND_KM = 3.0                         # a summit picked by its number gets the land this far each way
+BIG = {"quick": 4000, "normal": 15000, "fine": 60000, "ultra": 150000}      # the same on a flat top so big that its points would be over WIDE_M apart
+WIDE_M = 30
 READ_S = (.5, 4)                        # seconds to get the land around one summit: from this computer, from the internet
 LEADERS = 2                             # places in a zone run on the original engine
 
 
-def around(lat, lon, km=AROUND_KM):
-    """A square around a summit."""
+def around(lat, lon, rings=None, km=AROUND_KM):
+    """A square around a summit, or a bigger box if its activation zone reaches farther."""
     y, x = km / 111.32, km / 111.32 / math.cos(math.radians(lat))
-    return [[round(lat + a * y, 6), round(lon + b * x, 6)] for a, b in ((-1, -1), (-1, 1), (1, 1), (1, -1))]
+    w, s, e, n = lon - x, lat - y, lon + x, lat + y
+    if rings:
+        a, b, c, d = area.bounds(rings)
+        w, s, e, n = min(w, a - x / 6), min(s, b - y / 6), max(e, c + x / 6), max(n, d + y / 6)
+    return [[round(p, 6), round(q, 6)] for p, q in ((s, w), (s, e), (n, e), (n, w))]
+
+
+def spacing(size_m2, detail):
+    """Meters between the points in a zone of this size."""
+    first = lambda most: next((x for x in SPACINGS if x * x * most >= size_m2), SPACINGS[-1])
+    sp = first(DETAIL[detail])
+    return sp if sp <= WIDE_M else max(WIDE_M, first(BIG[detail]))
 
 
 def check(ring, band, height_ft, wanted, detail, mhz, found, count, park=None):
     """Everything about a run that is known before it starts. found, count: what parks.summits says about this outline."""
-    p = area.check(ring, band, height_ft, wanted, detail, mhz, park)      # the same limits, targets and words for what's wrong
+    p = area.check(ring, band, height_ft, wanted, detail, mhz, park, most=area.MAX_BOX_KM2 if park else area.MAX_KM2)      # the same limits, targets and words for what's wrong
     if not found:
         raise area.AreaError("There are no SOTA summits in this area. Mark a bigger one, or search for a summit.")
     lo, hi = area.speed()
     ways = area.directions(p["targets"])
     times = {}
+    known = area.size_km2(parks._zone(park)["rings"]) * 1e6 if park and "/" in park else 0      # the size of the one that was picked is known
     for x, most in DETAIL.items():                         # zones are often smaller than the most points allow
-        spots = [n * ways / 1000 / p["cores"] for n in (.4 * most * len(found) * lo, most * len(found) * hi)]
-        times[x] = {"points": most * len(found), "seconds": [round(10 + len(found) * r + s) for r, s in zip(READ_S, spots)]}
+        big = known / spacing(known, x) ** 2 if known > WIDE_M ** 2 * most else 0
+        spots = [n * ways / 1000 / p["cores"] for n in ((.4 * most * len(found) + big) * lo, (most * len(found) + big) * hi)]
+        times[x] = {"points": most * len(found) + round(big), "seconds": [round(10 + len(found) * r + s) for r, s in zip(READ_S, spots)]}
     return {**p, "mode": MODE, "summits": found, "count": count, "times": times, "seconds": times[detail]["seconds"],
             "points": 0, "nx": 0, "ny": 0, "spacing_m": None, "finer": None}
 
 
-def grid(rings, most):
+def grid(rings, detail):
     """Points on an even grid over a zone: spacing (m), columns, rows, edges, latitudes, longitudes, and which are inside."""
     w, s, e, n = area.bounds(rings)
     k = 111320 * math.cos(math.radians((s + n) / 2))
-    size = area.size_km2(rings) * 1e6
-    sp = next((x for x in SPACINGS if x * x * most >= size), SPACINGS[-1])
+    sp = spacing(area.size_km2(rings) * 1e6, detail)
     nx, ny = max(1, round((e - w) * k / sp)), max(1, round((n - s) * 111320 / sp))
     lon, lat = np.meshgrid(w + (np.arange(nx) + .5) / nx * (e - w), n - (np.arange(ny) + .5) / ny * (n - s))
     lat, lon = lat.ravel(), lon.ravel()
@@ -89,9 +103,10 @@ class Job(area.Job):
         z = self.zones[k]
         if self.stop.is_set():
             return None
-        q = parks._zone(z["id"])
-        sp, nx, ny, edges, lat, lon, use = grid(q["rings"], DETAIL[self.plan["detail"]])
-        G = ground.Ground(*edges, sharp=True)
+        q = parks._zone(z["id"], self.stop.is_set)
+        sp, nx, ny, edges, lat, lon, use = grid(q["rings"], self.plan["detail"])
+        (w, s, e, n), k1 = edges, math.cos(math.radians(edges[1]))
+        G = ground.Ground(*edges, sharp=max((e - w) * k1, n - s) * 111.32 <= area.SHARP_KM, stop=self.stop.is_set)
         r, c = G.index(lat, lon)
         use &= (G.src[r, c] != ground.SEA) & (G.share((area.WATER,), lat, lon, 0) == 0)
         if not use.any():                                  # a zone narrower than the spacing still has its top
@@ -133,6 +148,8 @@ class Job(area.Job):
                             q = f.result()
                             if q:
                                 land.append(q)
+                        except ground.Stopped:
+                            pass
                         except (parks.NoPark, ground.NotReached) as e:       # the others are still worth having
                             self.zones[k]["failed"], why = True, e
                         done += 1

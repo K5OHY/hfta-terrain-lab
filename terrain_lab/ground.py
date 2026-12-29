@@ -14,8 +14,10 @@ of USGS and IGN where those have been used; elsewhere they are the same heights,
 import json
 import math
 import os
+import sys
 import threading
-from concurrent.futures import ThreadPoolExecutor
+import time
+from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 from functools import lru_cache
 from pathlib import Path
 
@@ -61,7 +63,34 @@ NONE = 255
 
 
 class NotReached(RuntimeError):
-    """A source that should cover the area could not be read."""
+    """A source that should cover the area could not be read. The message is for the person; what went wrong exactly is printed."""
+
+
+class Stopped(RuntimeError):
+    """The person doesn't want it anymore, or the app is closing."""
+
+
+leaving = threading.Event()             # set when the app closes, so that nothing waits for a download
+
+
+def each(fn, jobs, stop=None, many=8):
+    """fn of every job, as they come in. Gives up at once when stop() says so; what is still on its way is left to itself."""
+    pool = ThreadPoolExecutor(many)
+    try:
+        waiting = {pool.submit(fn, j) for j in jobs}
+        while waiting:
+            ready, waiting = wait(waiting, timeout=.25, return_when=FIRST_COMPLETED)
+            if leaving.is_set() or stop and stop():
+                raise Stopped("Stopped.")
+            for f in ready:
+                yield f.result()
+    finally:
+        pool.shutdown(wait=False, cancel_futures=True)
+
+
+def _sorry(names, more=""):
+    names = " and ".join(names) or "The elevation service"
+    return NotReached(f"{names} isn't answering right now. Check the internet connection, or try again in a minute.{more}")
 
 
 # ------------------------------------------------------------------ reading one block from one source
@@ -212,6 +241,23 @@ FINER = {"usgs": lambda x, y: _usgs(x, y, USGS13, PX * SHARP), "ign": lambda x, 
 
 # ------------------------------------------------------------------ blocks on disk
 _locks, _lock = {}, threading.Lock()
+TRIES, REST_S = 3, 60                   # how often a slow server is asked again, and how long one that stays silent is asked only once
+_silent = {}
+
+
+def _ask(source, read):
+    """What read() gives. A server that is slow for a moment gets another chance."""
+    tries = 1 if time.time() < _silent.get(source, 0) else TRIES
+    for k in range(tries):
+        try:
+            a = read()
+            _silent.pop(source, None)
+            return a
+        except Exception as e:
+            print(f"{source}: {type(e).__name__}: {str(e)[:300]}", file=sys.stderr, flush=True)
+            if k == tries - 1 or leaving.wait(1 + 2 * k):
+                _silent[source] = time.time() + REST_S
+                raise
 
 
 def _keep(path, **arrays):
@@ -238,7 +284,7 @@ def _part(source, bx, by, finer=False):
         old = _load(f)
         if old is not None:
             return old["z"] if old["z"].size else None
-        a = (FINER if finer else READ)[source](bx, by)
+        a = _ask(source, lambda: (FINER if finer else READ)[source](bx, by))
         if a is not None:
             a = a.astype(np.float32)
             a[~((a > -500) & (a < 9000))] = np.nan         # also catches each source's own "no data" value
@@ -319,7 +365,7 @@ class Ground:
 
     fine = None                                            # heights on the finer grid, with sharp=True
 
-    def __init__(self, w, s, e, n, pad=4600, order=None, progress=None, sharp=False):
+    def __init__(self, w, s, e, n, pad=4600, order=None, progress=None, sharp=False, stop=None):
         dy = pad / 111320
         dx = dy / math.cos(math.radians(max(abs(s), abs(n))))
         self.x0, self.y0 = math.floor((w - dx + 180) * PX), math.floor((90 - n - dy) * PX)      # first point, east and south from the corner
@@ -338,27 +384,26 @@ class Ground:
                 c = None
             return j, z, src, failed, c
 
-        with ThreadPoolExecutor(4) as pool:
-            for k, ((bx, by), z, src, failed, c) in enumerate(pool.map(one, jobs)):
-                self.failed.update(failed)
-                a, b = max(self.y0, by * BLOCK), min(self.y0 + ny, (by + 1) * BLOCK)
-                g, h = max(self.x0, bx * BLOCK), min(self.x0 + nx, (bx + 1) * BLOCK)
-                to = np.s_[a - self.y0:b - self.y0, g - self.x0:h - self.x0]
-                at = np.s_[a - by * BLOCK:b - by * BLOCK, g - bx * BLOCK:h - bx * BLOCK]
-                self.z[to], self.src[to] = z[at], src[at]
-                if c is None:
-                    self.cover_ok = False
-                else:
-                    self.cover[to] = c[at]
-                if progress:
-                    progress(k + 1, len(jobs))
+        for k, ((bx, by), z, src, failed, c) in enumerate(each(one, jobs, stop)):
+            self.failed.update(failed)
+            a, b = max(self.y0, by * BLOCK), min(self.y0 + ny, (by + 1) * BLOCK)
+            g, h = max(self.x0, bx * BLOCK), min(self.x0 + nx, (bx + 1) * BLOCK)
+            to = np.s_[a - self.y0:b - self.y0, g - self.x0:h - self.x0]
+            at = np.s_[a - by * BLOCK:b - by * BLOCK, g - bx * BLOCK:h - bx * BLOCK]
+            self.z[to], self.src[to] = z[at], src[at]
+            if c is None:
+                self.cover_ok = False
+            else:
+                self.cover[to] = c[at]
+            if progress:
+                progress(k + 1, len(jobs))
         if np.isnan(self.z).any():
-            raise NotReached("The elevation service couldn't be reached. " + "; ".join(f"{SOURCES[k]['name']}: {v}" for k, v in self.failed.items()))
+            raise _sorry([SOURCES[k]["name"] for k in self.failed])
 
         if sharp:
-            self.fine = self._sharpen(progress)
+            self.fine = self._sharpen(progress, stop)
 
-    def _sharpen(self, progress):
+    def _sharpen(self, progress, stop):
         """The heights on the finer grid, and which of its points come from a finer map."""
         ny, nx = self.z.shape
         fy, fx = ((np.clip((np.arange(k * SHARP) + .5) / SHARP - .5, 0, k - 1)) for k in (ny, nx))
@@ -378,17 +423,16 @@ class Ground:
             k, bx, by, to, at = j
             try:
                 a = _part(k, bx, by, finer=True)
-            except Exception as e:                         # no quiet mix of two maps: the same area must score the same again
-                raise NotReached(f"The finer elevation couldn't be reached. Try again, or pick Fine. {SOURCES[k]['name']}: {str(e)[:200]}")
+            except Exception:                              # no quiet mix of two maps: the same area must score the same again
+                raise NotReached(f"The finest elevation isn't answering right now. Try again in a minute, or pick Fine, which doesn't need it.") from None
             return k, to, None if a is None else a[at]
 
-        with ThreadPoolExecutor(4) as pool:
-            for i, (k, to, a) in enumerate(pool.map(one, jobs)):
-                if a is not None:
-                    m = (src[to] == ORDER.index(k)) & ~np.isnan(a)
-                    z[to][m], new[to][m] = a[m], True
-                if progress:
-                    progress(i + 1, len(jobs))
+        for i, (k, to, a) in enumerate(each(one, jobs, stop)):
+            if a is not None:
+                m = (src[to] == ORDER.index(k)) & ~np.isnan(a)
+                z[to][m], new[to][m] = a[m], True
+            if progress:
+                progress(i + 1, len(jobs))
         self.sharp = new
         return z
 
@@ -416,6 +460,27 @@ class Ground:
         a, b = np.maximum(r - ky, 0), np.minimum(r + ky + 1, self.z.shape[0])
         g, h = np.maximum(c - kx, 0), np.minimum(c + kx + 1, self.z.shape[1])
         return (q[b, h] - q[a, h] - q[b, g] + q[a, g]) / ((b - a) * (h - g))
+
+
+def blocks(w, s, e, n):
+    """How many blocks a box is spread over, which is how long it takes to get."""
+    return (math.floor((e + 180) * PX / BLOCK) - math.floor((w + 180) * PX / BLOCK) + 1) * (math.floor((90 - s) * PX / BLOCK) - math.floor((90 - n) * PX / BLOCK) + 1)
+
+
+def rough(w, s, e, n, nx, ny):
+    """Heights for a picture of a very big box, rows from the north, from the small copies inside the worldwide map: seconds, whatever its size."""
+    import rasterio
+    from rasterio.windows import from_bounds as window
+
+    def read():
+        with rasterio.Env(**GDAL), _open(GEDTM) as d:
+            z = d.read(1, window=window(w, s, e, n, d.transform), out_shape=(ny, nx), boundless=False).astype(np.float32)
+            z[~((z > -500) & (z < 9000))] = 0              # the sea
+            return z
+    try:
+        return _ask("gedtm", read)
+    except Exception:
+        raise _sorry([SOURCES["gedtm"]["name"]])
 
 
 def heights(z, x0, y0, lat, lon, px=PX):

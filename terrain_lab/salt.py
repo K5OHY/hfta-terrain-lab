@@ -12,6 +12,7 @@ through anything narrower than about 90 m, so most rivers are left out. The lowe
 assumes; brackish water down to about 5 parts per thousand does nearly as much as the sea."""
 
 import math
+from concurrent.futures import ThreadPoolExecutor
 from functools import lru_cache
 from pathlib import Path
 
@@ -116,6 +117,41 @@ def salt_map(lat, lon, half_m):
     m, a, o = _water(lat, lon, half_m, CELL)
     m &= wide[np.ix_(row(a), col(o))]
     return m if m.any() else None
+
+
+def shore(places, most=10):
+    """The numbers of the places right beside salt water, most water first and spread out. places: arrays of latitudes and longitudes."""
+    lat, lon = (np.asarray(v, float) for v in places)
+    tiles = {}
+    for i, k in enumerate(zip(np.rint(lat * 9).astype(int), np.rint(lon * 9).astype(int))):
+        tiles.setdefault(k, []).append(i)
+    found = []
+    use = sorted(tiles.items(), key=lambda q: -len(q[1]))[:16]      # each tile's water is one read
+    with ThreadPoolExecutor(6) as pool:
+        water = list(pool.map(lambda q: _joined(*q[0]), use))
+    for (_, some), j in zip(use, water):
+        if j is None:
+            continue
+        wide, la, lo = j
+        n = 8                                              # cells of WIDE meters each way: how much of the land around is water
+        sums = np.pad(np.pad(wide, n).astype(np.int32).cumsum(0).cumsum(1), ((1, 0), (1, 0)))
+        r = np.clip(np.rint((la[0] - lat[some]) / (la[0] - la[1])).astype(int), 0, len(la) - 1)
+        c = np.clip(np.rint((lon[some] - lo[0]) / (lo[1] - lo[0])).astype(int), 0, len(lo) - 1)
+        close = _grow(_grow(wide))
+        for _ in range(4):
+            wide = _shrink(wide)
+        close &= ~wide                                     # out in the water is no place to stand
+        s = 2 * n + 1
+        water = sums[r + s, c + s] - sums[r, c + s] - sums[r + s, c] + sums[r, c]
+        found += [(int(v), i) for v, i, ok in zip(water, some, close[r, c]) if ok]
+    out = []
+    for _, i in sorted(found, reverse=True):
+        kx = math.cos(math.radians(lat[i]))
+        if all(math.hypot(lat[i] - lat[j], (lon[i] - lon[j]) * kx) * 111320 > 250 for j in out):
+            out.append(i)
+            if len(out) == most:
+                break
+    return out
 
 
 # ------------------------------------------------------------------ the sums

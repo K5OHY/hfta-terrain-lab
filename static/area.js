@@ -37,9 +37,11 @@ async function api(path, body, method) {
   if (!r.ok) throw new Error(typeof j.detail === "string" ? j.detail : "Check the settings and try again.");
   return j;
 }
-function fail(e) {
+/** Says what went wrong under the settings, with a button to try again when that can help. */
+function fail(e, again) {
   $("error").hidden = !e;
   $("error").textContent = e ? (e instanceof TypeError ? "The app isn't answering. Is it still running?" : e.message) : "";
+  if (e && again) { const b = el("button", "btn small", "Try again"); b.onclick = () => { fail(); again(); }; $("error").append(" ", b); }
 }
 
 // ------------------------------------------------------------------ map
@@ -198,7 +200,7 @@ async function start(make, e) {
   }
 }
 /** "20m, 30 ft", and how closely it looks if that isn't the usual. */
-const short = () => `${S.band}, ${S.h} ft${S.detail === "normal" ? "" : `, ${{ quick: "Quick", fine: "Fine", ultra: "Ultra fine" }[S.detail]}`}`;
+const short = () => `${S.band}, ${S.h}\u00a0ft${S.detail === "normal" ? "" : `, ${{ quick: "Quick", fine: "Fine", ultra: "Ultra fine" }[S.detail]}`}`;
 /** A row of sizes, `on` the chosen one. pick(its value) */
 function sizeRow(all, on, pick) {
   const row = el("div", "part-sizes");
@@ -241,21 +243,45 @@ function landCard(at) {
 function peakCard(p) {
   const e = el("div", "hud pick"), at = { lat: p.lat, lng: p.lon }, wide = S.peakMiles, sub = "Working out how long…";
   const mark = () => { if (wide) { setPlace(around(at, wide), null); S.spot = { ...at, miles: wide, label: p.name }; } else setPlace([], { id: p.id, name: p.name }); };
-  const run = (make) => () => { mark(); start(make, e); };
+  const run = (make) => () => { mark(); if (!wide && rings) outline.setLatLngs(rings); start(make, e); };
+  let rings = null;                                        // its activation zone, once that is worked out
   mark(); landSay(); if (wide) plan();
   if (wide && !map.getBounds().contains(outline.getBounds())) map.fitBounds(outline.getBounds(), { padding: [90, 90], maxZoom: 13, animate: false });
-  const best = doIt(wide ? "Find the best radio spots" : "Find the best spot on top", sub, run(wide ? "full" : "sota"), true), time = best.querySelector("small");
+  const zone = el("div", "zone-wait"), best = doIt(wide ? "Find the best radio spots" : "Find the best spot on top", sub, run(wide ? "full" : "sota"), true), time = best.querySelector("small");
   e.append(el("h3", "", p.name), el("div", "hud-at", `${p.id} · ${Math.round(p.high_m * 3.28084).toLocaleString()} ft${p.stats ? ` · ${p.stats.points} ${p.stats.points === 1 ? "point" : "points"}` : ""}`),
     sizeRow([[0, "Zone", "Only its activation zone is scored"], ...MILES.map(([m, , title]) => [m, `${m} mi`, title])], wide, (m) => { S.peakMiles = m; keep(); map.closePopup(); peakCard(p); }),
-    best, doIt("Just the 3D map", "Ready in seconds", run("map")), sotaPart(p));
+    zone, best, doIt("Just the 3D map", "Ready in seconds", run("map")), sotaPart(p));
   const set = el("button", "", "Settings");
   set.onclick = async () => { map.closePopup(); S.make = wide ? "full" : "sota"; showMake(); if (wide) { mark(); landSay(); plan(); } else await usePark(p.id, true); settings(); };
   e.querySelector(".sota-links").append(set);
   const pop = card([p.lat, p.lon], e);
-  pop.on("remove", () => { if (!wide && S.park?.id === p.id && !S.ring && !polling) S.park = null; });
+  let shut = false;
+  pop.on("remove", () => { shut = true; if (!wide && S.park?.id === p.id && !S.ring && !polling) { S.park = null; outline.setLatLngs([]); } });
   const ask = wide ? request("full") : { ...request("sota"), park: p.id };
-  if (S.regions.length) api("/api/area/check", ask).then((q) => { time.textContent = `${wide ? "" : "Scores its activation zone · "}${rangeText(q.seconds)} · ${short()}`; }, (x) => { best.disabled = true; time.textContent = x instanceof TypeError ? "The app isn't answering." : x.message; }).then(() => pop.isOpen() && pop.update());
-  else { best.disabled = true; time.textContent = "Pick a part of the world in the settings."; }
+  /** The outline of its activation zone, on the map as soon as it's known. */
+  const find = async () => {
+    zone.replaceChildren(el("div", "bar", ""), el("small", "", "Getting the elevation for its activation zone…")); zone.firstChild.append(el("i", "busy"));
+    try {
+      const z = await api("/api/park/" + encodeURIComponent(p.id));
+      if (shut) return;
+      rings = z.rings; outline.setLatLngs(rings);
+      const b = outline.getBounds();
+      if (map.getZoom() < 13 || !map.getBounds().contains(b)) map.fitBounds(b, { paddingTopLeft: [60, Math.min(500, map.getSize().y * .58)], paddingBottomRight: [60, 40], maxZoom: 15, animate: false });      // the card goes above it
+      zone.replaceChildren(el("small", "", `The outline is its activation zone, about ${z.km2 ? sizeText(z.km2) : "25 m (82 ft) down from the top"}. It's an estimate.`));
+      return true;
+    } catch (x) {
+      if (shut) return;
+      const b = el("button", "btn small", "Try again"); b.onclick = (ev) => { ev.stopPropagation(); find().then((ok) => ok && check()); pop.update(); };      // it is gone from the card before the click reaches the map
+      zone.replaceChildren(el("p", "error", x instanceof TypeError ? "The app isn't answering. Is it still running?" : x.message), b);
+      best.disabled = true; time.textContent = "Needs the elevation first";
+    } finally { if (!shut) pop.update(); }
+  };
+  const check = () => {
+    best.disabled = false; time.textContent = sub;
+    if (S.regions.length) api("/api/area/check", ask).then((q) => { time.textContent = `${wide ? "" : "In its activation zone · "}${rangeText(q.seconds)} · ${short()}`; }, (x) => { best.disabled = true; time.textContent = x instanceof TypeError ? "The app isn't answering." : x.message; }).then(() => pop.isOpen() && pop.update());
+    else { best.disabled = true; time.textContent = "Pick a part of the world in the settings."; }
+  };
+  if (wide) check(); else find().then((ok) => ok && check());
 }
 let turning = null;                                        // the small 3D map in the open popup
 /** The popup for a park with a ready-made map, with a small 3D map of it that turns. */
@@ -306,7 +332,7 @@ async function usePark(id, quiet) {
   try {
     const p = await api("/api/park/" + encodeURIComponent(id));
     if (mode) draw(mode);
-    const say = { zone: S.make !== "full" ? `${p.id}, with the land about 2 miles each way.` : `${p.id}. The outline is the activation zone: up to 25 m (82 ft) below the top. It's an estimate${p.bare ? "" : " that may count trees"}, so check your height there.`,
+    const say = { zone: S.make !== "full" ? `${p.id}, with the land around it.` : `${p.id}. The outline is the activation zone: up to 25 m (82 ft) below the top. It's an estimate${p.bare ? "" : " that may count trees"}, so check your height there.`,
       rough: `${p.id}. There's no outline for it, so this is 1 mile around its listed place. Draw your own if you know better.` }[p.shape];
     setPlace(p.around && S.make !== "full" ? p.around : p.rings, { id: p.id, name: p.name, say, wide: S.make !== "full" });
     if (p.top) peak = L.marker(p.top, { icon: L.divIcon({ className: "", html: '<div class="peak">▲</div>', iconSize: [22, 22] }), title: `${p.name}, ${Math.round(p.high_m * 3.28084).toLocaleString()} ft`, interactive: false }).addTo(map);
@@ -353,15 +379,43 @@ async function showPeaks() {
     const r = await api("/api/summits?" + new URLSearchParams({ w: Math.max(-180, b.getWest()), s: Math.max(-90, b.getSouth()), e: Math.min(180, b.getEast()), n: Math.min(90, b.getNorth()) }));
     if (no !== peakNo) return;
     (peaks ??= L.layerGroup().addTo(map)).clearLayers();
-    peaksShown = r.summits;
-    for (const p of r.summits) {
-      const m = L.marker([p.lat, p.lon], { pane: "peaks", icon: L.divIcon({ className: "", html: '<div class="peak small">▲</div>', iconSize: [20, 20] }) }).on("click", () => peakCard(p)).addTo(peaks);
-      m.bindTooltip(`${p.name}, ${Math.round(p.high_m * 3.28084).toLocaleString()} ft${p.stats ? `, ${p.stats.points} points` : ""}`, { pane: "peaks", direction: "bottom", offset: [0, 8], permanent: z >= NAMED && r.summits.length <= 40, className: "peak-name" });
-    }
+    const put = () => {
+      peaks.clearLayers();
+      const shy = $("no-private").checked;
+      $("land-key").hidden = !r.summits.some((p) => p.land);
+      peaksShown = r.summits.filter((p) => !(shy && p.land?.access === "private"));
+      for (const p of peaksShown) {
+        const m = L.marker([p.lat, p.lon], { pane: "peaks", icon: L.divIcon({ className: "", html: `<div class="peak small ${p.land?.access || ""}">▲</div>`, iconSize: [20, 20] }) }).on("click", () => peakCard(p)).addTo(peaks);
+        m.bindTooltip(`${p.name}, ${Math.round(p.high_m * 3.28084).toLocaleString()} ft${p.stats ? `, ${p.stats.points} ${p.stats.points === 1 ? "point" : "points"}` : ""}${p.land ? `, ${LAND[p.land.access].toLowerCase()}` : ""}`, { pane: "peaks", direction: "bottom", offset: [0, 8], permanent: z >= NAMED && peaksShown.length <= 40, className: "peak-name" });
+      }
+    };
+    put();
+    const ask = r.summits.filter((p) => !p.land && /^(W\d|K[HLP]\d)/.test(p.id));
+    if (ask.length) landOf(ask).then(() => { if (no === peakNo) put(); });
     say(r.count > r.summits.length ? `The ${r.summits.length} highest of ${r.count.toLocaleString()} here. Zoom in for the rest.` : r.count ? "" : "None in view.");
   } catch (e) { if (no === peakNo) say(e instanceof TypeError ? "" : e.message); }
   clearTimeout(slow);
 }
+// Who owns the land a summit is on, from the USGS map of public land (terrain_lab/land.py). Only in the US.
+const LAND = { public: "Public land", limited: "Limited access", private: "Probably private" };
+/** Fills in .land of these summits, where it can be found out. */
+const landOf = (list) => api(`/api/land?ids=${encodeURIComponent(list.map((p) => p.id).join())}`).then((r) => { for (const p of list) p.land = r.land[p.id] || p.land; }, (e) => console.error(e));
+/** One line about it for a summit's card. */
+function landLine(p) {
+  const e = el("div", "land-line"); e.hidden = true;
+  e.title = "From the USGS map of public land (PAD-US). It has gaps, and you may have to cross private land to get there.";
+  const say = () => {
+    if (!p.land) return;
+    const { access, name } = p.land; e.hidden = false; e.className = "land-line " + access;
+    e.replaceChildren(el("b", "", LAND[access]), document.createTextNode(access === "private" ? ". Ask the owner first." : `: ${name}${access === "limited" ? ". Check the rules first." : ""}`));
+    if (access === "private" && p.within?.length) e.append(` But public land reaches into its activation zone: ${p.within.slice(0, 2).join(", ")}.`);
+  };
+  const more = () => { say(); if (p.land?.access === "private" && !p.within) api(`/api/land?zone=true&ids=${encodeURIComponent(p.id)}`).then((r) => { p.within = r.within; say(); }, () => { /* the line stands without it */ }); };
+  if (p.land) more(); else if (/^(W\d|K[HLP]\d)/.test(p.id)) landOf([p]).then(more);
+  return e;
+}
+$("no-private").checked = !!store.get("no-private");
+$("no-private").onchange = () => { store.set("no-private", $("no-private").checked); showPeaks(); };
 $("peaks").checked = store.get("peaks") !== false;
 $("peaks").onchange = () => { store.set("peaks", $("peaks").checked); showPeaks(); };
 map.on("moveend", showPeaks);
@@ -599,7 +653,7 @@ function show(part) { for (const k of ["setup", "run", "result"]) $(k).hidden = 
 /** Hides what a map without scores has no use for. */
 const plain = (on) => { document.body.classList.toggle("plain", on); document.body.classList.remove("tops"); };
 $("go").onclick = () => start(S.make);
-$("stop").onclick = () => { if (polling) { $("stop").disabled = true; api(`/api/area/${polling}/stop`, null, "POST").catch(() => {}); } };
+$("stop").onclick = () => { if (polling) { $("stop").disabled = true; $("run-msg").textContent = "Stopping…"; api(`/api/area/${polling}/stop`, null, "POST").catch(() => {}); } };
 const clock = (s) => { s = Math.floor(s); const h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60, two = (v) => String(v).padStart(2, "0"); return (h ? `${h}:${two(m)}` : m) + ":" + two(s % 60); };
 const many = (n) => (n >= 1e9 ? `${(n / 1e9).toFixed(1)} billion` : n >= 1e6 ? `${(n / 1e6).toFixed(n < 1e7 ? 1 : 0)} million` : n.toLocaleString());
 let began = 0;
@@ -636,15 +690,16 @@ async function follow(id) {
     }
     outline.setLatLngs(d.ring);
     plain(bare(d));
-    $("bar").classList.toggle("busy", bare(d));            // it can't tell how far along it is
+    const step = !d.done && / (\d+) of (\d+)$/.exec(d.message || "");      // parts of the elevation, before the first spot
+    $("bar").classList.toggle("busy", !d.done && !step);   // it can't tell how far along it is
     paint(d);
     if (d.status === "running") {
-      const part = d.done / Math.max(1, d.points);
+      const part = step ? step[1] / step[2] : d.done / Math.max(1, d.points);
       began = Date.now() - d.seconds * 1000;
       $("calcs").textContent = many(d.work.strengths);
       $("bar").style.width = `${Math.round(part * 100)}%`;
-      const left = part > .05 && part < 1 ? ` About ${timeText(d.seconds / part - d.seconds)} left.` : "";
-      $("run-msg").textContent = `${d.message}.` + (d.done ? ` ${d.done.toLocaleString()} of ${d.points.toLocaleString()} spots.` : "") + left;
+      const left = !step && part > .05 && part < 1 ? ` About ${timeText(d.seconds / part - d.seconds)} left.` : "";
+      if (!$("stop").disabled) $("run-msg").textContent = `${d.message}.` + (d.done ? ` ${d.done.toLocaleString()} of ${d.points.toLocaleString()} spots.` : "") + left;
       await new Promise((r) => setTimeout(r, wait));
       wait = d.points > 100000 ? 6000 : d.points > 20000 ? 2500 : 1000;
       continue;
@@ -653,7 +708,7 @@ async function follow(id) {
     if (d.status === "done") { result(d); list(); return; }
     show("setup");
     marked(d);
-    fail(d.status === "failed" ? new Error(d.error) : null);
+    fail(d.status === "failed" ? new Error(d.error) : null, d.ready ? () => openReady(d.park) : () => start(S.make));
     plan();
   }
 }
@@ -830,7 +885,7 @@ function drawTrails() {
   paths.clearLayers();
   if (trails) {
     const { m, data } = trails;
-    if (!rated) for (const under of [true, false]) for (const t of data.trails) {
+    if (!colored) for (const under of [true, false]) for (const t of data.trails) {
       const p = L.polyline(t.line, { renderer: ink, interactive: !under && !!t.name, color: under ? "#0a1218" : t.track ? "#e3c08f" : "#ffe45c", weight: (t.track ? 1 : 1.5) + (under ? 1.6 : 0), opacity: under ? .6 : 1 }).addTo(paths);
       if (!under && t.name) p.bindTooltip(t.name, { sticky: true });
     }
@@ -839,7 +894,8 @@ function drawTrails() {
       L.marker([p.lat, p.lon], { icon: L.divIcon({ className: "", html: m.sign(p), iconSize: [0, 0] }), title: m.title(p), interactive: false, zIndexOffset: -500 }).addTo(paths);
     }
   }
-  if (rated) for (const [width, dark] of [[6, true], [3.5, false]]) for (const [v, list] of rated.r.bands) L.polyline(list, { renderer: ink, interactive: false, color: dark ? "#0a1218" : css(v), weight: width, opacity: 1 }).addTo(paths);
+  if (rated && !colored) for (const [road, color] of ROADS) L.polyline(rated.lines.filter((q) => !!q.road === road).map((q) => q.line), { renderer: ink, interactive: false, color, weight: road ? 1.3 : 1, opacity: .85 }).addTo(paths);
+  if (rated?.r && colored) for (const [width, dark] of [[4, true], [2.2, false]]) for (const [v, list] of rated.r.bands) L.polyline(list, { renderer: ink, interactive: false, color: dark ? "#0a1218" : css(v), weight: width, opacity: 1 }).addTo(paths);
   view3d?.trails(trails?.m, trails?.data, bands3());
   document.querySelectorAll(".hud .near").forEach(nearby);
 }
@@ -863,13 +919,23 @@ async function showTrails(on) {
 }
 for (const id of ["trails", "trails3d"]) $(id).onchange = () => { store.set("trails", $(id).checked); showTrails($(id).checked); };
 // ------------------------------------------------------------------ roads and trails colored by score
-const css = (v) => `rgb(${color(v)})`, bands3 = () => rated && [...rated.r.bands].map(([v, list]) => [css(v), list]);
-let rated = null, rateNo = 0;                              // {id: the area's, m: roads.js, lines, r: what rate() gave, best: {road, trail}}
-/** Turns the coloring on or off. The land's own colors have their own box, and stay as they are. */
+const css = (v) => `rgb(${color(v)})`, ROADS = [[false, "#9fe3ee"], [true, "#ffd9a0"]];
+/** What the 3D view draws: {bands} by score, {thin} plain lines, or nothing yet. */
+const bands3 = () => rated && (colored && rated.r ? { bands: [...rated.r.bands].map(([v, list]) => [css(v), list]) } : { thin: ROADS.map(([road, color]) => [color, rated.lines.filter((q) => !!q.road === road).map((q) => q.line)]) });
+let rated = null, rateNo = 0, colored = false;             // {id: the area's, m: roads.js, lines, r: what rate() gave, best: {road, trail, avoid, sea}}
+const AUTO_KM2 = 2600;                                     // a bigger map gets its roads only when they're asked for, except a park, which brings its own
+/** Turns the coloring by score on or off. The lines themselves are there from the start, thin. */
 async function showRated(on) {
-  const d = current, no = ++rateNo, say = (t) => { $("rated-note").textContent = t; if (view3d && t) $("note3d").textContent = t; };
-  $("rated").checked = $("rated3d").checked = on;
-  if (!on || !d) { rated = null; say(""); if (d) { drawTrails(); lists(d); pins3(d); } return; }
+  const d = current, say = (t) => { $("rated-note").textContent = t; if (view3d && t) $("note3d").textContent = t; };
+  $("rated").checked = $("rated3d").checked = colored = on;
+  if (!d) { rateNo++; rated = null; say(""); return; }
+  if (rated?.id === d.id) { say(on ? rated.credit : ""); drawTrails(); return; }
+  if (!on) { say(""); drawTrails(); return; }
+  loadRoads(d, say);
+}
+/** Gets the roads and trails, draws them, and finds the best places on them. */
+async function loadRoads(d, say = () => {}) {
+  const no = ++rateNo;
   say("Getting roads and trails…");
   try {
     const m = await import("/static/roads.js?v=1");
@@ -880,10 +946,12 @@ async function showRated(on) {
     }
     if (no !== rateNo || current !== d) return;
     rated = { id: d.id, m, lines };
-    say(rate(d) ? (d.park ? "Roads and trails © OpenStreetMap contributors, Overture Maps." : "Roads and trails © OpenStreetMap contributors.") + " Some are rough. Check that you may stop there." : "No roads or trails are mapped here.");
+    if (!lines.length) { say("No roads or trails are mapped here."); rate(d); return; }
+    rate(d);
+    say(rated.credit = (d.park ? "Roads and trails © OpenStreetMap contributors, Overture Maps." : "Roads and trails © OpenStreetMap contributors.") + " Some are rough. Check that you may stop there.");
   } catch (e) {
     console.error(e);
-    if (no === rateNo) { showRated(false); say(e.message); }
+    if (no === rateNo && colored) { showRated(false); say(e.message); }
   }
 }
 let land = store.get("land") !== false;                    // the whole area colored by score, on both maps
@@ -896,8 +964,9 @@ for (const id of ["land", "scores3d"]) $(id).onchange = () => { store.set("land"
 $("land").checked = $("scores3d").checked = land;
 /** Colors the lines for the chosen target and has the best places on them scored like any clicked spot. */
 function rate(d) {
+  if (bare(d) || tops1(d)) { drawTrails(); return; }       // nothing to score them with
   const r = rated.m.rate(d, shown, rated.lines), mine = rated, no = ++mine.no || (mine.no = 1);
-  Object.assign(mine, { r, best: { road: [], trail: [] }, busy: { road: !!r.road.length, trail: !!r.trail.length } });
+  Object.assign(mine, { r, best: { road: [], trail: [], avoid: [] }, busy: { road: !!r.road.length, trail: !!r.trail.length } });
   drawTrails(); lists(d); pins3(d);
   (async () => {
     for (const k of ["road", "trail"]) {
@@ -907,9 +976,26 @@ function rate(d) {
       mine.best[k] = got.sort((a, b) => score(b) - score(a)).slice(0, 3); mine.busy[k] = false;
       lists(d); pins3(d);
     }
+    const low = mine.m.best((r.road.length ? r.road : r.trail).map((p) => ({ ...p, v: -p.v })), 2, 250).map((p) => [p.lat, p.lon]);
+    const bad = low.length ? await api(`/api/area/${d.id}/spots`, { places: low }).catch((e) => { console.error(e); return []; }) : [];
+    if (rated !== mine || mine.no !== no) return;
+    mine.best.avoid = bad.sort((a, b) => score(a) - score(b)).slice(0, 1);
+    pins3(d); lists(d);
+    if (mine.sea) return;                                  // it has every target already
+    const some = (list) => { const k = Math.ceil(list.length / 6000); return list.filter((_, i) => i % k === 0).map((p) => [p.lat, p.lon]); }, land = [];
+    if (!r.road.length && !r.trail.length) { const [w, s, e, n] = d.bounds; shown?.forEach((v, i) => { if (v !== null) land.push({ lat: n - (Math.floor(i / d.nx) + .5) / d.ny * (n - s), lon: w + (i % d.nx + .5) / d.nx * (e - w) }); }); }
+    for (const [how, list] of [["by car", some(r.road)], ["on a trail", some(r.trail)], ["", some(land)]]) {
+      const got = list.length ? await api(`/api/area/${d.id}/shore`, { places: list }).catch((e) => { console.error(e); return {}; }) : {};
+      if (rated !== mine) return;
+      if (Object.keys(got).length) { mine.sea = { how, at: got }; pins3(d); lists(d); return; }
+    }
+    mine.sea = { at: {} };
   })();
-  return r.road.length + r.trail.length;
 }
+/** The best place for a vertical beside salt water, toward the chosen target: {lat, lon, up, how}, or nothing. */
+const seaSpot = () => { const s = rated?.sea, q = s?.at[to]; return q && { lat: q[0], lon: q[1], up: q[2], how: s.how }; };
+/** Its card: the spot's own score, with the note about the water. */
+const seaCard = (d, q, show) => askSpot(d, q.lat, q.lon, show, `Best salt water spot${q.how ? `, ${q.how}` : ""}`);
 for (const id of ["rated", "rated3d"]) $(id).onchange = () => showRated($(id).checked);
 
 // ------------------------------------------------------------------ SOTA summits in the area
@@ -934,6 +1020,7 @@ function topSpot(p) {
 /** What a summit is worth and who was there, in a drop-down, and where to read more. */
 function sotaPart(p) {
   const e = el("div", "sota-part"), to = el("div", "sota-links"), q = p.stats;
+  e.append(landLine(p));
   if (q) {
     const box = el("details"), g = el("dl"), row = (k, v) => g.append(el("dt", "", k), el("dd", "", v));
     row("Points", q.points + (q.bonus ? `, plus ${q.bonus} seasonal bonus` : ""));
@@ -1016,6 +1103,13 @@ async function showSummits(on, asked = false) {
         done++; tell(); draw();
       }
     }));
+    const lost = mine.list.filter((p) => p.failed);
+    if (lost.length) {
+      const b = el("button", "btn small", "Try again"), text = `${lost.length === 1 ? `The outline of ${lost[0].name}` : `The outlines of ${lost.length} summits`} couldn't be worked out, because the elevation isn't answering.`;
+      b.onclick = () => showSummits(true);
+      $("sota-note").replaceChildren(text + " ", b);
+      if (view3d) { const c = b.cloneNode(true); c.onclick = b.onclick; $("note3d").replaceChildren(text + " ", c); }
+    } else if (view3d && $("note3d").querySelector("button")) $("note3d").textContent = moves();
   } catch (e) { console.error(e); if (no === topNo) say(e instanceof TypeError ? "The app isn't answering. Is it still running?" : e.message); }
 }
 for (const id of ["sota", "sota3d"]) $(id).onchange = () => { store.set("sota", $(id).checked); showSummits($(id).checked, true); };
@@ -1043,13 +1137,31 @@ async function cellsFor(d, k) {
 /** What the 3D view needs to show the chosen target. */
 function look3(d, cells) {
   const L0 = leaders(d), on = d.targets.filter((t) => !to || t.id === to), many = on.length === 1 && on[0].ways;
-  const pins = rated?.best ? [...rated.best.road.map((s, i) => [s, `By car ${i + 1}`, `Best by car ${i + 1}`, "road"]), ...rated.best.trail.map((s, i) => [s, `On foot ${i + 1}`, `Best on foot ${i + 1}`, "trail"])]
-    : [...L0.best.map((s, i) => [s, `Best ${i + 1}`, `Best spot ${i + 1}`, ""]), ...L0.worst.map((s, i) => [s, `Avoid ${i + 1}`, `Avoid ${i + 1}`, "bad"])];
-  const high = ranked().map(({ p, s }, i) => ({ shy: i > 7, lat: (tops1(d) && s) ? s.lat : (p.top || [p.lat])[0], lon: (tops1(d) && s) ? s.lon : p.top ? p.top[1] : p.lon, kind: "sota", summit: p, text: `▲ ${p.name}${s ? `: ${sign(score(s))} dB` : ""}`, spot: s, title: topTitle(p) }));
-  const rest = pins.map(([s, n, title, kind]) => ({ lat: s.lat, lon: s.lon, kind, text: `${n}: ${sign(score(s))} dB`, spot: s, title, shy: kind === "bad" && high.length > 0 || kind === "" && +n.split(" ")[1] > 3 }));
-  return { cells, patches: d.zones && zoneCells(d), pins: [...rest.filter((p) => !p.shy), ...high, ...rest.filter((p) => p.shy)],
+  const R = ranked(), sea = seaSpot(), few = keySpots(d);
+  const most = topList ? [...(rated?.best?.road || []).map((s, i) => [s, `By car ${i + 1}`, `Best by car ${i + 1}`, "road"]), ...(rated?.best?.trail || []).map((s, i) => [s, `Trail ${i + 1}`, `Best on a trail ${i + 1}`, "trail"]),
+    ...L0.best.map((s, i) => [s, `Best ${i + 1}`, `Best spot ${i + 1}`, ""]), ...L0.worst.map((s, i) => [s, `Avoid ${i + 1}`, `Avoid ${i + 1}`, "bad"])].filter(([s]) => !few.some((q) => q[0] === s)) : [];
+  const high = R.map(({ p, s }) => ({ mini: true, lat: (p.top || [p.lat])[0], lon: p.top ? p.top[1] : p.lon, kind: "sota " + (p.land?.access || ""), summit: p, text: "▲", tip: `${p.name}${s ? `, ${sign(score(s))} dB` : ""}`, spot: s, title: topTitle(p) }));
+  if (tops1(d)) for (const { p, s } of R.slice(0, topList ? 10 : 3)) if (s) few.push([s, R.length > 1 ? p.name : "Best spot", topTitle(p), ""]);
+  const rest = [...few, ...most].map(([s, n, title, kind], i) => ({ lat: s.lat, lon: s.lon, kind, text: `${n}: ${sign(score(s))} dB`, spot: s, title, shy: i >= few.length }));
+  if (sea) rest.splice(few.length, 0, { lat: sea.lat, lon: sea.lon, kind: "sea", sea, text: `Salt water${sea.how ? `, ${sea.how}` : ""}${sea.up >= 1 ? `: +${Math.round(sea.up)} dB over a dipole` : ""}` });
+  return { cells, patches: d.zones && zoneCells(d), pins: [...rest, ...high],
   // the US population lies many ways: the ones that count for a tenth or more
-  aims: many ? many.filter((q) => q.share >= .1).map((q) => ({ deg: q.deg, text: `US ${q.deg}° (${Math.round(q.share * 100)}%)` })) : on.map((t) => ({ deg: t.deg, line: on.length === 1, text: `${SHORT[t.id] || t.name} ${t.deg}°` })) };
+  aims: many ? many.filter((q) => q.share >= .1).map((q) => ({ deg: q.deg, text: `US ${q.deg}° (${Math.round(q.share * 100)}%)` })) : on.length === 1 ? on.map((t) => ({ deg: t.deg, line: true, text: `${SHORT[t.id] || t.name} ${t.deg}°` })) : [] };
+}
+let topList = !!store.get("top-spots");                    // the numbered list on the maps, or only the few that matter
+for (const id of ["top-spots", "top-spots3d"]) { $(id).checked = topList; $(id).onchange = () => { topList = $(id).checked; store.set("top-spots", topList); $("top-spots").checked = $("top-spots3d").checked = topList; if (current) { lists(current); pins3(current); } }; }
+/** The few places that matter, as [spot, label, title, kind]: like POTA Terrain's. */
+function keySpots(d) {
+  if (tops1(d) || bare(d)) return [];
+  const { best, worst } = leaders(d), b = rated?.best, near = (p, q) => Math.hypot(p.lat - q.lat, (p.lon - q.lon) * Math.cos(p.lat * Math.PI / 180)) * 111320 < 100, out = [];
+  const add = (s, ...as) => { if (s && !out.some(([q]) => near(q, s))) out.push([s, ...as]); }, car = b?.road[0], walk = b?.trail[0];
+  if (car && walk && near(car, walk)) add(car, "Best by car or trail", "Best by car or trail", "road"); else { add(car, "Best by car", "Best by car", "road"); add(walk, "Best on a trail", "Best on a trail", "trail"); }
+  const top = best[0];
+  if (top && !(car && score(car) >= score(top)) && !(walk && score(walk) >= score(top))) add(top, "Best anywhere", "Best anywhere", "");
+  const bad = b?.avoid[0], good = car || walk;
+  if (bad && good && score(good) - score(bad) >= 1) add(bad, "Avoid", "Avoid", "bad");
+  if (worst[0] && top && score(top) - score(worst[0]) >= 1) add(worst[0], "Worst", "Worst spot", "low");      // on flat land there is nothing to avoid
+  return out;
 }
 const pins3 = (d) => { if (view3d) view3d.target(look3(d, shown)); };
 async function choose(k) {
@@ -1086,12 +1198,15 @@ function lists(d) {
   answer(d);
   const L1 = leaders(d);
   spots.clearLayers();
-  $("by-road").hidden = !rated;
+  const few = keySpots(d).map((q) => q[0]), sea = seaSpot();
+  if (sea) L.marker([sea.lat, sea.lon], { icon: L.divIcon({ className: "", html: '<div class="pin sea">≈</div>', iconSize: [22, 22] }), title: "Best salt water spot", zIndexOffset: 850 }).addTo(spots).on("click", () => { const p = L.popup({ minWidth: 230 }).setLatLng([sea.lat, sea.lon]).openOn(map); seaCard(d, sea, (c) => p.setContent(c)); });
+  $("by-road").hidden = !rated?.best;
   for (const k of ["road", "trail"]) $("best-" + k).dataset.none = rated?.busy?.[k] ? "Working…" : "None here";
-  for (const [id, L0, cls, name] of [["best", L1.best, "", "Best spot"], ["worst", L1.worst, " bad", "Avoid"], ["best-road", rated?.best?.road || [], " road", "Best by car"], ["best-trail", rated?.best?.trail || [], " trail", "Best on foot"]]) {
+  for (const [id, L0, cls, name] of [["best", L1.best, "", "Best spot"], ["worst", L1.worst, " bad", "Avoid"], ["best-road", rated?.best?.road || [], " road", "Best by car"], ["best-trail", rated?.best?.trail || [], " trail", "Best on a trail"]]) {
     $(id).replaceChildren(...L0.map((s, i) => {
       const title = `${name} ${i + 1}`;
-      const m = L.marker([s.lat, s.lon], { icon: L.divIcon({ className: "", html: `<div class="pin${cls}">${i + 1}</div>`, iconSize: [22, 22] }), title, zIndexOffset: id === "worst" ? 0 : id === "best" ? 500 - i : 900 - i }).addTo(spots);
+      const m = L.marker([s.lat, s.lon], { icon: L.divIcon({ className: "", html: `<div class="pin${cls}">${i + 1}</div>`, iconSize: [22, 22] }), title, zIndexOffset: id === "worst" ? 0 : id === "best" ? 500 - i : 900 - i });
+      if (topList || few.includes(s)) m.addTo(spots);
       m.bindPopup(() => popup(d, s, title), { minWidth: 230 });
       const li = el("li"), b = el("button"), t = el("span");
       const top = Object.entries(s.each).sort((a, b) => (id === "worst" ? a[1] - b[1] : b[1] - a[1]))[0];
@@ -1099,7 +1214,7 @@ function lists(d) {
       b.append(el("span", "pin" + cls, i + 1), t, el("span", "db", `${sign(score(s))}${off(s)} dB`));
       b.onclick = () => {
         if (view3d) { asking++; view3d.look(s.lat, s.lon); info3d(popup(d, s, title)); last3d = { s, title }; return; }
-        map.setView([s.lat, s.lon], Math.max(map.getZoom(), 14)); m.openPopup();
+        map.setView([s.lat, s.lon], Math.max(map.getZoom(), 14)); m.addTo(spots).openPopup();
       };
       li.append(b);
       return li;
@@ -1149,6 +1264,8 @@ function result(d) {
   close3d();
   current = d;
   show("result");
+  const at = outline.getBounds(), px = at.isValid() && map.latLngToContainerPoint(at.getNorthWest()).distanceTo(map.latLngToContainerPoint(at.getSouthEast()));
+  if (px && (px < 160 || !map.getBounds().intersects(at))) map.fitBounds(at, { padding: [40, 40], animate: false });
   $("res-title").textContent = titleOf(d);
   plain(bare(d)); document.body.classList.toggle("tops", tops1(d)); document.body.classList.toggle("premade", !!d.ready);
   $("land-text").textContent = d.parts ? "Color the scored land" : tops1(d) ? "Color the activation zones by score" : "Color the whole area by score";
@@ -1174,9 +1291,20 @@ function result(d) {
   $("to-row").hidden = $("to3d").hidden = !many;
   for (const id of ["to", "to3d"]) $(id).replaceChildren(...[["", "All, averaged"], ...d.targets.map((t) => [t.id, NAMES[t.id] || t.name])].map(([k, n]) => { const e = el("option", "", n); e.value = k; return e; }));
   lists(d); choose(to).then(() => { if (again3 === "flat") { again3 = null; return; } if (current === d && !view3d) $("open3d").onclick(); });      // the 3D view is what people came for
-  showTrails(!!store.get("trails")); showRated(false); showSummits(tops1(d) || store.get("sota") !== false);
+  showTrails(!!store.get("trails")); rated = null; showRated(false); showSummits(tops1(d) || store.get("sota") !== false);
+  if (d.park && !d.park.includes("/") || d.km2 <= AUTO_KM2) loadRoads(d);
+  thin(d);
   $("credit").textContent = (bare(d) ? "" : "Scored with OpenHFTA. ") + d.sources.map((s) => `${s.credit}.`).join(" ") + (bare(d) && d.sources.some((s) => s.kind === "surface") ? " It counts treetops and roofs as ground." : "") + (d.sharp ? ` The finer elevation map covers ${d.sharp > .995 ? "all" : `${Math.max(1, Math.round(d.sharp * 100))}%`} of this area.` : "") + (d.cover ? " Land cover: © ESA WorldCover project 2021, contains modified Copernicus Sentinel data, CC BY 4.0." : "");
   sharpenOn(d);
+}
+/** A park as big as a state has few scored spots: says so, and offers a part of it. */
+function thin(d) {
+  const box = $("few"), few = d.ready && d.points < 200 && d.km2 > 500;
+  box.hidden = !few;
+  if (!few) return;
+  const b = el("button", "btn small", "Score a smaller piece"), s = leaders(d).best[0];
+  b.onclick = () => { fresh(); pickLand(L.latLng(s ? s.lat : (d.bounds[1] + d.bounds[3]) / 2, s ? s.lon : (d.bounds[0] + d.bounds[2]) / 2), "", true); };
+  box.replaceChildren(el("b", "", `Only ${d.points} spots are scored here`), document.createTextNode(`, on ${sizeText(d.km2)}. That's a rough idea at best. `), b);
 }
 // ------------------------------------------------------------------ 3D
 const moves = () => `Drag to turn, scroll to zoom, hold the wheel to slide. Click any spot to ${current && bare(current) ? "see how high it is or score the land around it" : "score it in every direction"}.`;
@@ -1224,13 +1352,13 @@ async function print3d(on) {
 $("open-stl").onclick = () => print3d($("stl").hidden);
 $("get-stl").onclick = async () => { if (!view3d) await $("open3d").onclick(); print3d(true); };
 /** Score a place someone clicked and hand its details to show(element, spot), first a note that it's being worked out. */
-async function askSpot(d, lat, lon, show) {
+async function askSpot(d, lat, lon, show, title = "This spot") {
   const no = ++asking, wait = el("div");
   wait.className = "hud";
   wait.append(el("h3", "", "Working out this spot…"), el("div", "hud-at", `${lat.toFixed(5)}, ${lon.toFixed(5)}`));
   show(wait);
   let e, s = null;
-  try { s = await api(`/api/area/${d.id}/spot?lat=${lat}&lon=${lon}`); e = popup(d, s, "This spot"); } catch (err) {
+  try { s = await api(`/api/area/${d.id}/spot?lat=${lat}&lon=${lon}`); e = popup(d, s, title); } catch (err) {
     e = el("div", "hud"); e.append(el("h3", "", "No score here"), el("div", "", err instanceof TypeError ? "The app isn't answering. Is it still running?" : err.message));
   }
   if (no === asking && current === d) show(e, s);
@@ -1251,8 +1379,8 @@ $("open3d").onclick = async () => {
   $("note3d").textContent = "Building the 3D view…";
   $("scores3d").checked = land; $("sat3d").checked = false;
   try {
-    const m = await import("/static/area3d.js?v=17");
-    const v = await m.open($("view3d"), d, { color, sota: SOTA, looked: (...seen) => sharp?.look(...seen), ...look3(d, shown), keep: $("comp"), turn: turned, label: (q) => (bare(d) ? `${Math.round(q.m * 3.28084).toLocaleString()} ft` : q.db === null ? "Working…" : `About ${sign(q.db)} dB`), pick: (q) => { if (q.spot) { asking++; info3d(popup(d, q.spot, q.title)); last3d = { s: q.spot, title: q.title }; } else if (q.summit) { asking++; info3d(summitCard(d, q.summit, null)); } else { last3d = null; ask3d(d, q); } } });
+    const m = await import("/static/area3d.js?v=18");
+    const v = await m.open($("view3d"), d, { color, sota: SOTA, looked: (...seen) => sharp?.look(...seen), ...look3(d, shown), keep: $("comp"), turn: turned, label: (q) => (bare(d) ? `${Math.round(q.m * 3.28084).toLocaleString()} ft` : q.db === null ? "Working…" : `About ${sign(q.db)} dB`), pick: (q) => { if (q.spot) { asking++; info3d(popup(d, q.spot, q.title)); last3d = { s: q.spot, title: q.title }; } else if (q.summit) { asking++; info3d(summitCard(d, q.summit, null)); } else if (q.sea) seaCard(d, q.sea, (e, s) => { info3d(e); last3d = s && { s, title: e.firstChild.textContent }; }); else { last3d = null; ask3d(d, q); } } });
     if (no !== opening) { v.free(); return; }
     view3d = v;
     if (patch) v.finer(patch);

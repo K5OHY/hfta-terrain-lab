@@ -3,13 +3,14 @@ import gzip
 import json
 import os
 import tempfile
+import threading
 import time
 import unittest
 from unittest import mock
 
 import numpy as np
 
-from terrain_lab import area, ground, parks, part, places, ready, sharpen, sota, update
+from terrain_lab import area, ground, land, parks, part, places, ready, sharpen, sota, update
 
 ALL = list(area.aoa.REGION_NAMES)
 
@@ -188,12 +189,79 @@ class Sources(unittest.TestCase):
                 ground.Ground(-100.01, 40, -100, 40.01, pad=100, sharp=True)
 
 
+class Patience(unittest.TestCase):
+    """Downloads that are stopped, slow or far too many."""
+    N = ground.BLOCK
+
+    def test_stop_does_not_wait_for_the_downloads(self):
+        gone, asked = threading.Event(), []
+
+        def slow(bx, by, order=None):
+            asked.append(bx)
+            gone.wait(20)
+            return np.zeros((self.N, self.N), np.float32), np.zeros((self.N, self.N), np.uint8), {}
+        stop, t = threading.Event(), time.time()
+        threading.Timer(.4, stop.set).start()
+        try:
+            with mock.patch.object(ground, "block", slow), self.assertRaises(ground.Stopped):
+                ground.Ground(-101, 40, -100, 41, stop=stop.is_set)
+            self.assertLess(time.time() - t, 3)
+        finally:
+            gone.set()
+        time.sleep(.3)
+        self.assertLessEqual(len(asked), 8)                 # the ones in line are never asked for
+
+    def test_a_failed_download_is_tried_again(self):
+        tries = []
+
+        def shaky():
+            tries.append(1)
+            if len(tries) < 3:
+                raise OSError("HTTPSConnectionPool: Read timed out")
+            return 7
+        with mock.patch.object(ground.time, "sleep", lambda s: None):
+            self.assertEqual(ground._ask("test-shaky", shaky), 7)
+
+    def test_a_huge_park_reads_only_the_ground_around_its_spots(self):
+        lat, lon = np.array([70., 70.01, 72.]), np.array([-90., -90.01, -80.])
+        boxes = []
+
+        class Small:
+            def __init__(self, w, s, e, n, stop=None):
+                boxes.append((w, s, e, n))
+        job = mock.Mock(stop=threading.Event())
+        with mock.patch.object(ground, "Ground", Small):
+            got = ready.Job._pieces(job, [0, 1, 2], lat, lon)
+        self.assertEqual(sorted(sorted(some) for _, some in got), [[0, 1], [2]])
+        self.assertLess(max(e - w for w, _, e, _ in boxes), .1)
+        self.assertGreater(ground.blocks(-95, 70, -75, 75), ready.AT_ONCE)
+
+
+class Land(unittest.TestCase):
+    def test_who_owns_a_summit(self):
+        self.assertEqual(land._say([]), {"access": "private", "name": ""})
+        self.assertEqual(land._say([("Big Park", "OA")]), {"access": "public", "name": "Big Park"})
+        self.assertEqual(land._say([("Big Park", "OA"), ("Bird Refuge", "XA")]), {"access": "limited", "name": "Bird Refuge"})
+
+    def test_only_us_summits_are_asked_about_and_once(self):
+        asked = []
+
+        def query(at, kind):
+            asked.append(at)
+            return [("Big Park", "OA")]
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(land, "_file", ground.Path(d) / "land.json"), mock.patch.object(land, "_have", None), mock.patch.object(land, "_query", query):
+            some = {"W5T/GU-001": (31.9, -104.9), "G/LD-001": (54.4, -3.2), "KH6/OA-001": (21.3, -158)}
+            for _ in range(2):
+                self.assertEqual({k: v["access"] for k, v in land.look(some).items()}, {"W5T/GU-001": "public", "KH6/OA-001": "public"})
+        self.assertEqual(len(asked), 2)
+
+
 @unittest.skipIf(area.available(), "needs the area engine and rasterio")
 class View3D(unittest.TestCase):
     def test_heights_cover_the_area_and_a_margin(self):
         """North rises 1 m each arc-second: the rows come from the north, evenly, and stay within the size limit."""
         class Slope:
-            def __init__(self, w, s, e, n, pad, sharp=False):
+            def __init__(self, w, s, e, n, pad, sharp=False, stop=None):
                 self.x0, self.y0 = int((w + 180) * 3600) - 5, int((90 - n) * 3600) - 5
                 ny, nx = int((n - s) * 3600) + 12, int((e - w) * 3600) + 12
                 self.z = np.repeat(1000 - np.arange(ny, dtype=np.float32)[:, None], nx, 1)
@@ -232,10 +300,10 @@ class Sota(unittest.TestCase):
 
     def test_points_stay_in_the_zone_and_under_the_limit(self):
         ring = [parks.circle(*self.TOP, km=.2)]
-        for most in sota.DETAIL.values():
-            use = sota.grid(ring, most)[-1]
+        for detail, most in sota.DETAIL.items():
+            use = sota.grid(ring, detail)[-1]
             self.assertGreater(use.sum(), 0)
-            self.assertLessEqual(use.sum(), most * 1.15)
+            self.assertLessEqual(use.sum(), max(most, area.size_km2(ring) * 1e6 / sota.WIDE_M ** 2) * 1.15)      # never farther apart than WIDE_M on a small top
 
     def test_no_summits_is_explained(self):
         with self.assertRaisesRegex(area.AreaError, "no SOTA summits"):
@@ -246,12 +314,12 @@ class Sota(unittest.TestCase):
         found = [{"id": k, "name": k, "where": "Test", "lat": 40, "lon": -100, "high_m": 900} for k in ("W0/AA-001", "W0/AA-002")]
         ring = [parks.circle(*self.TOP, km=.05)]
 
-        def zone(key):
+        def zone(key, stop=None):
             if key.endswith("2"):
                 raise ground.NotReached("down")
             return {"rings": ring, "top": self.TOP, "bare": True}
         with tempfile.TemporaryDirectory() as d, mock.patch.object(area, "SAVED", ground.Path(d)), mock.patch.object(parks, "_zone", zone), \
-                mock.patch.object(ground, "Ground", lambda *a, sharp=False: self.land(*a)):
+                mock.patch.object(ground, "Ground", lambda *a, sharp=False, stop=None: self.land(*a)):
             job = sota.Job(sota.check(sota.around(*self.TOP), "20m", 30, ["EU", "JA"], "quick", 14.2, found, 2), "cone").start()
             job.thread.join(100)
             s = area.load(job.id)
@@ -355,7 +423,7 @@ class SaltWater(unittest.TestCase):
 
 
 class Ridge(ground.Ground):
-    def __init__(self, w, s, e, n, pad=0, progress=None, sharp=False):
+    def __init__(self, w, s, e, n, pad=0, progress=None, sharp=False, stop=None):
         self.x0, self.y0 = int((w + 180 - .07) * 3600), int((90 - n - .06) * 3600)
         ny, nx = int((n - s + .12) * 3600), int((e - w + .14) * 3600)
         x = ((self.x0 + np.arange(nx)) / 3600 - 80)[None] / .08       # a ridge at 100 west, whichever part of it is asked for
@@ -518,7 +586,7 @@ class Parks(unittest.TestCase):
         files["places.json"] = b'[["US-0001",40,-100,"ks"]]'
 
         class Flat(ground.Ground):
-            def __init__(self, w, s, e, n, pad=4600, progress=None, sharp=False):
+            def __init__(self, w, s, e, n, pad=4600, progress=None, sharp=False, stop=None):
                 self.x0, self.y0 = int((w + 180 - .06) * 3600), int((90 - n - .05) * 3600)
                 size = int((n - s + .1) * 3600), int((e - w + .12) * 3600)
                 self.z, self.src = np.full(size, 300, np.float32), np.zeros(size, np.uint8)
@@ -617,7 +685,7 @@ W0/AA-002,USA - Test,Test,Gone,2000,6562,-105,40,-105,40,10,0,01/01/2010,31/12/2
     def test_activation_zone_of_a_cone(self):
         """A cone that falls 1 m every 4 m, with a second top beyond a dip: the zone is a circle of 100 m around the first."""
         class Cones(ground.Ground):
-            def __init__(self, w, s, e, n, pad=0, order=None, progress=None, sharp=False):
+            def __init__(self, w, s, e, n, pad=0, order=None, progress=None, sharp=False, stop=None):
                 self.src = np.full((1, 1), ground.ORDER.index("usgs"), np.uint8)
 
             def index(self, lat, lon):
@@ -636,6 +704,22 @@ W0/AA-002,USA - Test,Test,Gone,2000,6562,-105,40,-105,40,10,0,01/01/2010,31/12/2
         self.assertAlmostEqual((n - s) * 111320, 200, delta=12)
         self.assertAlmostEqual(area.size_km2(sharp), np.pi * .06 ** 2, delta=.0015)
         self.assertLess(abs(top[0] - 40) + abs(top[1] + 105), 1e-4)
+
+    def test_whole_zone_of_a_wide_flat_top(self):
+        """A mesa 20 km long, its summit near one end: the outline goes all the way around, not to the edge of the first look."""
+        class Mesa(ground.Ground):
+            def __init__(self, w, s, e, n, pad=0, order=None, progress=None, sharp=False, stop=None):
+                self.src = np.full((1, 1), ground.ORDER.index("usgs"), np.uint8)
+
+            def index(self, lat, lon):
+                return np.zeros(len(lat), int), np.zeros(len(lat), int)
+
+            def at(self, lat, lon):
+                x, y = (lon + 105) * 111320 * np.cos(np.radians(40)), (lat - 40) * 111320
+                return np.where((x > -2000) & (x < 18000) & (abs(y) < 1500), 1000 - np.hypot(x, y) / 2000, 800)
+        with mock.patch.object(ground, "Ground", Mesa):
+            rings = parks.zone(40, -105, 1000)[0]
+        self.assertAlmostEqual(area.size_km2(rings), 60, delta=1.5)
 
     def test_holes_and_islands(self):
         at = np.array([40.08, 40, 40, 40]), np.array([-100, -100, -99.7, -99.8])

@@ -9,6 +9,7 @@ Run with:  python server.py        (then open http://localhost:8502)
 import asyncio
 import base64
 import math
+import multiprocessing
 import os
 import threading
 from pathlib import Path
@@ -21,7 +22,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 import terrain_lab
-from terrain_lab import area, model, parks, part, ready, sharpen, sota, update
+from terrain_lab import area, land, model, parks, part, ready, sharpen, sota, update
 from terrain_lab.model import Cancelled, InputError, TerrainUnavailable
 
 # Re-exported for tools and tests that used the old single-file server.
@@ -260,12 +261,12 @@ def _area_plan(s: AreaSettings):
     if s.mode == sota.MODE:
         found, count = _parks(lambda r: parks.summits(r, sota.MOST), ring)
         return _area(sota.check, ring, s.band, s.height_ft, s.regions, s.detail, BANDS[s.band], found, count, park)
-    return _area(area.check, ring, s.band, s.height_ft, s.regions, s.detail, BANDS[s.band], park, s.mode)
+    return _area(area.check, ring, s.band, s.height_ft, s.regions, s.detail, BANDS[s.band], park, s.mode, area.MAX_BOX_KM2 if s.mode == "map" and park and "/" in park else area.MAX_KM2)
 
 
 def _park(key):
     p = _parks(parks.park, key)
-    return {**p, "around": sota.around(*p["top"])} if p["shape"] == "zone" else p
+    return {**p, "around": sota.around(*p["top"], p["rings"])} if p["shape"] == "zone" else p
 
 
 def _parks(fn, arg):
@@ -291,14 +292,27 @@ def park_find(q: str = Query(..., max_length=80)):
 def summits_in_view(w: float = Query(..., ge=-180, le=180), s: float = Query(..., ge=-90, le=90), e: float = Query(..., ge=-180, le=180), n: float = Query(..., ge=-90, le=90)):
     """The SOTA summits in a box, the highest first, to see where to draw an area."""
     found, count = _parks(lambda r: parks.summits(r, 300), [[s, w], [s, e], [n, e], [n, w]])
-    return {"summits": found, "count": count}
+    return {"summits": [{**p, "land": land.known(p["id"])} for p in found], "count": count}
+
+
+@app.get("/api/land")
+def summit_land(ids: str = Query(..., max_length=6000), zone: bool = False):
+    """Whether SOTA summits (their numbers, with commas) in the US are on public land. zone: the open public land that reaches into the first one's activation zone."""
+    keys = ids.split(",")[:300]
+    if zone:
+        try:
+            return {"within": land.within(_park(keys[0])["rings"]) if land.US.match(keys[0]) else []}
+        except (ValueError, RuntimeError, OSError) as e:
+            raise HTTPException(502, f"The map of public land isn't answering right now: {type(e).__name__}")
+    have = _parks(lambda _: parks._others("SOTA"), None)
+    return {"land": land.look({k: (have[k][2], have[k][3]) for k in keys if k in have})}
 
 
 @app.get("/api/park/{key:path}")
 def park_shape(key: str):
     """A park's outline, roads and trails, or a summit's activation zone and the square around it for SOTA mode."""
     p = _park(key)
-    return {**p, "ready": p["id"] in ready.places()}
+    return {**p, "ready": p["id"] in ready.places(), **({"km2": area.size_km2(p["rings"])} if "/" in p["id"] else {})}
 
 
 @app.get("/api/ready")
@@ -470,12 +484,26 @@ def area_salt(key: str, lat: float = Query(..., ge=-90, le=90), lon: float = Que
         raise HTTPException(502, f"The water map couldn't be read: {e}")
 
 
+class Shore(BaseModel):
+    places: list[tuple[float, float]] = Field(..., min_length=1, max_length=20000)      # latitude, longitude
+
+
+@app.post("/api/area/{key}/shore")
+def area_shore(key: str, p: Shore):
+    """The best of these places for a vertical at the edge of salt water, for each target. Empty where there is no salt water."""
+    d = _area(area.load, key)
+    try:
+        return area.shore(d, p.places) if d["targets"] else {}
+    except Exception as e:                                  # an extra, like the note for one place
+        raise HTTPException(502, f"The water map couldn't be read: {type(e).__name__}")
+
+
 @app.get("/api/area/{key}/summits")
 def area_summits(key: str):
     """The SOTA summits in a finished area, with their stats. Each one's activation zone comes from /api/park, or from the area itself in SOTA mode."""
     d = _area(area.load, key)
     found, count = _parks(lambda r: parks.summits(r, sota.MOST if d["mode"] == sota.MODE else 60), d["ring"])
-    return {"summits": found, "count": count}
+    return {"summits": [{**p, "land": land.known(p["id"])} for p in found], "count": count}
 
 
 @app.post("/api/area/{key}/stop")
@@ -533,6 +561,21 @@ def index():
     return FileResponse(STATIC / "index.html")
 
 
+def leave():
+    """Quits at once when the window is closed or Ctrl+C is pressed, also in the middle of a download."""
+    area.ground.leaving.set()
+    for j in list(_jobs.values()):
+        j.stop.set()
+    for j in list(_jobs.values()):                          # they send their workers home and clear up after themselves
+        j.thread.join(4)
+    sharpen.stop()
+    for p in multiprocessing.active_children():
+        p.terminate()
+    print("Stopped.", flush=True)
+    os._exit(0)                                             # without waiting for what is still on its way
+
+
 if __name__ == "__main__":
     uvicorn.run(app, host=os.environ.get("HOST", "127.0.0.1"),
-                port=int(os.environ.get("PORT", "8502")))
+                port=int(os.environ.get("PORT", "8502")), timeout_graceful_shutdown=2)
+    leave()
