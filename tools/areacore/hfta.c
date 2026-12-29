@@ -61,18 +61,21 @@ static double atn4(double x, double y) {
   return a;
 }
 
-/* the terrain as the core sees it, from point 1; slope and angle belong to the stretch that ends at that point */
+/* the terrain as the core sees it, from point 1; slope, angle and the sine and cosine of twice the angle belong to the stretch that ends at that point */
 static double TOP[MOST];         /* the highest point from here to the end */
-static double D[MOST], H[MOST], slope[MOST], angle[MOST], K, WAVE, EPS, EPSI;
+static double D[MOST], H[MOST], slope[MOST], angle[MOST], sin2[MOST], cos2[MOST], K, WAVE, EPS, EPSI;
 
-static void fresnel(double a, double ampin, double phasein, double *amp, double *phase) {
-  double s, c, ps, pc;
-  sincosd(absd(a), &s, &c);
-  double e = EPS - c * c, m = root(root(EPSI * EPSI + e * e)), p = atn4(e, EPSI) / 2;
-  sincosd(p, &ps, &pc);
-  double nr = s - pc * m, ni = -(ps * m), dr = pc * m + s, di = ps * m;
-  *amp = root((ni * ni + nr * nr) / (dr * dr + di * di)) * ampin;
-  *phase = atn4(nr, ni) - atn4(dr, di) + phasein;
+/* the ground's reflection for a ray at a slope with sine s and cosine c: as a complex number over another one */
+static inline void bounce(double s, double c, cx *n, cx *d) {
+  s = absd(s);
+  double e = EPS - c * c, z = root(EPSI * EPSI + e * e), re = root((z + e) * .5), im = -root((z - e) * .5);
+  n->r = s - re; n->i = -im; d->r = re + s; d->i = im;
+}
+static void fresnel(double s, double c, double ampin, double phasein, double *amp, double *phase) {
+  cx n, d;
+  bounce(s, c, &n, &d);
+  *amp = root((n.i * n.i + n.r * n.r) / (d.r * d.r + d.i * d.i)) * ampin;
+  *phase = atn4(n.r, n.i) - atn4(d.r, d.i) + phasein;
 }
 
 static cx ffct(double X) {
@@ -126,35 +129,41 @@ static double yutd(double L, double phip, double incl, double phr, double least,
   return m;
 }
 
-typedef struct { double amp, phase, height, angle, slant; int out, hit; } ray;
+typedef struct { double amp, phase, height, angle, slant; cx turn; int out, hit; } ray;      /* turn: what the bounces add to the phase, as a complex number of size 1 */
 
 /* follow a ray over the terrain from point a to point b */
-static void refl(int a, int b, double ang, double h, double phase, ray *o) {
-  double s, c, slant = 0, y = 0, amp = 1;
+static void refl(int a, int b, double ang, double h, ray *o) {
+  double s, c, slant = 0, phase = 0, y = 0, amp = 1;
+  cx turn = {1, 0};
   o->out = o->hit = 0;
   sincosd(ang, &s, &c);
   double t = s / c;
   for (int i = a + 1; i <= b; i++) {
-    if (t >= 0 && h >= TOP[i]) { double far = D[b] - D[i - 1], q = far / c; slant += q; phase += q * K; amp = 1; y = t * far + h; h = y; i = b; o->out = H[b] + .01 < y; if (!o->out) o->hit = absd(y - H[b]) < .01; break; }      /* clear of everything ahead */
+    if (t >= 0 && h >= TOP[i]) { double far = D[b] - D[i - 1], q = far / c; slant += q; phase += q; amp = 1; y = t * far + h; h = y; i = b; o->out = H[b] + .01 < y; if (!o->out) o->hit = absd(y - H[b]) < .01; break; }      /* clear of everything ahead */
     double dx = D[i] - D[i - 1];
     y = t * dx + h;
-    if (y + .001 > H[i]) { double q = dx / c; slant += q; phase += q * K; amp = 1; }
+    if (y + .001 > H[i]) { double q = dx / c; slant += q; phase += q; amp = 1; }
     else {
       double al = (h - H[i - 1]) / (slope[i] - t);
-      phase += al / c * K;
+      phase += al / c;
       slant += al + D[i - 1];
       ang = angle[i] * 2 - ang;
       if (absd(ang) >= HALF_PI) { ang = -HALF_PI; break; }
-      sincosd(ang, &s, &c); t = s / c;
+      double s1 = sin2[i] * c - cos2[i] * s;
+      c = cos2[i] * c + sin2[i] * s; s = s1; t = s / c;
       double q = (dx - al) / c;
       y = s * q + slope[i] * al + H[i - 1];
-      slant += q; phase += q * K;
-      fresnel(ang, 1, phase, &amp, &phase);
+      slant += q; phase += q;
+      cx n, d;
+      bounce(s, c, &n, &d);
+      double r = n.r * d.r + n.i * d.i, j = n.i * d.r - n.r * d.i, z = 1 / root(r * r + j * j), dd = 1 / (d.r * d.r + d.i * d.i), k = turn.r;
+      amp = (r * r + j * j) * z * dd; r *= z; j *= z;
+      turn.r = k * r - turn.i * j; turn.i = k * j + turn.i * r;
     }
     if (i == b) { if (H[b] + .01 < y) o->out = 1; else if (absd(y - H[b]) < .01) o->hit = 1; }
     h = y;
   }
-  o->amp = amp; o->phase = phase; o->height = y; o->angle = ang; o->slant = slant;
+  o->amp = amp; o->phase = phase * K; o->turn = turn; o->height = y; o->angle = ang; o->slant = slant;
 }
 
 static int angin(double s1, double s2, double inc, double *incl, double *phip, double *phr) {
@@ -175,35 +184,104 @@ static void add(int i, double phase, double amp) {
   E[i].r += c * amp; E[i].i += s * amp;
 }
 
-/* where a ray goes that leaves edge m at each step of its sweep: the pattern bin it ends in (-1: nowhere useful),
-   whether it clears the last point, and what the way adds to its phase and takes off its strength. It is the same for every ray that comes in. */
+/* Where a ray goes that leaves edge m at each step of its sweep. It is the same for every ray that comes in, so it is kept:
+   the pattern bin it ends in, whether it clears the last point, and as a complex number what the way does to it. Steps that end
+   nowhere useful are left out. The sines and cosines of the angle it leaves at are kept too, so that a sweep needs none of its own. */
 #define STEPS 1500
-static struct { double phase, amp; int bin, out; } way[MOST][STEPS];
-static int worked[MOST];         /* how many steps of an edge are filled in */
+static struct { double phr[STEPS], sw[STEPS], cw[STEPS], sh[STEPS], ch[STEPS], r[STEPS], i[STEPS], clears[STEPS]; int bin[STEPS], upto[STEPS]; } way[MOST];
+static int worked[MOST], kept[MOST];      /* how many steps of an edge are followed, and how many of them are of use */
 
-static void trace(int m, int NP, int q, double phr) {
+static void trace(int m, int NP, int q, double phr, double in) {
   ray o;
   double up = anghoriz(angle[m], phr);
-  way[m][q].bin = -1;
+  int k = kept[m];
+  way[m].upto[q] = k;                      /* how many are of use before this step */
   if (up > HALF_PI) return;
-  refl(m, NP, up, H[m], 0, &o);
+  refl(m, NP, up, H[m], &o);
   if (o.angle < 0 || o.angle > DEG * 35) return;
   int i = nearest(o.angle * 4 / DEG);
-  way[m][q].bin = i; way[m][q].out = o.out; way[m][q].amp = o.amp; way[m][q].phase = o.phase - K * o.height * SINBIN[i];
+  double s, c;
+  sincosd(o.phase - K * o.height * SINBIN[i], &s, &c);
+  way[m].bin[k] = i; way[m].clears[k] = o.out; way[m].r[k] = o.amp * (c * o.turn.r - s * o.turn.i); way[m].i[k] = o.amp * (s * o.turn.r + c * o.turn.i); way[m].phr[k] = phr;
+  sincosd(phr * .5 * in, &way[m].sw[k], &way[m].cw[k]);
+  sincosd(phr * .5, &way[m].sh[k], &way[m].ch[k]);
+  kept[m]++;
 }
 
-/* everything that leaves edge m in the steps of its sweep, onto the pattern */
-static void sweep(int m, int NP, int steps, double L, double phip, double incl, double phr, double amp0, double phase0, int mustexit) {
-  if (steps > STEPS) steps = STEPS;
-  for (int q = 0; q < steps; q++) {
-    double p;
-    phr += -(DEG * .25);
-    if (q == worked[m]) { trace(m, NP, q, phr); worked[m]++; }
-    int i = way[m][q].bin;
-    if (i < 0 || (mustexit && !way[m][q].out)) continue;
-    double mag = yutd(L, phip, incl, phr, UTD_MIN, &p);
-    if (mag >= UTD_MIN) add(i, phase0 - p + way[m][q].phase, way[m][q].amp * mag * amp0);
+/* four numbers at once, on any chip: the compiler splits them up where it has to */
+typedef double four __attribute__((vector_size(32)));
+typedef long long mask __attribute__((vector_size(32)));
+#define ALL(v) ((four){v, v, v, v})
+#define EACH(u) for (int u = 0; u < 4; u++)
+static inline __attribute__((always_inline)) four pick(mask m, four a, four b) { return (four)((m & (mask)a) | (~m & (mask)b)); }
+static inline __attribute__((always_inline)) four four_of(const double *p) { four v; __builtin_memcpy(&v, p, 32); return v; }
+
+/* ffct for four values, none below zero */
+static inline __attribute__((always_inline)) void ffct4(four x, four *fr, four *fi) {
+  /* the straight pieces between the core's points: slopes, and values at 0 */
+  static const four P[8] = {{.5195, .0024999999, .6768 - .5 * .5195, .2682 - .5 * .0024999999}, {.5195, .0024999999, .6768 - .5 * .5195, .2682 - .5 * .0024999999},
+    {.3355, -.065499999, .7439 - .69999999 * .3355, .2549 + .69999999 * .065499999}, {.2187, -.0757, .80949998 - .2187, .2322 + .0757},
+    {.127, -.068, .873 - 1.5 * .127, .1982 + 1.5 * .068}, {.0638, -.0506, .924 - 2.3 * .0638, .1577 + 2.3 * .0506},
+    {.024599999, -.0296, .96579999 - 4 * .024599999, .1073 + 4 * .0296}, {.0093, -.0163, .9797 - 5.5 * .0093, .0828 + 5.5 * .0163}};
+  mask low = x <= ALL(.3), mid = x <= ALL(5.5);
+  four v = 1 / x, hr = 1 - .75 * v * v, hi = .5 * v;
+  mid &= ~low;
+  if (mid[0] | mid[1] | mid[2] | mid[3]) {
+    mask i = -((x >= ALL(.5)) + (x >= ALL(.69999999)) + (x >= ALL(1.)) + (x >= ALL(1.5)) + (x >= ALL(2.3)) + (x >= ALL(4.))) + 1;
+    four a = P[i[0]], b = P[i[1]], c = P[i[2]], d = P[i[3]];
+    four sr = {a[0], b[0], c[0], d[0]}, si = {a[1], b[1], c[1], d[1]}, vr = {a[2], b[2], c[2], d[2]}, vi = {a[3], b[3], c[3], d[3]};
+    hr = pick(mid, x * sr + vr, hr); hi = pick(mid, x * si + vi, hi);
   }
+  if (low[0] | low[1] | low[2] | low[3]) {
+    four z = x * x, r, s = x * (1 - z * (1. / 6 - z * (1. / 120 - z * (1. / 5040)))), c = 1 - z * (.5 - z * (1. / 24 - z * (1. / 720 - z * (1. / 40320))));
+    EACH(u) r[u] = root(x[u]);
+    r *= 1.253;
+    four a = r - .6667 * z, b = r - 2 * x;
+    hr = pick(low, c * a - s * b, hr); hi = pick(low, c * b + s * a, hi);
+  }
+  *fr = hr; *fi = hi;
+}
+
+/* Everything that leaves edge m in the steps of its sweep, onto the pattern. This is yutd for many outgoing angles at once: its angles are
+   sums of one that belongs to the step and one that belongs to the ray coming in, so their sines and cosines follow from the kept ones. */
+static void sweep(int m, int NP, int steps, double L, double phip, double incl, double phr, double amp0, double phase0, int mustexit) {
+  static double gr[STEPS], gi[STEPS], edgy[STEPS];
+  double n = 2 - incl / PI, in = 1 / n;
+  if (n - .5 < .001) return;
+  if (steps > STEPS) steps = STEPS;
+  while (worked[m] < steps) { trace(m, NP, worked[m], phr - DEG * .25 * (worked[m] + 1), in); worked[m]++; }
+  int count = steps <= 0 ? 0 : steps == worked[m] ? kept[m] : way[m].upto[steps];
+  double L4 = TWO_PI * L * 2, half = phip <= DEG * 10 ? .5 : 1, g = .056269769 * in / root(L) * half, least = UTD_MIN * UTD_MIN, any = !mustexit;
+  double sA, cA, sC, cC, sJ, cJ, s0, c0, sN[9], cN[9];
+  sincosd(PI * .5 * in, &sA, &cA); sincosd(phip * .5 * in, &sC, &cC); sincosd(phip * .5, &sJ, &cJ); sincosd(phase0, &s0, &c0);
+  for (int k = 0; k < 9; k++) sincosd((k - 4) * PI * n, &sN[k], &cN[k]);
+  const double *restrict R = way[m].phr, *restrict SW = way[m].sw, *restrict CW = way[m].cw, *restrict SH = way[m].sh, *restrict CH = way[m].ch, *restrict WR = way[m].r, *restrict WI = way[m].i, *restrict OUT = way[m].clears;
+  double ar = c0 * amp0, ai = s0 * amp0;
+  for (int q = 0; q < count; q += 4) {                      /* what is past the end counts for nothing */
+    four tr = ALL(0.), ti = ALL(0.), near = ALL(1.), sw = four_of(SW + q), cw = four_of(CW + q), sh = four_of(SH + q), ch = four_of(CH + q), wr = four_of(WR + q), wi = four_of(WI + q);
+    for (int side = -1; side <= 1; side += 2) {              /* the shadow of the ray that comes in, then of its reflection */
+      four w = four_of(R + q) + side * phip, S = sw * cC + side * cw * sC, C = cw * cC - side * sw * sC, sj = sh * cJ + side * ch * sJ, cj = ch * cJ - side * sh * sJ;
+      for (int k = 1; k >= -1; k -= 2) {
+        four f = (w * .15915494 + k * .5) * in, sn, cn, fr, fi;
+        EACH(u) { int N = 4 + (int)(f[u] + (f[u] < 0 ? -.5 : .5)); sn[u] = sN[N]; cn[u] = cN[N]; }
+        four co = cn * cj + sn * sj, X = co * co * L4, ct = (cA * C - k * sA * S) / (sA * C + k * cA * S);
+        near = pick(X < near, X, near);
+        ffct4(X, &fr, &fi);
+        tr -= side * fr * ct; ti -= side * fi * ct;
+      }
+    }
+    four r = (-tr - ti) * g, i = (tr - ti) * g, br = ar * wr - ai * wi, bi = ar * wi + ai * wr;
+    mask on = (r * r + i * i >= ALL(least)) & (four_of(OUT + q) + any > ALL(0.));
+    four x = pick(on, r * br + i * bi, ALL(0.)), y = pick(on, r * bi - i * br, ALL(0.));
+    __builtin_memcpy(gr + q, &x, 32); __builtin_memcpy(gi + q, &y, 32); __builtin_memcpy(edgy + q, &near, 32);
+  }
+  for (int q = 0; q < count; q++) if (edgy[q] < 1e-10) {       /* right on the edge of a shadow the core has a formula of its own */
+    double p, sp, cp, mag = yutd(L, phip, incl, R[q], UTD_MIN, &p);
+    sincosd(phase0 - p, &sp, &cp);
+    if (mag < UTD_MIN || !(OUT[q] + any > 0)) mag = 0;
+    gr[q] = mag * amp0 * (cp * WR[q] - sp * WI[q]); gi[q] = mag * amp0 * (cp * WI[q] + sp * WR[q]);
+  }
+  for (int q = 0; q < count; q++) { E[way[m].bin[q]].r += gr[q]; E[way[m].bin[q]].i += gi[q]; }
 }
 
 static double profile[MOST], power[140];
@@ -218,7 +296,7 @@ EXPORT void run(int n, double step, double ant, double mhz, double epsr, double 
   int NP = 2, ne = 0;
   WAVE = 983.5712 / mhz; K = PI * 2 / WAVE; EPS = epsr; EPSI = -(sigma * 18000 / mhz);
   for (int i = 0; i < 182; i++) { E[i].r = E[i].i = 0; SINBIN[i] = sind_(i * DEG / 4); }
-  for (int i = 0; i < MOST; i++) D[i] = H[i] = slope[i] = angle[i] = launch[i] = ph0[i] = 0, edge[i] = worked[i] = 0;
+  for (int i = 0; i < MOST; i++) D[i] = H[i] = slope[i] = angle[i] = launch[i] = ph0[i] = 0, edge[i] = worked[i] = kept[i] = 0;
 
   /* keep the points that differ by an eighth of a wavelength from the last one kept, then flat ground out to 100,000 ft */
   D[1] = 0; H[1] = profile[0]; D[2] = step; H[2] = profile[1];
@@ -227,7 +305,7 @@ EXPORT void run(int n, double step, double ant, double mhz, double epsr, double 
   NP++; D[NP] = 100000; H[NP] = profile[n - 1];
   for (int i = 1; i <= NP; i++) {
     double dx = D[i] - D[i - 1], dy = H[i] - H[i - 1];
-    slope[i] = dx == 0 ? 0 : dy / dx; angle[i] = atn4(dx, dy);
+    slope[i] = dx == 0 ? 0 : dy / dx; angle[i] = atn4(dx, dy); sincosd(angle[i] * 2, &sin2[i], &cos2[i]);
   }
 
   TOP[NP] = H[NP]; for (int i = NP - 1; i > 0; i--) TOP[i] = H[i] > TOP[i + 1] ? H[i] : TOP[i + 1];
@@ -260,7 +338,7 @@ EXPORT void run(int n, double step, double ant, double mhz, double epsr, double 
       ray o;
       if (b - a == 1) continue;
       double between = atn4(D[b] - D[a], H[b] - H[a]);
-      refl(a, b, between, H[a], 0, &o);
+      refl(a, b, between, H[a], &o);
       if (!o.hit) continue;
       angin(angle[a], angle[a + 1], launch[a], &incl, &phip, &phr);
       phr = angle[a] < 0 ? PI - between - absd(angle[a]) : absd(angle[a]) + PI - between;
@@ -293,7 +371,7 @@ EXPORT void run(int n, double step, double ant, double mhz, double epsr, double 
         double sl = (dx - al) / c;
         y = s * sl + slope[m] * al + H[m - 1];
         phasework = K * sl + phase;
-        fresnel(a, amp, phasework, &rgain, &rphase);
+        fresnel(s, c, amp, phasework, &rgain, &rphase);
         saved = rgain; phase = rphase;
         int e = 0;
         double pred = 0;
@@ -328,7 +406,7 @@ EXPORT void run(int n, double step, double ant, double mhz, double epsr, double 
                 z = (ex - l) / rc;
                 total += z; sum += z * K;
                 phasework = sum;
-                fresnel(r, saved, phasework, &rgain, &rphase);
+                fresnel(rs, rc, saved, phasework, &rgain, &rphase);
                 amp = rgain;
                 next = rs * z + slope[i] * l + H[i - 1];
               }

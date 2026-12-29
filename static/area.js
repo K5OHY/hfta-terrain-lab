@@ -159,6 +159,29 @@ function showDots() {
   const b = map.getBounds().pad(.1), z = map.getZoom(), radius = z < 6 ? 1.2 : z < 8 ? 2.5 : z < 10 ? 4 : 6;
   for (const [id, lat, lon] of dots) if (b.contains([lat, lon])) L.circleMarker([lat, lon], { renderer: dotsOn, radius, color: "#0b1219", weight: z < 8 ? .5 : 1.5, fillColor: "#5ec8d8", fillOpacity: .95 }).on("click", () => usePark(id)).bindTooltip(id).addTo(dotted);
 }
+// ------------------------------------------------------------------ SOTA summits on the map before there is an area, to see where to draw
+const FROM = 9, NAMED = 12;                                // zoom levels: where the summits appear, and where their names do
+map.createPane("peaks").style.zIndex = 620;
+let peaks = null, peakNo = 0;
+async function showPeaks() {
+  const no = ++peakNo, z = map.getZoom(), say = (t) => { $("peaks-say").textContent = t; };
+  if ($("setup").hidden || !$("peaks").checked || z < FROM) { peaks?.clearLayers(); say($("peaks").checked && z < FROM ? "Zoom in to see them." : ""); return; }
+  const b = map.getBounds().pad(.1), slow = setTimeout(() => { if (no === peakNo) say("Getting SOTA's list. The first time takes longer…"); }, 600);
+  try {
+    const r = await api("/api/summits?" + new URLSearchParams({ w: Math.max(-180, b.getWest()), s: Math.max(-90, b.getSouth()), e: Math.min(180, b.getEast()), n: Math.min(90, b.getNorth()) }));
+    if (no !== peakNo) return;
+    (peaks ??= L.layerGroup().addTo(map)).clearLayers();
+    for (const p of r.summits) {
+      const m = L.marker([p.lat, p.lon], { pane: "peaks", icon: L.divIcon({ className: "", html: '<div class="peak small">▲</div>', iconSize: [20, 20] }) }).on("click", () => usePark(p.id)).addTo(peaks);
+      m.bindTooltip(`${p.name}, ${Math.round(p.high_m * 3.28084).toLocaleString()} ft${p.stats ? `, ${p.stats.points} points` : ""}`, { pane: "peaks", direction: "bottom", offset: [0, 8], permanent: z >= NAMED && r.summits.length <= 40, className: "peak-name" });
+    }
+    say(r.count > r.summits.length ? `The ${r.summits.length} highest of ${r.count.toLocaleString()} here. Zoom in for the rest.` : r.count ? "" : "None in view.");
+  } catch (e) { if (no === peakNo) say(e instanceof TypeError ? "" : e.message); }
+  clearTimeout(slow);
+}
+$("peaks").checked = store.get("peaks") !== false;
+$("peaks").onchange = () => { store.set("peaks", $("peaks").checked); showPeaks(); };
+map.on("moveend", showPeaks);
 const dotsOn = L.canvas({ tolerance: 4 });
 $("dots").checked = store.get("dots") !== false;
 $("dots").onchange = () => { store.set("dots", $("dots").checked); showDots(); };
@@ -348,7 +371,7 @@ function sharpenOff() {
 const feet = (m) => `${Math.round(m * .328084) * 10} ft`;
 function sharpSay(q) {
   $("sharp-say").hidden = false;
-  $("sharp-say").textContent = !q ? "Zoom in to sharpen the colors." : q.error ? q.error : q.share < 1 ? `Sharpening here to every ${feet(q.step)}: ${Math.floor(q.share * 100)}%` : `Sharp here: a score every ${feet(q.step)}.`;
+  $("sharp-say").textContent = !q ? "Zoom in to sharpen the colors." : q.error ? q.error : q.share < 1 ? `${q.first ? "Quick pass first" : "Sharpening"}, every ${feet(q.step)}: ${Math.floor(q.share * 100)}%` : `Sharp here: a score every ${feet(q.step)}.`;
 }
 /** Another look at what is in view, on the 3D map if that is open. */
 function sharpLook() {
@@ -360,7 +383,7 @@ function sharpLook() {
 }
 async function sharpenOn(d) {
   sharpenOff();
-  const no = sharpNo, m = await import("/static/sharp.js?v=3");
+  const no = sharpNo, m = await import("/static/sharp.js?v=4");
   if (no !== sharpNo || d !== current || !m.possible(d)) return;
   $("sharp-row").hidden = false;
   if (!$("sharpen").checked) return;
@@ -395,7 +418,7 @@ $("sharpen").onchange = () => {
 };
 
 // ------------------------------------------------------------------ running
-function show(part) { for (const k of ["setup", "run", "result"]) $(k).hidden = k !== part; showDots(); }
+function show(part) { for (const k of ["setup", "run", "result"]) $(k).hidden = k !== part; showDots(); showPeaks(); }
 /** Hides what a map without scores has no use for. */
 const plain = (on) => { document.body.classList.toggle("plain", on); document.body.classList.remove("tops"); };
 $("go").onclick = async () => {
@@ -469,7 +492,12 @@ function labLink(d, s, t) {
 let opened = [];                                           // the last spots opened there, [lat, lon]
 try { opened = JSON.parse(sessionStorage.getItem("hfta.opened")) || []; } catch { /* private mode */ }
 function openSpot(d, s) {
-  const e = el("div", "open-spot"), here = [+(+s.lat).toFixed(5), +(+s.lon).toFixed(5)], before = opened.filter((p) => p.join() !== here.join()).slice(-3);
+  const e = el("div", "open-spot"), to3 = el("div", "spot-links"), maps = el("a", "", "Google Maps"), copy = el("button", "", "Copy GPS"), gps = `${(+s.lat).toFixed(5)}, ${(+s.lon).toFixed(5)}`;
+  maps.href = "https://www.google.com/maps/search/?api=1&query=" + encodeURIComponent(gps.replace(" ", "")); maps.target = "_blank"; maps.rel = "noopener";
+  copy.type = "button"; copy.title = gps;
+  copy.onclick = async () => { try { await navigator.clipboard.writeText(gps); copy.textContent = "Copied"; } catch { copy.textContent = gps; } setTimeout(() => { copy.textContent = "Copy GPS"; }, 2500); };
+  to3.append(copy, maps); e.append(to3);
+  const here = [+(+s.lat).toFixed(5), +(+s.lon).toFixed(5)], before = opened.filter((p) => p.join() !== here.join()).slice(-3);
   const t = d.targets?.find((q) => q.id === to) || d.targets?.[0], url = s.each && t ? labLink(d, s, t) : "/#" + new URLSearchParams({ lat: here[0], lon: here[1] });
   const link = (text, vs, main) => {
     const a = el("a", "btn small" + (main ? " primary" : ""), text);

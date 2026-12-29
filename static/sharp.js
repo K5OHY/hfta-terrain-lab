@@ -1,7 +1,7 @@
 // Finer scores for the part of a finished area that the map or the 3D view is zoomed in on. The app works them out on this
 // computer (terrain_lab/sharpen.py) and keeps them with the area. Every square of the area's own grid is cut into 2 to 32 a side.
 const SIDE = 8, LEVELS = [32, 16, 8, 4, 2], FINEST = 20, NONE = -128;       // small squares a side in a tile; meters between the closest ones
-const RUN = .006, SOON = 60, WAIT = 120, KEEP = 16000;              // seconds for one direction from one spot with every core busy, how long a view should take, the longest it may, tiles in memory
+const RUN = .003, SOON = 30, WAIT = 60, KEEP = 16000;              // seconds for one direction from one spot with every core busy, how long a view should take, the longest it may, tiles in memory
 
 /** Whether there is anything to sharpen on this area: its own spots may be as close together as is useful. */
 export const possible = (d) => d.mode === "full" && !!d.cells && !!d.targets.length && d.spacing_m / 2 >= FINEST;
@@ -67,9 +67,9 @@ export function sharpen(d, o) {
     o.show({ bounds: [lon(x0), lat(y1), lon(x1), lat(y0)], nx, ny, cells, covers: (x, y) => x * L >= x0 && y * L >= y0 && x * L < x1 && y * L < y1,
       at: (la, lo) => get(Math.floor((lo - W) / (E - W) * d.nx * L) - x0, Math.floor((N - la) / (N - S) * d.ny * L) - y0) });
   };
-  const work = async (mine, level, tiles) => {
+  const work = async (mine, level, tiles, first = false) => {
     let todo = tiles.filter(([i, j]) => !tile(level, i, j)), pause = 250;
-    const tell = () => o.say({ step: d.spacing_m / level, share: 1 - todo.length / tiles.length });
+    const tell = () => o.say({ step: d.spacing_m / level, share: Math.min(first ? .99 : 1, 1 - todo.length / tiles.length), first });
     tell(); paint();
     while (todo.length) {
       const r = await o.ask(level, todo);
@@ -109,10 +109,18 @@ export function sharpen(d, o) {
       if (!tiles?.length || tiles.length > 4 * most(WAIT)) { o.say(null); if (working) o.ask(2, []).catch(() => {}); return; }
       tiles = tiles.slice(0, most(WAIT));                    // the land far off in a wide view stays as it is
       if (known.size > KEEP) known.clear();
-      const I = tiles.map((t) => t[0]), J = tiles.map((t) => t[1]), ends = (v, n) => [Math.max(0, Math.floor(Math.min(...v) * SIDE / L) - 1) * L, Math.min(n, Math.ceil((Math.max(...v) + 1) * SIDE / L) + 1) * L];
-      const [a0, a1] = ends(I, d.nx), [b0, b1] = ends(J, d.ny);
-      view = { level: L, x0: a0, y0: b0, x1: a1, y1: b1 };     // with one of the area's own squares around it, so that no edge shows
-      work(turn, L, tiles).catch((e) => { if (last === now) o.say({ error: e.message }); });
+      const cover = (L, tiles) => {
+        const I = tiles.map((t) => t[0]), J = tiles.map((t) => t[1]), ends = (v, n) => [Math.max(0, Math.floor(Math.min(...v) * SIDE / L) - 1) * L, Math.min(n, Math.ceil((Math.max(...v) + 1) * SIDE / L) + 1) * L];
+        const [a0, a1] = ends(I, d.nx), [b0, b1] = ends(J, d.ny);
+        view = { level: L, x0: a0, y0: b0, x1: a1, y1: b1 };   // with one of the area's own squares around it, so that no edge shows
+      };
+      /** All of the view on wider squares first, which takes a sixteenth of the time, then the finest. */
+      const both = async (mine) => {
+        const wide = L >= 8 ? L / 4 : L / 2, q = wide >= 2 && tiles.some(([i, j]) => !tile(L, i, j)) ? within(wide)?.slice(0, tiles.length) : null;
+        if (q?.length) { cover(wide, q); await work(mine, wide, q, true); if (mine !== turn) return; }
+        cover(L, tiles); await work(mine, L, tiles);
+      };
+      both(turn).catch((e) => { if (last === now) o.say({ error: e.message }); });
     },
   };
 }
