@@ -505,6 +505,32 @@ class Parks(unittest.TestCase):
             with self.assertRaises(parks.NoPark):
                 ready.plan("US-0002", 14.2)
 
+    def test_ready_made_map_across_a_state_line(self):
+        """The parts of a park in two states become one map: each part's scores stay where they were, and none is lost."""
+        west, east = np.full(24 * 16, np.nan), np.full(12 * 16, np.nan)
+        west[5 * 24 + 20], east[9 * 12 + 1], east[0] = 3., -4., 1.
+        whole = ready.together([([-101., 40., -100., 41.], 24, 16, {"EU": west}), ([-100., 39.5, -99., 40.5], 12, 16, {"EU": east})])
+        (w, s, e, n), nx, ny, v = whole
+        self.assertEqual((w, s, e, n, nx, ny), (-101., 39.5, -99., 41., 48, 24))
+        v = v["EU"].reshape(ny, nx)
+        at = lambda lat, lon: v[int((n - lat) / (n - s) * ny), int((lon - w) / (e - w) * nx)]
+        self.assertEqual([at(41 - 5.5 / 16, -101 + 20.5 / 24), at(40.5 - 9.5 / 16, -100 + 1.4 / 12), at(40.5 - .5 / 16, -100 + .4 / 12)], [3., -4., 1.])
+        self.assertEqual(set(v[~np.isnan(v)]), {3., -4., 1.})
+        part = (whole[0], nx, ny, {"EU": v})
+        self.assertIs(ready.together([part]), part)
+
+    def test_outline_across_a_state_line(self):
+        """A park in two states gets both parts of its outline."""
+        files = {"parks.json": b'[["US-0034","Smokies","tn nc"],["US-0001","One","ks"]]', "l/tn-US-0034.gz": b"a", "l/nc-US-0034.gz": b"b", "l/ks-US-0001.gz": b"c"}
+        entry = lambda p: {"id": p[0], "name": p[0], "where": "TN" if p[0] == "US-0034" else "KS", "outline": True}
+        for q in (parks._areas, parks.park):
+            q.cache_clear()
+            self.addCleanup(q.cache_clear)
+        with mock.patch.object(parks, "_fetch", lambda path, keep=None: files.get(path)), mock.patch.object(parks, "_all", lambda: [["US-0034"], ["US-0001"]]), \
+                mock.patch.object(parks, "_entry", entry), mock.patch.object(parks, "read", lambda raw: ([raw], [raw])):
+            self.assertEqual(parks.park("US-0034")["rings"], [b"a", b"b"])
+            self.assertEqual(parks.park("US-0001")["rings"], [b"c"])
+
     def test_numbers_and_names(self):
         self.assertEqual([parks.number(q) for q in ("us-0035", "K-0035", "US 0035", "ve 1234", "Austin")], ["US-0035", "US-0035", "US-0035", "CA-1234", None])
         P = [["FR-0001", "Big Forest", "FR-NOR"], ["US-0006", "Big Bend National Park", "US-TX"], ["US-0002", "Little Big Bend", "US-TX"]]
