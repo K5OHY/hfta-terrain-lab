@@ -28,6 +28,8 @@ Draw a box anywhere in the world, or pick a park or summit, and turn its hills a
 
 **3D map with signal scores** scores every spot in an area you draw, anywhere in the world, or in a park or summit you pick by its POTA, WWFF or SOTA number or its name, and marks the best and worst places, along with any SOTA summits there and their activation zones. Pick how closely to look, from Quick to Ultra fine, and it tells you how long each one will take. It uses all of your computer's processor cores.
 
+**Ready-made maps.** The blue dots on the map are more than 18,000 parks that [POTA Terrain](https://k5ohy.github.io/pota-terrain/) has scored already, for 20m and a dipole at 30 ft. Click one, or type its number, and press **Open the ready-made map**. It is saved with your own maps. One check box hides the dots.
+
 **SOTA summits in 3D** makes the 3D map of an area, or of the land around one summit, and scores only the summits' activation zones, each on a fine grid of its own. A few summits take well under a minute.
 
 ![85 square miles of the Guadalupe Mountains, 27,384 spots scored in Fine mode in about 2 minutes](docs/area-map.jpg)

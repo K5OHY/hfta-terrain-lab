@@ -83,7 +83,6 @@
 .sharp-say { margin-top: 2px; color: var(--muted); max-width: 270px; }
 .area-page .leaflet-popup-content-wrapper, .area-page .leaflet-popup-tip { background: var(--card); color: var(--text); }
 .area-page .leaflet-popup-content { font-size: 13px; line-height: 1.5; }
-.area-page .leaflet-image-layer { image-rendering: pixelated; }
 .salt { border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); margin: 6px 0; padding: 6px 0; }
 .salt b { color: #7cc4ff; }
 .salt-dirs { display: grid; grid-template-columns: 1fr auto auto; gap: 0 12px; margin: 4px 0; }
@@ -262,3 +261,9 @@ button.tag3d { cursor: pointer; }
 .area-page .open-spot a.btn { color: var(--text); }
 .area-page .open-spot a.primary { color: #14100a; }
 @media (max-width: 820px) { .ramp-key { bottom: 58px; } }      /* clear of the photo credit */
+
+/* parks POTA Terrain has scored already */
+.dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; background: #5ec8d8; border: 1.5px solid #0b1219; vertical-align: 0; margin-left: 2px; }
+.ready { margin: 14px 0 4px; }
+.ready .caption { margin: 8px 0 0; }
+.premade .made { display: none !important; }

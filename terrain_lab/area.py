@@ -46,7 +46,7 @@ NONE = -128                                # no score here, in the file of score
 ANGLES = 140                               # elevation angles the engine works out for each strip of land, 0.25 to 35 degrees
 BLOCK_KM = 150.0                        # longest side of the square block for a 3D print
 SAVED = Path(os.environ.get("HFTA_AREA_SAVED", Path.home() / ".local" / "share" / "hf-terrain-lab" / "areas"))
-LIB = "libhfta_area.so"
+LIB, NEWER = "libhfta_area.so", "libhfta_area_newer.so"      # the quick engine for any chip, and for newer Intel and AMD ones
 
 # How far the worldwide elevation maps move a score, from about 5,900 random spots at 20 US places scored with them and with
 # USGS bare ground (20 m, dipole at 30 ft, 2026-12-26). By the part of the ground within 500 m that is trees or buildings:
@@ -61,9 +61,16 @@ class AreaError(ValueError):
     """A request that can't be run, with a message for the person."""
 
 
+@lru_cache(maxsize=1)
 def library():
+    """The quick engine's file, or None if it isn't built."""
     for d in (Path(__file__).resolve().parent.parent / "openhfta", Path(__file__).resolve().parent):
         if (d / LIB).exists():
+            try:
+                if (d / NEWER).exists() and ctypes.CDLL(str(d / LIB)).newer():
+                    return str(d / NEWER)
+            except (OSError, AttributeError):              # one built before there were two
+                pass
             return str(d / LIB)
     return None
 
@@ -288,8 +295,13 @@ def _start(folder):
     app = multiprocessing.parent_process()
     if app:                                                # closing the app's window must not leave its workers running
         threading.Thread(target=_leave_with, args=(app,), daemon=True).start()
-    try:
-        os.nice(10)                                        # stay out of the way of whatever else the computer is doing
+    try:                                                   # stay out of the way of whatever else the computer is doing
+        if os.name == "nt":
+            k = ctypes.WinDLL("kernel32")
+            k.GetCurrentProcess.restype, k.SetPriorityClass.argtypes = ctypes.c_void_p, (ctypes.c_void_p, ctypes.c_ulong)
+            k.SetPriorityClass(k.GetCurrentProcess(), 0x4000)      # below normal
+        else:
+            os.nice(10)
     except (AttributeError, OSError):
         pass
     a = json.loads(Path(folder, "job.json").read_text())

@@ -73,8 +73,12 @@ def _list(day):
     return json.loads(raw)
 
 
+def today():
+    return int(time.time() // 86400)
+
+
 def _all():
-    return _list(int(time.time() // 86400))
+    return _list(today())
 
 
 def _rows(raw, first):
