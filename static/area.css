@@ -314,8 +314,6 @@ button.tag3d { cursor: pointer; }
 .mini canvas { position: absolute; inset: 0; display: block; }
 .mini span { position: absolute; inset: 0; display: grid; place-items: center; }
 .mini.none { height: 48px; }
-.bunch { display: grid; place-items: center; width: 100%; height: 100%; box-sizing: border-box; border-radius: 50%; background: #0e3a46c4; border: 1.5px solid #5ec8d8; color: #e9fbff; font: 600 12px/1 Inter, sans-serif; cursor: pointer; }
-.bunch:hover { background: #17687c; }
 
 /* a finished map: the answer, then the rest folded away */
 .answer { margin: 4px 0 12px; padding: 11px 13px; border: 1px solid #f0a63a66; border-radius: 10px; background: #f0a63a14; }
@@ -384,3 +382,11 @@ button.tag3d { cursor: pointer; }
 .tag3d.low { background: #e8edf1; color: #8f1f3a; }
 .tag3d.sea, .pin.sea { background: #4f9fee; color: #04182c; }
 #few .btn { display: block; margin-top: 8px; }
+/* parks and summits on or off, on the map itself */
+.on-map { display: grid; gap: 4px; }
+.on-map[hidden], .on-map button[hidden] { display: none; }
+.on-map button { display: flex; align-items: center; gap: 6px; min-height: 30px; padding: 3px 10px; border: 1px solid var(--line-strong); border-radius: 6px; background: var(--card); color: var(--text); font-family: inherit; font-size: 12.5px; font-weight: 600; cursor: pointer; }
+.on-map button i { font-style: normal; color: #5ec8d8; }
+.on-map button.peaks i { color: #fff; }
+.on-map button[aria-pressed="false"] { opacity: .8; color: #93a1ac; text-decoration: line-through; }
+.on-map button[aria-pressed="false"] i { color: #6b7882; }

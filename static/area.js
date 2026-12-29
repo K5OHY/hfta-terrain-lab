@@ -313,7 +313,7 @@ async function openReady(id, e) {
 let clicking = null;
 /** The park's dot or summit's triangle that a click just missed, as what opens it, or null. */
 function nearly(at) {
-  const c = map.latLngToContainerPoint(at); let best = null, far = 28;
+  const c = map.latLngToContainerPoint(at); let best = null, far = map.getZoom() < 10 ? 12 : 28;      // zoomed out they are close together
   const look = (lat, lon, open) => { const d = map.latLngToContainerPoint([lat, lon]).distanceTo(c); if (d < far) { far = d; best = open; } };
   for (const d of dotsShown) look(d[1], d[2], () => readyCard(d));
   for (const p of peaksShown) look(p.lat, p.lon, () => peakCard(p));
@@ -348,25 +348,32 @@ async function usePark(id, quiet) {
 // ------------------------------------------------------------------ parks with a ready-made map (terrain_lab/ready.py), as dots to click
 let dotsShown = [], peaksShown = [];                       // the single parks and the summits on the map now
 let dots = null, dotted = null;                            // all of them, and the layer with those in view
-const CELL = 88;                                           // zoomed out, the parks in a square this many pixels wide are one bubble with their number
+const PARKS = 9;                                           // the zoom level where they appear: farther out there are thousands
 function showDots() {
   dotted ??= L.layerGroup().addTo(map);
   dotted.clearLayers(); dotsShown = [];
-  if (!dots || !$("dots").checked || $("setup").hidden || mode) return;
-  const b = map.getBounds().pad(.1), z = map.getZoom(), cells = new Map();
-  for (const d of dots) {
-    if (!b.contains([d[1], d[2]])) continue;
-    const p = map.project([d[1], d[2]], z), k = z < 9 ? `${Math.floor(p.x / CELL)},${Math.floor(p.y / CELL)}` : d[0];
-    if (cells.has(k)) cells.get(k).push(d); else cells.set(k, [d]);
-  }
-  for (const all of cells.values()) {
-    if (all.length > 2) {
-      const n = all.length, wide = n < 10 ? 26 : n < 100 ? 31 : n < 1000 ? 37 : 42, at = [all.reduce((t, d) => t + d[1], 0) / n, all.reduce((t, d) => t + d[2], 0) / n];
-      L.marker(at, { icon: L.divIcon({ className: "", html: `<div class="bunch">${n}</div>`, iconSize: [wide, wide] }), title: `${n} parks with a ready-made map. Click to zoom in.`, zIndexOffset: -1000 })
-        .on("click", () => map.fitBounds(L.latLngBounds(all.map((d) => [d[1], d[2]])), { padding: [60, 60], maxZoom: z + 3 })).addTo(dotted);
-    } else for (const d of all) dotsShown.push(d) && L.circleMarker([d[1], d[2]], { renderer: dotsOn, radius: 7, color: "#0b1219", weight: 1.5, fillColor: "#5ec8d8", fillOpacity: .95, bubblingMouseEvents: false }).on("click", () => readyCard(d)).bindTooltip(d[3]).addTo(dotted);
+  const z = map.getZoom(), on = $("dots").checked;
+  $("dots-say").textContent = dots?.length && on && z < PARKS ? "Zoom in to see the parks." : "";
+  $("on-map").hidden = $("setup").hidden || !!mode; $("map-dots").hidden = !dots?.length;
+  $("map-dots").setAttribute("aria-pressed", on); $("map-peaks").setAttribute("aria-pressed", $("peaks").checked);
+  if (!dots || !on || z < PARKS || $("setup").hidden || mode) return;
+  const b = map.getBounds().pad(.1);
+  for (const d of dots) if (b.contains([d[1], d[2]])) {
+    dotsShown.push(d);
+    L.circleMarker([d[1], d[2]], { renderer: dotsOn, radius: z < 10 ? 4 : 7, color: "#0b1219", weight: z < 10 ? 1 : 1.5, fillColor: "#5ec8d8", fillOpacity: .95, bubblingMouseEvents: false }).on("click", () => readyCard(d)).bindTooltip(d[3]).addTo(dotted);
   }
 }
+/** The two buttons on the map itself, which stay when the sidebar is folded away. They work the sidebar's boxes. */
+const onMap = L.control({ position: "topleft" });
+onMap.onAdd = () => {
+  const e = el("div", "on-map"); e.id = "on-map";
+  for (const [id, sign, name, what] of [["dots", "●", "Parks", "parks with a ready-made map"], ["peaks", "▲", "SOTA", "SOTA summits"]]) {
+    const b = el("button", id); b.id = "map-" + id; b.type = "button"; b.title = `Show or hide ${what}`; b.append(el("i", "", sign), name);
+    b.onclick = () => $(id).click(); e.append(b);
+  }
+  L.DomEvent.disableClickPropagation(e); return e;
+};
+onMap.addTo(map);
 // ------------------------------------------------------------------ SOTA summits on the map before there is an area, to see where to draw
 const FROM = 9, NAMED = 12;                                // zoom levels: where the summits appear, and where their names do
 map.createPane("peaks").style.zIndex = 620;
@@ -417,7 +424,7 @@ function landLine(p) {
 $("no-private").checked = !!store.get("no-private");
 $("no-private").onchange = () => { store.set("no-private", $("no-private").checked); showPeaks(); };
 $("peaks").checked = store.get("peaks") !== false;
-$("peaks").onchange = () => { store.set("peaks", $("peaks").checked); showPeaks(); };
+$("peaks").onchange = () => { store.set("peaks", $("peaks").checked); showPeaks(); showDots(); };
 map.on("moveend", showPeaks);
 const dotsOn = L.canvas({ tolerance: 4 });
 $("dots").checked = store.get("dots") !== false;

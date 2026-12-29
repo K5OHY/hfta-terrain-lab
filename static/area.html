@@ -9,7 +9,7 @@
   <link rel="stylesheet" href="/static/vendor/leaflet/leaflet.css">
   <link rel="stylesheet" href="/static/style.css?v=21">
   <link rel="stylesheet" href="/static/workbench.css?v=27">
-  <link rel="stylesheet" href="/static/area.css?v=27">
+  <link rel="stylesheet" href="/static/area.css?v=28">
 </head>
 <body class="area-page">
 <header class="wb-top">
@@ -30,6 +30,7 @@
         <div class="row-inline"><button class="btn" id="draw-box" aria-pressed="false">Draw a box</button><button class="btn" id="draw-line" aria-pressed="false">Draw an outline</button></div>
         <h3>On the map</h3>
         <label class="check" id="dots-row" hidden data-tip="Parks that POTA Terrain has scored already. They open in seconds."><input type="checkbox" id="dots" checked> <span>Parks with a ready-made map <i class="dot" aria-hidden="true"></i></span></label>
+        <p class="caption peaks-say" id="dots-say" role="status"></p>
         <label class="check" data-tip="They show once you're zoomed in."><input type="checkbox" id="peaks" checked> <span>SOTA summits <b class="peak-key" aria-hidden="true">▲</b></span></label>
         <div class="land-key" id="land-key" hidden title="From the USGS map of public land (PAD-US). It has gaps, so check before you go."><span class="public">▲ Public land</span><span class="limited">▲ Limited</span><span class="private">▲ Probably private</span><label class="check"><input type="checkbox" id="no-private"> <span>Hide the probably private ones</span></label></div>
         <p class="caption peaks-say" id="peaks-say" role="status"></p>
@@ -147,7 +148,7 @@
   <div class="help-foot"><button class="btn primary" data-close>Got it</button></div>
 </dialog>
 <script src="/static/vendor/leaflet/leaflet.js"></script>
-<script src="/static/area.js?v=31"></script>
+<script src="/static/area.js?v=32"></script>
 <script src="/static/update.js?v=1"></script>
 </body>
 </html>
