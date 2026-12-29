@@ -19,7 +19,7 @@ function rangeText([a, b]) {
 }
 
 const saved = store.get("setup") || {};
-const S = { ring: null, park: null, spot: null, band: saved.band || "20m", h: saved.h || 30, regions: saved.regions || ["EU", "JA", "SA", "AF", "OC", "AS", "US"], detail: saved.detail || "normal", make: saved.make || "full", miles: saved.miles || 5 };
+const S = { ring: null, park: null, spot: null, band: saved.band || "20m", h: saved.h || 30, regions: saved.regions || ["EU", "JA", "SA", "AF", "OC", "AS", "US"], detail: saved.detail || "normal", make: saved.make || "full", miles: saved.miles || 5, peakMiles: saved.peakMiles || 0 };
 /** What the page can make. id is the server's mode. */
 const MODES = [
   { id: "full", name: "Find the best radio spots", text: "3D map with the land colored by how your signal does.", go: "Find the best radio spots" },
@@ -197,6 +197,16 @@ async function start(make, e) {
     e?.querySelectorAll("button").forEach((b) => { b.disabled = false; }); $("go").disabled = false;
   }
 }
+/** "20m, 30 ft", and how closely it looks if that isn't the usual. */
+const short = () => `${S.band}, ${S.h} ft${S.detail === "normal" ? "" : `, ${{ quick: "Quick", fine: "Fine", ultra: "Ultra fine" }[S.detail]}`}`;
+/** A row of sizes, `on` the chosen one. pick(its value) */
+function sizeRow(all, on, pick) {
+  const row = el("div", "part-sizes");
+  row.style.gridTemplateColumns = `repeat(${all.length}, 1fr)`;
+  for (const [v, text, title] of all) { const b = el("button", "btn small" + (v === on ? " on" : ""), text); b.title = title; b.setAttribute("aria-pressed", v === on); b.onclick = () => pick(v); row.append(b); }
+  return row;
+}
+const MILES = [2, 5, 10].map((m) => [m, `${m} miles`, `${m} miles across`]);
 /** Marks the land around a place that was clicked or searched for. */
 function pickLand(at, label, move) {
   setPlace(around(at, S.miles), null);
@@ -207,12 +217,11 @@ function pickLand(at, label, move) {
 }
 /** The popup for the picked land. */
 function landCard(at) {
-  const e = el("div", "hud pick"), sizes = el("div", "part-sizes"), spot = S.spot;
+  const e = el("div", "hud pick"), spot = S.spot;
   e.append(el("h3", "", S.park?.name || spot?.label || (spot ? "This land" : "Your area")));
   if (spot) {
     if (!/^[-\d., ]+$/.test(spot.label || "")) e.append(el("div", "hud-at", `${spot.lat.toFixed(5)}, ${spot.lng.toFixed(5)}`));
-    for (const m of [2, 5, 10]) { const b = el("button", "btn small" + (m === spot.miles ? " on" : ""), `${m} miles`); b.title = `${m} miles across`; b.setAttribute("aria-pressed", m === spot.miles); b.onclick = () => { S.miles = m; keep(); map.closePopup(); pickLand(L.latLng(spot.lat, spot.lng), spot.label, !map.getBounds().contains(L.latLngBounds(around(spot, m)))); }; sizes.append(b); }
-    e.append(sizes);
+    e.append(sizeRow(MILES, spot.miles, (m) => { S.miles = m; keep(); map.closePopup(); pickLand(L.latLng(spot.lat, spot.lng), spot.label, !map.getBounds().contains(L.latLngBounds(around(spot, m)))); }));
   } else if (S.park) e.append(el("div", "hud-at", S.park.id));
   const best = doIt("Find the best radio spots", "…", () => start("full", e), true);
   e.append(best, doIt("Just the 3D map", "Ready in seconds", () => start("map", e)));
@@ -221,17 +230,32 @@ function landCard(at) {
   if (spot) { const one = el("a", "", "Check this one spot"); one.href = "/#" + new URLSearchParams({ lat: spot.lat.toFixed(5), lon: spot.lng.toFixed(5) }); one.target = "one-spot"; foot.append(one); }
   foot.append(set); e.append(foot);
   const p = card(at, e), sub = best.querySelector("small");
-  if (S.regions.length) api("/api/area/check", { ...request("full") }).then((q) => { sub.textContent = `${rangeText(q.seconds)} · ${S.band}, ${S.h} ft`; }, (x) => { best.disabled = true; sub.textContent = x instanceof TypeError ? "The app isn't answering." : x.message; }).then(() => p.isOpen() && p.update());
+  if (S.regions.length) api("/api/area/check", { ...request("full") }).then((q) => { sub.textContent = `${rangeText(q.seconds)} · ${short()}`; }, (x) => { best.disabled = true; sub.textContent = x instanceof TypeError ? "The app isn't answering." : x.message; }).then(() => p.isOpen() && p.update());
   else { best.disabled = true; sub.textContent = "Pick a part of the world in the settings."; }
+  if (spot && $("dots").checked && dots?.length) api(`/api/ready/at?lat=${at.lat}&lon=${at.lng}`).then(({ id }) => {      // inside a park that has a map already: say so
+    const d = id && p.isOpen() && dots.find((q) => q[0] === id);
+    if (d) { best.before(doIt(`Open ${d[3]}`, "This is in a park with a ready-made map", () => { map.closePopup(); readyCard(d); })); p.update(); }
+  }, () => { /* the land itself still works */ });
 }
-/** The popup for a summit: p as /api/summits lists it. */
+/** The popup for a summit: p as /api/summits lists it. Its activation zone alone, or the land around it like anywhere else. */
 function peakCard(p) {
-  const e = el("div", "hud pick"), mine = (make) => () => { setPlace([], { id: p.id, name: p.name }); start(make, e); };
+  const e = el("div", "hud pick"), at = { lat: p.lat, lng: p.lon }, wide = S.peakMiles, sub = "Working out how long…";
+  const mark = () => { if (wide) { setPlace(around(at, wide), null); S.spot = { ...at, miles: wide, label: p.name }; } else setPlace([], { id: p.id, name: p.name }); };
+  const run = (make) => () => { mark(); start(make, e); };
+  mark(); landSay(); if (wide) plan();
+  if (wide && !map.getBounds().contains(outline.getBounds())) map.fitBounds(outline.getBounds(), { padding: [90, 90], maxZoom: 13, animate: false });
+  const best = doIt(wide ? "Find the best radio spots" : "Find the best spot on top", sub, run(wide ? "full" : "sota"), true), time = best.querySelector("small");
   e.append(el("h3", "", p.name), el("div", "hud-at", `${p.id} · ${Math.round(p.high_m * 3.28084).toLocaleString()} ft${p.stats ? ` · ${p.stats.points} ${p.stats.points === 1 ? "point" : "points"}` : ""}`),
-    doIt("Find the best spot up there", `Scores its activation zone · ${S.band}, ${S.h} ft`, mine("sota"), true), doIt("Just the 3D map", "Ready in seconds", mine("map")), sotaPart(p));
-  const set = el("button", "", "Settings"); set.onclick = async () => { map.closePopup(); S.make = "sota"; showMake(); await usePark(p.id, true); settings(); };
+    sizeRow([[0, "Zone", "Only its activation zone is scored"], ...MILES.map(([m, , title]) => [m, `${m} mi`, title])], wide, (m) => { S.peakMiles = m; keep(); map.closePopup(); peakCard(p); }),
+    best, doIt("Just the 3D map", "Ready in seconds", run("map")), sotaPart(p));
+  const set = el("button", "", "Settings");
+  set.onclick = async () => { map.closePopup(); S.make = wide ? "full" : "sota"; showMake(); if (wide) { mark(); landSay(); plan(); } else await usePark(p.id, true); settings(); };
   e.querySelector(".sota-links").append(set);
-  card([p.lat, p.lon], e);
+  const pop = card([p.lat, p.lon], e);
+  pop.on("remove", () => { if (!wide && S.park?.id === p.id && !S.ring && !polling) S.park = null; });
+  const ask = wide ? request("full") : { ...request("sota"), park: p.id };
+  if (S.regions.length) api("/api/area/check", ask).then((q) => { time.textContent = `${wide ? "" : "Scores its activation zone · "}${rangeText(q.seconds)} · ${short()}`; }, (x) => { best.disabled = true; time.textContent = x instanceof TypeError ? "The app isn't answering." : x.message; }).then(() => pop.isOpen() && pop.update());
+  else { best.disabled = true; time.textContent = "Pick a part of the world in the settings."; }
 }
 let turning = null;                                        // the small 3D map in the open popup
 /** The popup for a park with a ready-made map, with a small 3D map of it that turns. */
@@ -261,10 +285,18 @@ async function openReady(id, e) {
   e?.querySelectorAll("button").forEach((b) => { b.disabled = false; });
 }
 let clicking = null;
+/** The park's dot or summit's triangle that a click just missed, as what opens it, or null. */
+function nearly(at) {
+  const c = map.latLngToContainerPoint(at); let best = null, far = 28;
+  const look = (lat, lon, open) => { const d = map.latLngToContainerPoint([lat, lon]).distanceTo(c); if (d < far) { far = d; best = open; } };
+  for (const d of dotsShown) look(d[1], d[2], () => readyCard(d));
+  for (const p of peaksShown) look(p.lat, p.lon, () => peakCard(p));
+  return best;
+}
 map.on("click", (e) => {
   if ($("setup").hidden || mode || polling || Date.now() - drew < 400) return;
   clearTimeout(clicking);
-  clicking = setTimeout(() => { if (mode || $("setup").hidden) return; if (S.ring && !S.spot && inLand(e.latlng.lat, e.latlng.lng)) landCard(e.latlng); else pickLand(e.latlng); }, 230);      // a double click zooms in
+  clicking = setTimeout(() => { if (mode || $("setup").hidden) return; const hit = nearly(e.latlng); if (hit) hit(); else if (S.ring && !S.spot && inLand(e.latlng.lat, e.latlng.lng)) landCard(e.latlng); else pickLand(e.latlng); }, 230);      // a double click zooms in
 });
 map.on("dblclick", () => clearTimeout(clicking));
 let peak = null;                                           // the marker on a summit
@@ -288,11 +320,12 @@ async function usePark(id, quiet) {
   } catch (e) { landSay(); fail(e); }
 }
 // ------------------------------------------------------------------ parks with a ready-made map (terrain_lab/ready.py), as dots to click
+let dotsShown = [], peaksShown = [];                       // the single parks and the summits on the map now
 let dots = null, dotted = null;                            // all of them, and the layer with those in view
 const CELL = 88;                                           // zoomed out, the parks in a square this many pixels wide are one bubble with their number
 function showDots() {
   dotted ??= L.layerGroup().addTo(map);
-  dotted.clearLayers();
+  dotted.clearLayers(); dotsShown = [];
   if (!dots || !$("dots").checked || $("setup").hidden || mode) return;
   const b = map.getBounds().pad(.1), z = map.getZoom(), cells = new Map();
   for (const d of dots) {
@@ -305,7 +338,7 @@ function showDots() {
       const n = all.length, wide = n < 10 ? 26 : n < 100 ? 31 : n < 1000 ? 37 : 42, at = [all.reduce((t, d) => t + d[1], 0) / n, all.reduce((t, d) => t + d[2], 0) / n];
       L.marker(at, { icon: L.divIcon({ className: "", html: `<div class="bunch">${n}</div>`, iconSize: [wide, wide] }), title: `${n} parks with a ready-made map. Click to zoom in.`, zIndexOffset: -1000 })
         .on("click", () => map.fitBounds(L.latLngBounds(all.map((d) => [d[1], d[2]])), { padding: [60, 60], maxZoom: z + 3 })).addTo(dotted);
-    } else for (const d of all) L.circleMarker([d[1], d[2]], { renderer: dotsOn, radius: 7, color: "#0b1219", weight: 1.5, fillColor: "#5ec8d8", fillOpacity: .95, bubblingMouseEvents: false }).on("click", () => readyCard(d)).bindTooltip(d[3]).addTo(dotted);
+    } else for (const d of all) dotsShown.push(d) && L.circleMarker([d[1], d[2]], { renderer: dotsOn, radius: 7, color: "#0b1219", weight: 1.5, fillColor: "#5ec8d8", fillOpacity: .95, bubblingMouseEvents: false }).on("click", () => readyCard(d)).bindTooltip(d[3]).addTo(dotted);
   }
 }
 // ------------------------------------------------------------------ SOTA summits on the map before there is an area, to see where to draw
@@ -314,12 +347,13 @@ map.createPane("peaks").style.zIndex = 620;
 let peaks = null, peakNo = 0;
 async function showPeaks() {
   const no = ++peakNo, z = map.getZoom(), say = (t) => { $("peaks-say").textContent = t; };
-  if ($("setup").hidden || !$("peaks").checked || z < FROM) { peaks?.clearLayers(); say($("peaks").checked && z < FROM ? "Zoom in to see the summits." : ""); return; }
+  if ($("setup").hidden || !$("peaks").checked || z < FROM) { peaks?.clearLayers(); peaksShown = []; say($("peaks").checked && z < FROM ? "Zoom in to see the summits." : ""); return; }
   const b = map.getBounds().pad(.1), slow = setTimeout(() => { if (no === peakNo) say("Getting SOTA's list. The first time takes longer…"); }, 600);
   try {
     const r = await api("/api/summits?" + new URLSearchParams({ w: Math.max(-180, b.getWest()), s: Math.max(-90, b.getSouth()), e: Math.min(180, b.getEast()), n: Math.min(90, b.getNorth()) }));
     if (no !== peakNo) return;
     (peaks ??= L.layerGroup().addTo(map)).clearLayers();
+    peaksShown = r.summits;
     for (const p of r.summits) {
       const m = L.marker([p.lat, p.lon], { pane: "peaks", icon: L.divIcon({ className: "", html: '<div class="peak small">▲</div>', iconSize: [20, 20] }) }).on("click", () => peakCard(p)).addTo(peaks);
       m.bindTooltip(`${p.name}, ${Math.round(p.high_m * 3.28084).toLocaleString()} ft${p.stats ? `, ${p.stats.points} points` : ""}`, { pane: "peaks", direction: "bottom", offset: [0, 8], permanent: z >= NAMED && r.summits.length <= 40, className: "peak-name" });
@@ -350,7 +384,7 @@ const marked = (d) => { S.ring = d.ring; S.spot = null; S.park = d.park ? { id: 
 
 // ------------------------------------------------------------------ settings
 const request = (make = S.make) => (make === "map" ? { ...(S.park ? { park: S.park.id } : { ring: S.ring }), mode: "map" } : { ...(S.park ? { park: S.park.id } : { ring: S.ring }), mode: make, band: S.band, height_ft: S.h, regions: S.regions, detail: S.detail });
-const keep = () => store.set("setup", { band: S.band, h: S.h, regions: S.regions, detail: S.detail, make: S.make, miles: S.miles });
+const keep = () => store.set("setup", { band: S.band, h: S.h, regions: S.regions, detail: S.detail, make: S.make, miles: S.miles, peakMiles: S.peakMiles });
 /** The settings in one line, and the sidebar's choice and button. */
 function showMake() {
   const world = ["EU", "JA", "SA", "AF", "OC", "AS"], R = S.regions, where = world.every((k) => R.includes(k)) ? "the whole world" : R.length > 2 ? `${R.length} parts of the world` : R.map((k) => NAMES[k]).join(" and ") || "nowhere yet";

@@ -309,6 +309,12 @@ def ready_places():
     return [[k, v[0], v[1], names.get(k, k)] for k, v in have.items()]
 
 
+@app.get("/api/ready/at")
+def ready_at(lat: float = Query(..., ge=-90, le=90), lon: float = Query(..., ge=-180, le=180)):
+    """The park with a ready-made map that a clicked place lies in, or null."""
+    return {"id": _parks(lambda q: ready.here(*q), (lat, lon))}
+
+
 @app.get("/api/ready/{key}/preview")
 def ready_preview(key: str):
     """The colors of a ready-made map, for the small one that turns in its popup."""
