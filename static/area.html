@@ -8,8 +8,8 @@
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 28 28'%3E%3Crect width='28' height='28' rx='6' fill='%230e151c'/%3E%3Cpath d='M3 22 L10 13 L14 17 L19 9 L25 22 Z' fill='none' stroke='%23f0a63a' stroke-width='2.4' stroke-linejoin='round'/%3E%3C/svg%3E">
   <link rel="stylesheet" href="/static/vendor/leaflet/leaflet.css">
   <link rel="stylesheet" href="/static/style.css?v=21">
-  <link rel="stylesheet" href="/static/workbench.css?v=27">
-  <link rel="stylesheet" href="/static/area.css?v=28">
+  <link rel="stylesheet" href="/static/workbench.css?v=28">
+  <link rel="stylesheet" href="/static/area.css?v=29">
 </head>
 <body class="area-page">
 <header class="wb-top">
@@ -98,6 +98,7 @@
   <div class="area-map-wrap">
     <button id="fold" class="fold" aria-controls="side" aria-expanded="true" aria-label="Hide the sidebar" title="Hide the sidebar"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button>
     <div id="map" aria-label="Map"></div>
+    <div class="pair" id="pair" role="status" aria-label="Comparing two spots" hidden></div>
     <div id="view3d" role="region" aria-label="3D view" hidden>
       <div class="bar3d"><button class="btn small" id="close3d">Back to the map</button><button class="btn small primary unscored" id="add-scores">Add radio scores</button><label class="scored"><input type="checkbox" id="scores3d" checked> Scores</label><label class="scored" title="The best and worst ten, numbered"><input type="checkbox" id="top-spots3d"> Top spots</label><label><input type="checkbox" id="sat3d"> Satellite photo</label><label><input type="checkbox" id="trails3d"> Trails and camps</label><label class="scored whole"><input type="checkbox" id="rated3d"> Roads by score</label><label><input type="checkbox" id="sota3d"> SOTA</label><label>Height <input type="range" id="tall3d" min="1" max="5" step="0.1" aria-label="How much to stretch the height"></label><button class="btn small" id="north3d">Start view</button><button class="btn small" id="open-stl" aria-expanded="false" aria-controls="stl" disabled>3D print</button></div>
       <p class="note3d" id="note3d" role="status"></p>
@@ -134,6 +135,7 @@
     <dt>Scroll</dt><dd>zoom in and out</dd>
     <dt>Hold the wheel, or right-drag</dt><dd>slide it sideways</dd>
     <dt>Arrow keys</dt><dd>slide it, or turn it with Shift. + and − zoom</dd>
+    <dt>Compare with another spot</dt><dd>on any spot's box: that spot is A, the next one you click is B, and both open together in HF Terrain Lab</dd>
     <dt>Click the land</dt><dd>see how high it is there, and its score if the map has scores</dd>
     <dt>Height slider</dt><dd>make the hills taller or flatter</dd>
     <dt>Start view</dt><dd>go back to where you began</dd>
@@ -148,7 +150,7 @@
   <div class="help-foot"><button class="btn primary" data-close>Got it</button></div>
 </dialog>
 <script src="/static/vendor/leaflet/leaflet.js"></script>
-<script src="/static/area.js?v=32"></script>
+<script src="/static/area.js?v=33"></script>
 <script src="/static/update.js?v=1"></script>
 </body>
 </html>

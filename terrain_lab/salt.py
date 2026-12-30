@@ -119,38 +119,86 @@ def salt_map(lat, lon, half_m):
     return m if m.any() else None
 
 
-def shore(places, most=10):
-    """The numbers of the places right beside salt water, most water first and spread out. places: arrays of latitudes and longitudes."""
+def _headings(m, y, x, degs, lam, far):
+    """Shares of salt water (headings, steps) along these headings from row y, column x of a CELL-sized map, for the first `far` steps."""
+    out = (np.arange(far) + .5) * lam / 4
+    a = np.radians(np.asarray(degs, float))[:, None, None]
+    off = np.linspace(-1, 1, 5)[None, None] * np.minimum(.5 * np.sqrt(lam * out), 120 * lam / 21.1)[None, :, None]
+    c = np.rint(x + (out[None, :, None] * np.sin(a) + off * np.cos(a)) / CELL).astype(int)
+    r = np.rint(y - (out[None, :, None] * np.cos(a) - off * np.sin(a)) / CELL).astype(int)
+    return m[np.clip(r, 0, m.shape[0] - 1), np.clip(c, 0, m.shape[1] - 1)].mean(2)
+
+
+def shore(places, degs=range(0, 360, 45), mhz=14.2, each=3, most=16):
+    """The numbers of the dry places closest behind salt water toward each heading, the best first and spread out.
+    places: arrays of latitudes and longitudes. As in POTA Terrain, what is close counts most: 1 / sqrt(distance + 5 m)."""
     lat, lon = (np.asarray(v, float) for v in places)
+    lam = 299.792458 / mhz
+    far = math.ceil(800 / (lam / 4))                       # 800 m tell which places are worth the full sum
+    weight = 1 / np.sqrt((np.arange(far) + .5) * lam / 4 + 5)
     tiles = {}
     for i, k in enumerate(zip(np.rint(lat * 9).astype(int), np.rint(lon * 9).astype(int))):
         tiles.setdefault(k, []).append(i)
-    found = []
     use = sorted(tiles.items(), key=lambda q: -len(q[1]))[:16]      # each tile's water is one read
     with ThreadPoolExecutor(6) as pool:
         water = list(pool.map(lambda q: _joined(*q[0]), use))
+    near = []                                              # (water around it, place), from the coarse map
     for (_, some), j in zip(use, water):
         if j is None:
             continue
         wide, la, lo = j
-        n = 8                                              # cells of WIDE meters each way: how much of the land around is water
-        sums = np.pad(np.pad(wide, n).astype(np.int32).cumsum(0).cumsum(1), ((1, 0), (1, 0)))
         r = np.clip(np.rint((la[0] - lat[some]) / (la[0] - la[1])).astype(int), 0, len(la) - 1)
         c = np.clip(np.rint((lon[some] - lo[0]) / (lo[1] - lo[0])).astype(int), 0, len(lo) - 1)
-        close = _grow(_grow(wide))
-        for _ in range(4):
-            wide = _shrink(wide)
-        close &= ~wide                                     # out in the water is no place to stand
+        n = 8                                              # cells of WIDE meters each way
+        sums = np.pad(np.pad(wide, n).astype(np.int32).cumsum(0).cumsum(1), ((1, 0), (1, 0)))
         s = 2 * n + 1
-        water = sums[r + s, c + s] - sums[r, c + s] - sums[r + s, c] + sums[r, c]
-        found += [(int(v), i) for v, i, ok in zip(water, some, close[r, c]) if ok]
-    out = []
-    for _, i in sorted(found, reverse=True):
-        kx = math.cos(math.radians(lat[i]))
-        if all(math.hypot(lat[i] - lat[j], (lon[i] - lon[j]) * kx) * 111320 > 250 for j in out):
-            out.append(i)
-            if len(out) == most:
-                break
+        wet = sums[r + s, c + s] - sums[r, c + s] - sums[r + s, c] + sums[r, c]
+        near += [(int(w), i) for w, i, ok in zip(wet, some, _grow(_grow(wide))[r, c]) if ok]
+    if not near:
+        return []
+    # the fine map, one square of 1/30 degree at a time, the ones with the most places by the water first
+    squares = {}
+    for _, i in near:
+        squares.setdefault((math.floor(lat[i] * 30), math.floor(lon[i] * 30)), []).append(i)
+    squares = sorted(squares.items(), key=lambda q: -len(q[1]))[:24]
+
+    def look(square):
+        (a, o), some = square
+        la0, lo0 = (a + .5) / 30, (o + .5) / 30
+        m = salt_map(la0, lo0, 111320 / 60 + 950)
+        if m is None:
+            return []
+        mid, kx = m.shape[0] // 2, 111320 * math.cos(math.radians(la0))
+        some = np.array(some)
+        y, x = np.rint(mid - (lat[some] - la0) * 111320 / CELL).astype(int), np.rint(mid + (lon[some] - lo0) * kx / CELL).astype(int)
+        by = m.copy()
+        for _ in range(4):
+            by = _grow(by)
+        ok = np.flatnonzero(by[y, x] & ~m[y, x])           # on dry land, about 40 m from the water at most
+        ok = ok[np.linspace(0, len(ok) - 1, min(len(ok), 400)).astype(int)] if len(ok) else ok
+        return [(some[k], _headings(m, y[k], x[k], degs, lam, far) @ weight) for k in ok]
+
+    with ThreadPoolExecutor(6) as pool:
+        got = [q for part in pool.map(look, squares) for q in part]
+    if not got:
+        return []
+    worth, out = np.array([v for _, v in got]), []
+    spread = lambda i, among: all(math.hypot(lat[i] - lat[j], (lon[i] - lon[j]) * math.cos(math.radians(lat[i]))) * 111320 > 250 for j in among)
+    ranks = np.argsort(-worth, 0, kind="stable")
+    picks = []
+    for h in range(worth.shape[1]):                        # the best few for every heading, not near one another
+        mine = []
+        for k in ranks[:, h]:
+            i = int(got[k][0])
+            if spread(i, mine):
+                mine.append(i)
+                if len(mine) == each:
+                    break
+        picks.append(mine)
+    for q in range(each):                                  # every heading's first choice before anyone's second
+        for mine in picks:
+            if q < len(mine) and mine[q] not in out and len(out) < most:
+                out.append(mine[q])
     return out
 
 
@@ -198,7 +246,6 @@ def near(lat, lon, high_ft, band, mhz, targets, dipole):
         return None
     lam = 299.792458 / mhz
     size = lam / 21.1                                      # distances that matter grow with the wavelength; 1 on 20 m
-    out = (np.arange(N) + .5) * lam / 4
     m = salt_map(lat, lon, N * lam / 4 + 150 * size)
     if m is None:
         return None
@@ -209,11 +256,7 @@ def near(lat, lon, high_ft, band, mhz, targets, dipole):
         return None                                        # too far from the water, or out in it (a shore can be off by a few cells)
     if high_ft > 30 * size:
         return {"high": True}
-    a = np.radians(np.arange(0, 360, 10))[:, None, None]
-    off = np.linspace(-1, 1, 5)[None, None] * np.minimum(.5 * np.sqrt(lam * out), 120 * size)[None, :, None]
-    x = np.clip(np.rint(mid + (out[None, :, None] * np.sin(a) + off * np.cos(a)) / CELL).astype(int), 0, m.shape[1] - 1)
-    y = np.clip(np.rint(mid - (out[None, :, None] * np.cos(a) - off * np.sin(a)) / CELL).astype(int), 0, m.shape[0] - 1)
-    G = gain(m[y, x].mean(2), lam)
+    G = gain(_headings(m, mid, mid, range(0, 360, 10), lam, N), lam)
     five = [round(float(np.interp(5, ELEV, g)), 1) for g in G]
     if max(five) < HELP:
         return None

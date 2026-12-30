@@ -223,7 +223,8 @@ export async function open(box, d, o) {
     return { p, m, e, y0 };
   };
   const erase = (q) => { scene.remove(q.m); q.m.traverse((c) => { c.geometry?.dispose(); c.material?.dispose(); }); q.e.remove(); };
-  const pin = (p) => mark(p, p.kind || "", { bad: "#e0385c", road: "#f0a63a", trail: "#5ec8d8", low: "#e8edf1", sea: "#4f9fee" }[p.kind] || "#ffffff"), marks = o.pins.map(pin);
+  const pin = (p) => mark(p, p.kind || "", { bad: "#e0385c", road: "#f0a63a", trail: "#5ec8d8", low: "#e8edf1", sea: "#4f9fee", "ab ab-a": "#d38cff", "ab ab-b": "#5ec8d8" }[p.kind] || "#ffffff"), marks = o.pins.map(pin);
+  let two = [];                                            // the two spots being compared
   const drop = (p) => { if (here) { erase(here); marks.splice(marks.indexOf(here), 1); here = null; } if (p) marks.push(here = mark(p, "here", "#7dff9b")); redraw(); };
   // Which way the targets lie. One target gets a long level arrow on the best spot's pole, clear of the land under it; several get a short one each at the edge.
   const arrows = (pins, aims) => aims.map(({ deg, text, line }) => {
@@ -395,7 +396,7 @@ export async function open(box, d, o) {
     ray.setFromCamera(new T.Vector2((e.clientX - c.left) / c.width * 2 - 1, 1 - (e.clientY - c.top) / c.height * 2), cam);
     const hit = ray.intersectObject(ground)[0];
     if (!hit) return;
-    const near = marks.find((q) => q !== here && Math.hypot(q.m.position.x - hit.point.x, q.m.position.z - hit.point.z) < 1.4 * q.m.scale.x);
+    const near = marks.find((q) => q !== here && !two.includes(q) && Math.hypot(q.m.position.x - hit.point.x, q.m.position.z - hit.point.z) < 1.4 * q.m.scale.x);
     if (near) { drop(null); o.pick(near.p); return; }
     const x = hit.point.x / w + .5, y = hit.point.z / dep + .5, lat = B[3] - y * (B[3] - B[1]), lon = B[0] + x * (B[2] - B[0]);
     const [bw, bs, be, bn] = d.bounds, i = Math.floor((lon - bw) / (be - bw) * d.nx), j = Math.floor((bn - lat) / (bn - bs) * d.ny);
@@ -508,8 +509,8 @@ export async function open(box, d, o) {
     },
     target(to) {
       cells = to.cells; shade(); lay1(to.patches);
-      for (const q of marks.splice(0)) if (q !== here) erase(q);
-      marks.push(...to.pins.map(pin)); if (here) marks.push(here);
+      for (const q of marks.splice(0)) if (q !== here && !two.includes(q)) erase(q);
+      marks.push(...to.pins.map(pin)); marks.push(...two); if (here) marks.push(here);
       for (const a of aims) unaim(a);
       aims = arrows(to.pins, to.aims); height(ex);
     },
@@ -548,6 +549,7 @@ export async function open(box, d, o) {
       }
       scene.background = day; dome.intensity = on ? 2.5 : 2.1; redraw(); if (on) looked();
     },
+    pair(to) { for (const q of two) { erase(q); marks.splice(marks.indexOf(q), 1); } two = to.map(pin); marks.push(...two); redraw(); },      // A and B, the spots being compared
     unmark() { drop(); },                                   // takes the mark on the clicked place away
     say(text) { if (here) { here.e.textContent = text; here.wide = 0; redraw(); } },      // the label of the place last clicked
     /** Where the view is from, or put it back there. */

@@ -452,9 +452,11 @@ def salt_near(d, lat, lon):
 def shore(d, places):
     """The best of these places for a vertical beside salt water: {target, "" for all: [latitude, longitude, dB it's ahead of the dipole]}."""
     lat, lon = np.array(places).T
-    at = [(float(lat[i]), float(lon[i])) for i in salt.shore((lat, lon))]
+    w, s, e, n = d["bounds"]
+    T, _ = targets((s + n) / 2, (w + e) / 2, d["band"], [t["id"] for t in d["targets"] if t["id"] != cities.KEY])
+    at = [(float(lat[i]), float(lon[i])) for i in salt.shore((lat, lon), sorted({round(t["deg"] / 10) * 10 % 360 for t in T}), d["mhz"])]
     with ThreadPoolExecutor(5) as pool:
-        got = [(p, q["each"]) for p, q in zip(at, pool.map(lambda p: salt_near(d, *p), at)) if q and q.get("each")]
+        got = [(p, q["each"]) for p, q in zip(at, pool.map(lambda p: salt_near(d, *p), at)) if q and q.get("each") and q["ft"]]      # 0 ft: on the water's side of its edge
     out = {}
     for k in ["", *(t["id"] for t in d["targets"] if t["id"] != cities.KEY)] if got else []:
         up = lambda e, i: e[k][i] if k else sum(v[i] for v in e.values()) / len(e)

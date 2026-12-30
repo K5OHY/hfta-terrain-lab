@@ -8,7 +8,7 @@
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 28 28'%3E%3Crect width='28' height='28' rx='6' fill='%230e151c'/%3E%3Cpath d='M3 22 L10 13 L14 17 L19 9 L25 22 Z' fill='none' stroke='%23f0a63a' stroke-width='2.4' stroke-linejoin='round'/%3E%3C/svg%3E">
   <link rel="stylesheet" href="/static/vendor/leaflet/leaflet.css">
   <link rel="stylesheet" href="/static/style.css?v=21">
-  <link rel="stylesheet" href="/static/workbench.css?v=27">
+  <link rel="stylesheet" href="/static/workbench.css?v=28">
 </head>
 <body>
 <a class="skip-link" href="#results">Skip to results</a>
@@ -102,7 +102,7 @@
         <h3>Where your signal goes <button class="info" data-help="pattern"></button></h3>
         <div class="seg small" id="view" aria-label="Chart view"><button data-v="polar" class="on" title="Polar chart" data-adv="Polar">Side view</button><button data-v="rect" title="Rectangular chart" data-adv="Rectangular">Graph</button></div>
       </div>
-      <div class="legend"><span class="sw fill"></span>Your terrain <span class="sw flat"></span>If it were flat <span class="null-mark">⊗</span>Weak spot <span class="sw lowband"></span>Low angles <span id="pba-key" hidden><span class="sw pba"></span><span id="pba-text"></span> <button class="info" data-help="pba"></button></span> <span id="pin-legend"></span></div>
+      <div class="legend"><span class="sw fill"></span><span data-mine>Your terrain</span> <span class="sw flat"></span>If it were flat <span class="null-mark">⊗</span>Weak spot <span class="sw lowband"></span>Low angles <span id="pba-key" hidden><span class="sw pba"></span><span id="pba-text"></span> <button class="info" data-help="pba"></button></span> <span id="pin-legend"></span></div>
       <div class="cursor-read" id="angle-readout" aria-live="polite"></div>
       <div class="chart-wrap"><div id="pattern-chart" class="chart tall"></div><div class="chart-layer" id="pattern-layer" aria-hidden="true"><svg></svg></div></div>
       <div class="folds"><details class="how simple-only"><summary>How to read this</summary><p class="caption" id="pattern-plain"></p></details>
@@ -210,7 +210,7 @@
       <div class="card">
         <h3>Strong angles (lobes) <button class="info" data-help="lobes"></button></h3>
         <div class="lobes">
-          <div><div class="k"><span class="sw line"></span>Your terrain</div><ol id="lobes-terrain"></ol></div>
+          <div><div class="k"><span class="sw line"></span><span data-mine>Your terrain</span></div><ol id="lobes-terrain"></ol></div>
           <div><div class="k"><span class="sw flat"></span>Flat ground</div><ol id="lobes-flat"></ol></div>
         </div>
         <p class="caption">The angles above the horizon where your signal is strongest, low to high.</p>
@@ -219,7 +219,7 @@
         <h3>Signal strength at common angles</h3><p class="caption">Your land and flat ground, side by side. Rows marked ≈ are rougher estimates.</p>
         <table class="tbl" id="sel"><thead><tr>
           <th>Angle above horizon</th>
-          <th><span class="sw line"></span>Your terrain<span class="unit">dBi</span></th>
+          <th><span class="sw line"></span><span data-mine>Your terrain</span><span class="unit">dBi</span></th>
           <th><span class="sw flat"></span>Flat<span class="unit">dBi</span></th>
           <th>Difference<span class="unit">dB <button class="info" data-help="gaindiff"></button></span></th>
         </tr></thead><tbody></tbody></table>
@@ -245,6 +245,11 @@
     <div class="card hero">
       <h2 id="title">Reading your terrain…</h2>
       <p class="result-location" id="result-location"></p>
+      <div class="ab" id="ab" role="status" hidden>
+        <div class="ab-spots"><span><b class="ab-pin ab-a">A</b><span id="ab-a"></span></span><span><b class="ab-pin ab-b">B</b><span id="ab-b"></span></span><button type="button" class="linkbtn" id="ab-stop">Stop comparing</button></div>
+        <p class="ab-say" id="ab-say"></p><p class="caption" id="ab-sub"></p>
+        <p class="ab-rest">Below is spot B. In the charts, <b class="ab-a">A is purple</b> and <b class="ab-b">B is blue</b>.</p>
+      </div>
       <div class="answer" id="answer" role="status">
         <div class="k">The short answer <button class="info" data-help="answer"></button></div>
         <p class="answer-head" id="answer-head">Looking up the land around you…</p>
@@ -464,7 +469,7 @@
 <script src="/static/vendor/leaflet/leaflet.js"></script>
 <script src="/static/vendor/plotly.min.js"></script>
 <script src="/static/help.js?v=15"></script>
-<script src="/static/app.js?v=54"></script>
+<script src="/static/app.js?v=55"></script>
 <script src="/static/update.js?v=1"></script>
 </body>
 </html>

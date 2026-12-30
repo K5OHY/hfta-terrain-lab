@@ -725,9 +725,34 @@ function labLink(d, s, t) {
   const p = new URLSearchParams({ lat: s.lat, lon: s.lon, brg: t.deg, ant: "dipole", band: d.band, h: d.height_ft, region: t.id === "POP" ? "US" : t.id });
   return "/#" + p;
 }
-/** Ways to open a clicked spot in "One spot": all share one tab, and once a spot was opened, the next can be compared with it. */
-let opened = [];                                           // the last spots opened there, [lat, lon]
-try { opened = JSON.parse(sessionStorage.getItem("hfta.opened")) || []; } catch { /* private mode */ }
+/** Comparing two spots: press Compare on one (A, purple), click another (B, blue), and both open together in HF Terrain Lab, in the same colors. */
+let pair = null;                                           // {a, b: {lat, lon, d: its map, s: the spot} or null}
+const samePair = (p, q) => !!p && !!q && p.lat === q.lat && p.lon === q.lon, pairPins = L.layerGroup().addTo(map);
+const spotUrl = ({ d, s, lat, lon }) => { const t = d.targets?.find((q) => q.id === to) || d.targets?.[0]; return s.each && t ? labLink(d, { lat, lon }, t) : "/#" + new URLSearchParams({ lat, lon }); };
+const spotDb = ({ s }) => (s.each && Number.isFinite(score(s)) ? `${sign(score(s))} dB` : "");
+const pairUrl = () => `${spotUrl(pair.b)}&a=${pair.a.lat},${pair.a.lon}`;
+const pairBadge = (n) => el("b", `ab-pin ab-${n.toLowerCase()}`, n);
+function pairGo(small) { const a = el("a", "btn primary" + (small ? " small" : ""), "Compare A and B"); a.href = pairUrl(); a.target = "_blank"; a.title = "Opens a new HF Terrain Lab tab with both spots"; return a; }
+function pairDraw() {
+  const bar = $("pair"), spots = pair ? [["A", pair.a], ["B", pair.b]].filter((q) => q[1]) : [];
+  bar.hidden = !pair; pairPins.clearLayers();
+  for (const [n, q] of spots) L.marker([q.lat, q.lon], { interactive: false, zIndexOffset: 1200, icon: L.divIcon({ className: "", html: pairBadge(n).outerHTML, iconSize: [24, 24] }) }).addTo(pairPins);
+  const [w, south, e, n3] = current?.bounds || [0, 0, 0, 0];         // the other spot can be on another map
+  view3d?.pair(spots.filter(([, q]) => q.lat >= south && q.lat <= n3 && q.lon >= w && q.lon <= e).map(([n, q]) => ({ lat: q.lat, lon: q.lon, kind: `ab ab-${n.toLowerCase()}`, text: `${n}  ${spotDb(q)}`.trim() })));
+  document.querySelectorAll(".open-spot").forEach((e) => e.redo?.());
+  if (!pair) return;
+  const say = (n, q) => { const e = el("span", "pair-spot"); e.append(pairBadge(n), el("span", "", q ? spotDb(q) || `${q.lat}, ${q.lon}` : "Click your second spot")); if (!q) e.classList.add("next"); return e; };
+  const x = el("button", "pair-x", "×"); x.type = "button"; x.title = "Stop comparing (Esc)"; x.setAttribute("aria-label", "Stop comparing"); x.onclick = pairStop;
+  bar.replaceChildren(say("A", pair.a), say("B", pair.b), ...(pair.b ? [pairGo()] : []), x);
+}
+function pairStop() { pair = null; pairDraw(); }
+/** A card is on show: while comparing, its spot is B. */
+function pairSeen(card) {
+  const q = card?.querySelector?.(".open-spot")?.spot;
+  if (!q || !pair || samePair(q, pair.a) || samePair(q, pair.b)) return;
+  pair.b = q; view3d?.unmark(); pairDraw();
+}
+map.on("popupopen", (e) => pairSeen(e.popup.getElement()));
 /** Copy GPS and Google Maps for a place. */
 function gpsLinks(s) {
   const to3 = el("div", "spot-links"), maps = el("a", "", "Google Maps"), copy = el("button", "", "Copy GPS"), gps = `${(+s.lat).toFixed(5)}, ${(+s.lon).toFixed(5)}`;
@@ -739,18 +764,17 @@ function gpsLinks(s) {
 function openSpot(d, s) {
   const e = el("div", "open-spot");
   e.append(gpsLinks(s));
-  const here = [+(+s.lat).toFixed(5), +(+s.lon).toFixed(5)], before = opened.filter((p) => p.join() !== here.join()).slice(-3);
-  const t = d.targets?.find((q) => q.id === to) || d.targets?.[0], url = s.each && t ? labLink(d, s, t) : "/#" + new URLSearchParams({ lat: here[0], lon: here[1] });
-  const link = (text, vs, main) => {
-    const a = el("a", "btn small" + (main ? " primary" : ""), text);
-    a.href = url + (vs.length ? "&vs=" + vs.map((p) => p.join()).join(";") : ""); a.target = "one-spot";
-    a.onclick = () => {
-      opened = [...vs, here]; try { sessionStorage.setItem("hfta.opened", JSON.stringify(opened)); } catch { /* private mode */ }
-    };
-    return a;
+  const here = { d, s, lat: +(+s.lat).toFixed(5), lon: +(+s.lon).toFixed(5) };
+  e.spot = here;
+  const row = el("div", "open-row"); e.append(row);
+  e.redo = () => {
+    const a = pair && samePair(here, pair.a), b = pair && samePair(here, pair.b), open = el("a", "btn small" + (pair ? "" : " primary"), "Open in HF Terrain Lab");
+    open.href = spotUrl(here); open.target = "_blank";
+    const add = el("button", "btn small", "Compare with another spot"); add.type = "button";
+    add.onclick = () => { pair = { a: here, b: null }; view3d?.unmark(); pairDraw(); };
+    row.replaceChildren(...(a ? [pairBadge("A"), el("span", "", "This is spot A. Now click another spot.")] : b ? [pairBadge("B"), pairGo(true)] : [open, add]));
   };
-  if (before.length) e.append(link(before.length > 1 ? `Compare with your last ${before.length} spots` : "Compare with your last spot", before, true));
-  e.append(link(before.length ? "Open on its own" : "Open in HF Terrain Lab", [], !before.length));
+  e.redo();
   return e;
 }
 const off = (s) => (s.off_db ? ` ±${s.off_db}` : "");
@@ -1176,7 +1200,7 @@ async function choose(k) {
   let cells = d.cells, note = "";
   try { cells = await cellsFor(d, k); } catch (e) { note = e.message; }
   if (no !== picking || d !== current) return;
-  to = k; $("to").value = $("to3d").value = k;
+  to = k; $("to").value = $("to3d").value = k; if (pair) pairDraw();
   $("to-note").hidden = !note; $("to-note").textContent = note;
   shown = cells; if (sharp) sharp.draw(); if (!patch) paint({ ...d, cells });
   if (rated) rate(d); else lists(d);
@@ -1320,6 +1344,7 @@ function info3d(e) {
   last3d = null; if (e) print3d(false);
   const x = el("button", "shut", "×"); x.type = "button"; x.title = "Close (Esc)"; x.setAttribute("aria-label", "Close"); x.onclick = shut3d;
   $("info3d").hidden = !e; $("info3d").replaceChildren(...(e ? [x, e] : []));
+  if (e) pairSeen(e);
 }
 /** Closes the card in the 3D view, and takes the green marker of the clicked spot away. */
 function shut3d() { asking++; info3d(); view3d?.unmark(); }
@@ -1376,8 +1401,8 @@ map.on("click", (e) => {                                   // the same on the fl
   if (!d || mode || !outline.getBounds().contains(e.latlng)) return;
   const p = L.popup({ minWidth: 230 }).setLatLng(e.latlng).openOn(map);
   const { lat, lng } = e.latlng;
-  if (bare(d)) { p.setContent("Reading the height…"); api(`/api/elevation?lat=${lat}&lon=${lng}`).then((q) => p.setContent(heightCard(d, lat, lng, q.m)), (x) => p.setContent(x.message)); return; }
-  askSpot(d, lat, lng, (c) => p.setContent(c));
+  if (bare(d)) { p.setContent("Reading the height…"); api(`/api/elevation?lat=${lat}&lon=${lng}`).then((q) => { const c = heightCard(d, lat, lng, q.m); p.setContent(c); pairSeen(c); }, (x) => p.setContent(x.message)); return; }
+  askSpot(d, lat, lng, (c) => { p.setContent(c); pairSeen(c); });
 });
 $("open3d").onclick = async () => {
   const d = current, no = ++opening;
@@ -1386,10 +1411,11 @@ $("open3d").onclick = async () => {
   $("note3d").textContent = "Building the 3D view…";
   $("scores3d").checked = land; $("sat3d").checked = false;
   try {
-    const m = await import("/static/area3d.js?v=18");
+    const m = await import("/static/area3d.js?v=19");
     const v = await m.open($("view3d"), d, { color, sota: SOTA, looked: (...seen) => sharp?.look(...seen), ...look3(d, shown), keep: $("comp"), turn: turned, label: (q) => (bare(d) ? `${Math.round(q.m * 3.28084).toLocaleString()} ft` : q.db === null ? "Working…" : `About ${sign(q.db)} dB`), pick: (q) => { if (q.spot) { asking++; info3d(popup(d, q.spot, q.title)); last3d = { s: q.spot, title: q.title }; } else if (q.summit) { asking++; info3d(summitCard(d, q.summit, null)); } else if (q.sea) seaCard(d, q.sea, (e, s) => { info3d(e); last3d = s && { s, title: e.firstChild.textContent }; }); else { last3d = null; ask3d(d, q); } } });
     if (no !== opening) { v.free(); return; }
     view3d = v;
+    if (pair) pairDraw();
     if (patch) v.finer(patch);
     globe(d);
     $("open-stl").disabled = false;
@@ -1422,7 +1448,7 @@ async function photo3d() {
   try { await view3d.satellite($("sat3d").checked); $("note3d").textContent = $("sat3d").checked ? "Imagery © Esri, Maxar, Earthstar Geographics" : moves(); }
   catch { $("sat3d").checked = false; $("note3d").textContent = "The satellite photo couldn't be loaded."; }
 }
-document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !$("view3d").hidden && !document.querySelector("dialog[open]")) { if ($("info3d").hidden) close3d(); else shut3d(); } });
+document.addEventListener("keydown", (e) => { if (e.key === "Escape" && pair && !mode && !document.querySelector("dialog[open]")) pairStop(); else if (e.key === "Escape" && !$("view3d").hidden && !document.querySelector("dialog[open]")) { if ($("info3d").hidden) close3d(); else shut3d(); } });
 
 /** Back to picking land, with nothing picked. */
 function fresh() { close3d(); map.closePopup(); current = null; showTrails(false); showRated(false); showSummits(false); clear(); setPlace([], null); fail(); show("setup"); if (mode) draw(mode); else landSay(); times(null); $("plan").textContent = ""; $("go").disabled = true; }
