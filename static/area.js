@@ -1366,8 +1366,9 @@ function close3d() {
   view3d = null;
   $("view3d").hidden = true;
   $("open3d").disabled = false;
-  $("open-stl").disabled = true;
+  $("open-stl").disabled = $("open-puzzle").disabled = true;
   print3d(false);
+  if ($("puzzle").open) $("puzzle").close();
   info3d();
   if (patch) sharp?.draw();
   sharpLook();                                             // what the flat map shows is in view again
@@ -1379,7 +1380,7 @@ async function print3d(on) {
   const v = view3d, d = current;
   if (on && v) {
     try {
-      const m = await import("/static/stl.js?v=2");
+      const m = await import("/static/stl.js?v=3");
       if (v !== view3d) return;
       asking++; info3d();
       const name = titleOf(d);
@@ -1395,6 +1396,22 @@ async function print3d(on) {
 }
 $("open-stl").onclick = () => print3d($("stl").hidden);
 $("get-stl").onclick = async () => { if (!view3d) await $("open3d").onclick(); print3d(true); };
+/** The puzzle maker, over the whole page. */
+let puzzle = null;
+async function puzzle3d() {
+  const v = view3d, d = current, box = $("puzzle");
+  if (!v || box.open) return;
+  print3d(false); asking++; info3d();
+  box.replaceChildren(el("p", "", "Opening…")); box.showModal();
+  try {
+    const m = await import("/static/puzzle.js?v=1"), name = titleOf(d);
+    if (v !== view3d || !box.open) return;
+    puzzle = m.open(box, { ...v.land(), name, credit: "K5OHY HF Terrain Lab", file: name.normalize("NFD").replace(/[^\w]+/g, "-").toLowerCase() }, { get: () => store.get("puzzle"), set: (x) => store.set("puzzle", x) }, () => box.close());
+  } catch (e) { console.error(e); if (box.open) box.close(); alertLine("The puzzle maker couldn't be opened."); }
+}
+$("puzzle").onclose = () => { puzzle?.free(); puzzle = null; };
+$("open-puzzle").onclick = puzzle3d;
+$("get-puzzle").onclick = async () => { if (!view3d) await $("open3d").onclick(); puzzle3d(); };
 /** Score a place someone clicked and hand its details to show(element, spot), first a note that it's being worked out. */
 async function askSpot(d, lat, lon, show, title = "This spot") {
   const no = ++asking, wait = el("div");
@@ -1430,7 +1447,7 @@ $("open3d").onclick = async () => {
     if (pair) pairDraw();
     if (patch) v.finer(patch);
     globe(d);
-    $("open-stl").disabled = false;
+    $("open-stl").disabled = $("open-puzzle").disabled = false;
     $("tall3d").value = v.auto;
     if (again3) { $("tall3d").value = again3.tall; v.height(again3.tall); v.eye(again3); if (again3.look) v.look(...again3.look); again3 = null; }
     if (!land) v.scores(false);

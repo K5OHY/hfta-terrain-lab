@@ -8,6 +8,7 @@ HF Terrain Lab's own code is under the MIT License ([LICENSE](LICENSE)). These p
 | --- | --- | --- |
 | Leaflet 1.9.4 (Vladimir Agafonkin, CloudMade) | `static/vendor/leaflet/` | BSD 2-Clause; notice kept in `leaflet.js` |
 | three.js r180 with its OrbitControls and wide lines (three.js authors) | `static/vendor/three/` | MIT, [three-LICENSE.txt](static/vendor/three/three-LICENSE.txt) |
+| Manifold 4.0.0 (The Manifold Authors) | `static/vendor/manifold/` | Apache-2.0, [LICENSE](static/vendor/manifold/LICENSE) |
 | Plotly.js 4.2.0 (Plotly, Inc.) | `static/vendor/plotly.min.js` | MIT; notice kept in the file |
 | Inter typeface (The Inter Project Authors) | `static/vendor/fonts/inter-*.woff2` | SIL Open Font License 1.1, [Inter-OFL.txt](static/vendor/fonts/Inter-OFL.txt) |
 | IBM Plex Mono typeface (IBM Corp.) | `static/vendor/fonts/ibm-plex-mono-*.woff2` | SIL Open Font License 1.1, [IBM-Plex-Mono-OFL.txt](static/vendor/fonts/IBM-Plex-Mono-OFL.txt) |

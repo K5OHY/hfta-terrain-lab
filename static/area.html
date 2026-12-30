@@ -9,7 +9,7 @@
   <link rel="stylesheet" href="/static/vendor/leaflet/leaflet.css">
   <link rel="stylesheet" href="/static/style.css?v=21">
   <link rel="stylesheet" href="/static/workbench.css?v=28">
-  <link rel="stylesheet" href="/static/area.css?v=30">
+  <link rel="stylesheet" href="/static/area.css?v=31">
 </head>
 <body class="area-page">
 <header class="wb-top">
@@ -86,7 +86,7 @@
         <p class="caption" id="res-sub"></p>
         <div class="tally scored made"><div><b id="res-time"></b><span>time</span></div><div><b id="res-calcs"></b><span>calculations</span></div></div>
         <dl class="used scored made" id="used"></dl>
-        <div class="row-inline wrap"><button class="btn small scored" id="csv">Spots as a spreadsheet</button><button class="btn small scored" id="gpx">Spots for a GPS (GPX)</button><button class="btn small" id="get-stl">3D print it (STL)</button></div>
+        <div class="row-inline wrap"><button class="btn small scored" id="csv">Spots as a spreadsheet</button><button class="btn small scored" id="gpx">Spots for a GPS (GPX)</button><button class="btn small" id="get-stl">3D print it (STL)</button><button class="btn small" id="get-puzzle">Make a puzzle</button></div>
         <p class="caption scored">Scores are for a horizontal antenna, not a vertical: dB compared with the same antenna over flat ground, averaged over the places you picked. They look at the land only.</p>
         <p class="caption" id="credit"></p></details>
     </section>
@@ -100,7 +100,7 @@
     <div id="map" aria-label="Map"></div>
     <div class="pair" id="pair" role="status" aria-label="Comparing two spots" hidden></div>
     <div id="view3d" role="region" aria-label="3D view" hidden>
-      <div class="bar3d"><button class="btn small" id="close3d">Back to the map</button><button class="btn small primary unscored" id="add-scores">Add radio scores</button><label class="scored"><input type="checkbox" id="scores3d" checked> Scores</label><label class="scored" title="The best and worst ten, numbered"><input type="checkbox" id="top-spots3d"> Top spots</label><label><input type="checkbox" id="sat3d"> Satellite photo</label><label><input type="checkbox" id="trails3d"> Trails and camps</label><label class="scored whole"><input type="checkbox" id="rated3d"> Roads by score</label><label><input type="checkbox" id="sota3d"> SOTA</label><label>Height <input type="range" id="tall3d" min="1" max="5" step="0.1" aria-label="How much to stretch the height"></label><button class="btn small" id="north3d">Start view</button><button class="btn small" id="open-stl" aria-expanded="false" aria-controls="stl" disabled>3D print</button></div>
+      <div class="bar3d"><button class="btn small" id="close3d">Back to the map</button><button class="btn small primary unscored" id="add-scores">Add radio scores</button><label class="scored"><input type="checkbox" id="scores3d" checked> Scores</label><label class="scored" title="The best and worst ten, numbered"><input type="checkbox" id="top-spots3d"> Top spots</label><label><input type="checkbox" id="sat3d"> Satellite photo</label><label><input type="checkbox" id="trails3d"> Trails and camps</label><label class="scored whole"><input type="checkbox" id="rated3d"> Roads by score</label><label><input type="checkbox" id="sota3d"> SOTA</label><label>Height <input type="range" id="tall3d" min="1" max="5" step="0.1" aria-label="How much to stretch the height"></label><button class="btn small" id="north3d">Start view</button><button class="btn small" id="open-stl" aria-expanded="false" aria-controls="stl" disabled>3D print</button><button class="btn small" id="open-puzzle" disabled>Puzzle</button></div>
       <p class="note3d" id="note3d" role="status"></p>
       <div class="info3d" id="info3d" hidden></div>
       <div class="comp" id="comp"><div class="globe" id="globe"><canvas id="world" width="520" height="520" role="img" aria-label="World map centered on this area. A straight line from the middle is the true heading to a place."></canvas><svg id="ways3d" viewBox="-130 -130 260 260" aria-hidden="true"></svg></div>
@@ -110,6 +110,8 @@
     <div class="ramp-key" id="key" hidden><span>Hurts</span><i></i><span>Helps</span><small><b>−12 dB</b><b>0</b><b>+7 dB</b></small><label class="sharp-row" id="sharp-row" hidden><input type="checkbox" id="sharpen"> Sharpen as you zoom in</label><p class="sharp-say" id="sharp-say" role="status" hidden></p></div>
   </div>
 </main>
+
+<dialog id="puzzle" class="puzzle" aria-label="Make a puzzle"></dialog>
 
 <dialog id="hello" class="help-box" aria-labelledby="hello-title">
   <button class="iconbtn" data-close aria-label="Close"><svg viewBox="0 0 24 24" class="ico"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
@@ -145,12 +147,12 @@
   <p>Scores are in dB, compared with the same antenna over flat ground. +3 dB is like doubling your power. They are for horizontal antennas, like a dipole.</p>
   <p>On a big map the scored spots are far apart. Zoom in, and the app works out finer colors there. They are saved with the map.</p>
   <h3>More to turn on</h3>
-  <p>The boxes above the 3D map add the satellite photo, trails and camps, and SOTA summits. <b>3D print</b> saves the land as a file for a 3D printer.</p>
+  <p>The boxes above the 3D map add the satellite photo, trails and camps, and SOTA summits. <b>3D print</b> saves the land as a file for a 3D printer, and <b>Puzzle</b> cuts it into pieces you can print and put together.</p>
   <p class="caption">Finished maps are kept under Your saved maps in the sidebar. You need an internet connection to make one.</p>
   <div class="help-foot"><button class="btn primary" data-close>Got it</button></div>
 </dialog>
 <script src="/static/vendor/leaflet/leaflet.js"></script>
-<script src="/static/area.js?v=34"></script>
+<script src="/static/area.js?v=35"></script>
 <script src="/static/update.js?v=1"></script>
 </body>
 </html>

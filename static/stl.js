@@ -41,7 +41,7 @@ export function solid(n, size, top, title) {
 }
 
 /** The square of land to print, as fractions of the view, which it can reach beyond: the park with some ground around it, or the middle of the view. */
-function frame(land) {
+export function frame(land) {
   const e = land.outline && extent(land), [x0, y0, x1, y1] = e || [.5, .5, .5, .5];
   const side = e ? Math.max((x1 - x0) * land.wide, (y1 - y0) * land.deep) * (1 + 2 * EDGE) : Math.min(land.wide, land.deep);
   const x = (x0 + x1) / 2, y = (y0 + y1) / 2, w = side / land.wide / 2, h = side / land.deep / 2;
