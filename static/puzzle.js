@@ -2,6 +2,7 @@
 import * as T from "./vendor/three/three.module.min.js";
 import { OrbitControls } from "./vendor/three/OrbitControls.js";
 import { FLOOR, grid, plates, stl, threemf } from "./puzzle-cut.js?v=2";
+import { coarser } from "./scan.js?v=1";
 import { frame } from "./stl.js?v=3";
 
 const POINTS = 601, CELL = .35;                            // heights asked for along a side; mm between them on the print, at the finest
@@ -144,7 +145,12 @@ export function open(box, land, kept, close, type) {
       if (box[0] >= s || box[1] >= s || box[2] <= 0 || box[3] <= 0) continue;
       if (q.m2 * (s / field.side) ** 2 < HOUSE) { left++; continue; }
       const to = (x) => Math.max(0, Math.min(n, Math.round(x / s * n))), feet = l.map(([x, y]) => z[to(s - y) * (n + 1) + to(x)]), low = Math.min(...feet), mid = feet.reduce((a, b) => a + b, 0) / feet.length;
-      out.push({ rings, box, low: Math.max(1, low - 1), top: Math.max(Math.max(...feet) + RISE, mid + q.h * k) });
+      const b = { rings, box, low: Math.max(1, low - 1), top: Math.max(Math.max(...feet) + RISE, mid + q.h * k) };
+      if (q.roof) {
+        const at = (la, lo) => { const [x, y] = land.frac(la, lo); return [(x - x0) / (x1 - x0) * s, s - (y - y0) / (y1 - y0) * s]; }, [a, d] = at(q.roof.north, q.roof.west), [c, e] = at(q.roof.south, q.roof.east), r = coarser(q.roof, Math.max(1, .3 / ((c - a) / (q.roof.nx - 1))));
+        b.roof = { nx: r.nx, ny: r.ny, x0: a, y0: e, x1: c, y1: d, z: r.h.map((h) => Math.max(b.low + .3, mid + h * k)) };
+      }
+      out.push(b);
     }
     return out;
   }

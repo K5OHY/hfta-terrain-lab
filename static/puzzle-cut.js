@@ -117,10 +117,22 @@ export function bands(top, colors) {
   return Array.from({ length: colors - 1 }, (_, i) => Math.round((FLOOR + (top - FLOOR) * (i + 1) / colors) / STEP) * STEP);
 }
 
-/** Buildings over a piece's ground as one solid. list: land.houses, [{rings, box: [x0, y0, x1, y1], low, top}], sunk a little into the land. Outlines go counterclockwise and holes clockwise. */
+/** A block with a shaped top: a building's roof, standing at `low`. */
+function lump(M, { nx, ny, x0, y0, x1, y1, z }, low) {
+  const n = nx * ny, v = new Float32Array(n * 6), f = []; let k = 0;
+  for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++, k += 3) { const x = x0 + (x1 - x0) * i / (nx - 1), y = y1 - (y1 - y0) * j / (ny - 1); v.set([x, y, z[j * nx + i]], k); v.set([x, y, low], k + n * 3); }
+  const wall = (p, q) => f.push(q, p, p + n, q, p + n, q + n);
+  for (let j = 0; j < ny - 1; j++) for (let i = 0; i < nx - 1; i++) { const a = j * nx + i, c = a + nx; f.push(a, c, c + 1, a, c + 1, a + 1, a + n, c + 1 + n, c + n, a + n, a + 1 + n, c + 1 + n); }
+  for (let j = 0; j < ny - 1; j++) { wall(j * nx, (j + 1) * nx); wall((j + 2) * nx - 1, (j + 1) * nx - 1); }
+  for (let i = 0; i < nx - 1; i++) { wall((ny - 1) * nx + i, (ny - 1) * nx + i + 1); wall(i + 1, i); }
+  return new M.Manifold(new M.Mesh({ numProp: 3, vertProperties: v, triVerts: new Uint32Array(f) }));
+}
+
+/** Buildings over a piece's ground as one solid. list: land.houses, [{rings, box: [x0, y0, x1, y1], low, top, roof: {nx, ny, x0, y0, x1, y1, z} with heights from the north-west, if it isn't flat}], sunk a little into the land. Outlines go counterclockwise and holes clockwise. */
 function town(M, list, { min, max }) {
+  const post = (q, more = 0) => new M.CrossSection(q.rings.map((r, i) => ((area(r) > 0) === !i ? r : [...r].reverse()))).extrude(q.top - q.low + more).translate([0, 0, q.low]);
   const mine = list.filter((q) => q.box[0] < max[0] && q.box[2] > min[0] && q.box[1] < max[1] && q.box[3] > min[1]);
-  return mine.length ? M.Manifold.union(mine.map((q) => new M.CrossSection(q.rings.map((r, i) => ((area(r) > 0) === !i ? r : [...r].reverse()))).extrude(q.top - q.low).translate([0, 0, q.low]))) : null;
+  return mine.length ? M.Manifold.union(mine.map((q) => (q.roof ? post(q, 1).intersect(lump(M, q.roof, q.low)) : post(q)))) : null;
 }
 
 /** Jigsaw pieces of the land, or all of it as one with 1 row and column. Buildings, if land has any, get the last color. o: {rows, cols, seed, gap, numbers, colors, share: [i, of] to cut only every so many}. Calls got(piece) for each: {name, row, col, x, y: its middle, box, parts: [{v, f, color}], use: mm3 of plastic}. */

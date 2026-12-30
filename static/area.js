@@ -975,7 +975,16 @@ async function showHouses(on) {
       houses = { id: d.id, list, credit: m.CREDIT };
     } catch (e) { console.error(e); if (no === houseNo) { $("houses3d").checked = false; say(e.message); } return; }
   }
-  if (view3d) { if (houses.list.length) tallTo(1); view3d.buildings(houses.list); }      // hills stretched 4 times would make towers of the houses
+  if (!view3d) return;
+  if (houses.list.length) tallTo(1); view3d.buildings(houses.list);      // hills stretched 4 times would make towers of the houses
+  if (houses.list.length && houses.scan === undefined) {                 // the real roofs come after the plain blocks, where the US has been scanned
+    const { ground } = view3d.land(), h = houses;
+    try {
+      const m = await import("/static/scan.js?v=1"), s = m.fits(d.bounds) ? await m.load(d.bounds, ground, (k) => { if (no === houseNo) say(`Getting real roof shapes… ${Math.round(k * 100)}%`); }) : null;
+      if (no !== houseNo || current !== d || houses !== h) return;
+      h.scan = !!s; if (s) { h.list = m.raise(h.list, s, ground).list; h.credit = `${m.CREDIT} (${s.year}). ${h.credit}`; view3d?.buildings(h.list); }
+    } catch (e) { console.error(e); if (no !== houseNo) return; }        // the blocks do without
+  }
   say(houses.list.length ? `${houses.list.length.toLocaleString()} buildings. ${houses.credit}.` : "No buildings are mapped here.");
 }
 $("houses3d").onchange = () => showHouses($("houses3d").checked);
