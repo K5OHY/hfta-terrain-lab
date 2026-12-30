@@ -440,6 +440,8 @@ button.tag3d { cursor: pointer; }
 .pz-get .btn { min-height: 44px; display: flex; align-items: center; justify-content: center; gap: 8px; }
 .pz-get i { width: 14px; height: 14px; border-radius: 50%; border: 1px solid #0006; }
 .pz-get small { color: var(--muted); }
+.pz-get .pz-lost { grid-column: 1 / -1; margin: 4px 0 0; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; color: var(--muted); font-size: 13px; line-height: 1.45; }
+.pz-lost b { color: var(--text); }
 .pz-apart, .pz-say, .pz-one, .pz-mix { position: absolute; z-index: 2; }
 .pz-apart { left: 50%; bottom: 16px; transform: translateX(-50%); display: flex; align-items: center; gap: 10px; padding: 9px 16px; border: 1px solid var(--line); border-radius: 8px; background: rgba(14, 21, 28, .9); font-size: 13px; }
 .pz-say { left: 50%; top: 42%; transform: translate(-50%, -50%); margin: 0; padding: 12px 18px; border-radius: 8px; background: rgba(14, 21, 28, .92); font-size: 15px; text-align: center; }

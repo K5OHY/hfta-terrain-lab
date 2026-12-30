@@ -99,7 +99,7 @@ export function open(box, land, kept, close, type) {
   const seed = el("input", { type: "number", min: 1, max: 9999, step: 1 }); seed.onchange = () => { o.seed = Math.max(1, Math.min(9999, Math.round(+seed.value) || 1)); face(); again(); };
   const apart = el("input", { type: "range", min: 0, max: 1, step: .01, value: .4 }); apart.oninput = () => scene.apart(+apart.value);
   const head = el("h2"), hard = group("How hard", level), under = el("label", {}, "Numbers underneath", nums);
-  const jig = [el("label", {}, "Gap between pieces", gap), el("label", {}, "Tray", trays), el("label", {}, "Puzzle number", seed)], tallRow = el("label", {}, "Stretch hills", hills, much);
+  const jig = [el("label", {}, "Gap between pieces", gap), el("label", {}, "Tray", trays), el("label", { title: "The same number and settings cut the same pieces again, in case one gets lost. It's in the file's name." }, "Puzzle number", seed)], tallRow = el("label", {}, "Stretch hills", hills, much);
   const back = el("button", { type: "button", className: "btn small", textContent: "Back to the 3D map" }); back.onclick = close;
   const side = el("div", { className: "pz-side" }, back, head, group("Type", kinds), hard, group("Size", sizes), group("Colors", colors, inks),
     el("details", { className: "pz-more" }, el("summary", { textContent: "More options" }), tallRow, under, ...jig, el("label", {}, "Printer bed", beds)), sum, ends);
@@ -177,11 +177,11 @@ export function open(box, land, kept, close, type) {
   }
   const rest = () => { for (const w of workers) w.terminate(); workers = []; };      // gives their memory back
 
-  const title = `${land.name}, ${land.credit}`;
   const save = async (button, plate, name, color) => {
     const words = button.firstChild.textContent; button.disabled = true; button.firstChild.textContent = "Making the file…";
     await new Promise((r) => setTimeout(r, 30));
     try {
+      const title = `${land.name}${o.kind === "jigsaw" ? `, puzzle ${o.seed}` : ""}, ${land.credit}`;
       const a = el("a", { href: URL.createObjectURL(new Blob([color ? await threemf(plate, title, theInks()) : stl(plate, title)], { type: color ? "model/3mf" : "model/stl" })), download: `${land.file}-${name}.${color ? "3mf" : "stl"}` });
       document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 60000);
     } catch (e) { console.error(e); say.hidden = false; say.textContent = "The file couldn't be made. Try a smaller size."; }
@@ -198,8 +198,8 @@ export function open(box, land, kept, close, type) {
     ends.replaceChildren(...list.map((plate, i) => {
       const t = plate[0].piece.tray, what = list.length === 1 ? (o.kind === "one" ? "Download print" : "Download puzzle") : t ? "Download tray" : `Download plate ${i + 1}`, b = el("button", { type: "button", className: "btn primary" }, el("span", { textContent: what }));
       if (lay && color) { const dot = el("i"); dot.style.background = theInks()[plate[0].piece.parts[0].color]; b.append(dot); }
-      b.onclick = () => save(b, plate, `${lay ? "layers" : o.kind === "one" ? "print" : `puzzle-${mine.length}`}-${o.size}mm${t ? "-tray" : list.length > 1 ? `-plate-${i + 1}` : ""}`, color && !t); return b;
-    }), el("small", { textContent: color ? "3MF files for Bambu Studio and OrcaSlicer. No supports needed." : "STL files for any 3D printer. No supports needed." }));
+      b.onclick = () => save(b, plate, `${lay ? "layers" : o.kind === "one" ? "print" : `puzzle-${o.seed}-${mine.length}-pieces`}-${o.size}mm${lay ? "" : `-hills-${tall.toFixed(1)}x`}${t ? "-tray" : list.length > 1 ? `-plate-${i + 1}` : ""}`, color && !t); return b;
+    }), el("small", { textContent: color ? "3MF files for Bambu Studio and OrcaSlicer. No supports needed." : "STL files for any 3D printer. No supports needed." }), ...(o.kind === "jigsaw" ? [el("p", { className: "pz-lost" }, el("b", { textContent: `Puzzle number ${o.seed}.` }), " Lost a piece? Type this number under More options, with the same settings, to cut it again. It's in the file name too.")] : []));
   }
   /** The box of the piece someone clicked. */
   function chosen() {
