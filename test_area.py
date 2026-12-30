@@ -415,6 +415,22 @@ class SaltWater(unittest.TestCase):
         self.assertAlmostEqual(close["gain"][27], 0, places=1)
         self.assertGreater(close["each"]["AF"][0], 3)
 
+    def test_best_places_are_dry_and_face_the_target(self):
+        """An island 600 m across: toward the east its east shore comes first, toward the west its west shore, and never a place in the water."""
+        lat0, lon0, kx = 28.0, -97.0, 111320 * np.cos(np.radians(28))
+        def sea(lat, lon, half, cell):
+            n = round(half / cell)
+            y = (np.arange(n, -n - 1, -1) * cell + (lat - lat0) * 111320)[:, None]
+            x = np.arange(-n, n + 1) * cell + (lon - lon0) * kx
+            return (abs(x) > 300) | (abs(y) > 300), lat0 + y[:, 0] / 111320, lon0 + x / kx
+        x, y = (v.ravel() for v in np.meshgrid(np.arange(-500, 501, 40), np.arange(-200, 201, 40)))
+        with mock.patch.object(area.salt, "_joined", lambda a, o: sea(a / 9, o / 9, 25000, 30.0)), \
+                mock.patch.object(area.salt, "salt_map", lambda lat, lon, half: sea(lat, lon, half, 10.0)[0]):
+            got = {deg: area.salt.shore((lat0 + y / 111320, lon0 + x / kx), [deg], 14.2) for deg in (90, 270)}
+        self.assertTrue(all(abs(x[i]) <= 300 for v in got.values() for i in v))
+        self.assertGreater(x[got[90][0]], 240)
+        self.assertLess(x[got[270][0]], -240)
+
     def test_says_nothing_or_too_high(self):
         self.assertIsNone(self.near(lambda n: None))
         self.assertIsNone(self.near(self.shore(60)))

@@ -607,3 +607,17 @@ button.only:hover { background: #f0a63a24; }
 .update-box li { margin-bottom: 10px; }
 .update-box code { overflow-wrap: anywhere; }
 .update-box pre { margin: 8px 0 0; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); font-size: 12.5px; white-space: pre-wrap; overflow-wrap: anywhere; }
+
+/* Two spots compared: A is purple and B is blue, here and on the 3D maps */
+.ab-a { color: #d38cff; }
+.ab-b { color: #5ec8d8; }
+.ab-pin { display: inline-grid; place-items: center; width: 22px; height: 22px; border-radius: 6px; font: 700 13px/1 Inter, system-ui, sans-serif; color: #10161c; box-shadow: 0 0 0 2px #0e151c; }
+.ab-pin.ab-a { background: #d38cff; }
+.ab-pin.ab-b { background: #5ec8d8; }
+.ab { margin: 10px 0 12px; padding: 12px 14px; border: 1px solid var(--line-strong); border-radius: 10px; background: #111a22; }
+.ab[hidden] { display: none; }
+.ab-spots { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 18px; font-size: 13px; }
+.ab-spots > span { display: inline-flex; align-items: center; gap: 8px; }
+.ab-spots button { margin-left: auto; }
+.ab-say { margin: 10px 0 2px; font-size: 21px; font-weight: 600; }
+.ab-rest { margin: 8px 0 0; font-size: 13px; color: var(--muted); }

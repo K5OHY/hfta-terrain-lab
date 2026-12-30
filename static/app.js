@@ -4,6 +4,8 @@
 const FT_PER_M = 3.28084;
 const NAVY = "#5ec8d8", AMBER = "#f0a63a", TOWER = "#ff6b5a", GOOD = "#5fd08f";
 const PIN_COLORS = ["#5fd08f", "#c792ea", "#ff8fb1", "#7aa7ff", "#d7d36b"];
+const SPOT_A = "#d38cff";   // comparing two spots: A is purple, and B, the spot on this page, has the page's own blue. The 3D maps use the same two.
+const pinColor = (p, i) => (p.ab ? SPOT_A : PIN_COLORS[i % PIN_COLORS.length]);
 const FLOOR_DB = -15;
 const PBA_COLOR = "#e8eef4";   // the vertical's pseudo-Brewster angle
 const RINGS = [0, -3, -6, -10, -20, -30];
@@ -32,6 +34,7 @@ const S = {
   to: null,                           // the Quick aim button in use; two can share a heading, so the heading can't identify it
   nr: 2,                              // radials under the vertical
   wet: "dry",                         // ground condition for the USDA soil estimate (soil "usda", the vertical only)
+  a: null,                            // [lat, lon] of spot A while two spots are compared; the spot of this page is B
   pattern_text: null, pattern_name: null,   // imported antenna pattern (ant "custom"); never put in links
 };
 let last = null;          // last /api/analyze result, with .req = the settings it was computed for
@@ -84,6 +87,8 @@ function readHash() {
   if (p.get("region")) S.region = p.get("region");
   S.lp = p.get("lp") === "1";
   if (Object.hasOwn(AREAS, p.get("to") || "")) S.to = p.get("to");
+  const a = (p.get("a") || "").split(",").map((x) => (x.trim() ? Number(x) : NaN));
+  if (a.length === 2 && a.every(Number.isFinite) && Math.abs(a[0]) <= 85 && Math.abs(a[1]) <= 180) S.a = a;
 }
 function writeHash(state = S) {
   const S = state;
@@ -105,6 +110,7 @@ function writeHash(state = S) {
   if (S.region) p.set("region", S.region);
   if (S.to && S.src === "map") p.set("to", S.to);
   if (S.lp && S.src === "map") p.set("lp", "1");
+  if (S.a && S.src === "map") p.set("a", S.a.join());
   history.replaceState(null, "", "#" + p.toString());
 }
 
@@ -180,7 +186,10 @@ async function analyze() {
     data.req = req;
     last = data;
     showError(null);
+    const old = pins.findIndex((p) => p.ab);
+    if (old >= 0 && pins[old].ab !== keyA()) pins.splice(old, 1);      // it was worked out with other settings
     render();
+    spotA();
   } catch (e) {
     if (e.name !== "AbortError" && my === seq) showError(e.message);
   } finally {
@@ -837,7 +846,7 @@ function drawAnswer() {
   const facts = [], pk = s.core_peak || s.full_peak;
   if (pins.length) {
     const p = pins[pins.length - 1], v = versusPin(p);
-    if (v.tone) facts.push(`<b class="${v.tone}">${sign(v.db)} dB</b> compared with your saved ${escapeHtml(p.label)}, ${escapeHtml(v.basis)}.`);
+    if (v.tone && !p.ab) facts.push(`<b class="${v.tone}">${sign(v.db)} dB</b> compared with your saved ${escapeHtml(p.label)}, ${escapeHtml(v.basis)}.`);
   }
   if (d.vertical) {
     const w = d.vertical.water_m, far = w.length && w[0][0] * FT_PER_M;
@@ -886,7 +895,7 @@ function savedLands() {
     if (sameLand(p.land, last.profile)) return;
     const twin = out.findIndex((o) => sameLand(o.p.land, p.land));
     if (twin >= 0) out.splice(twin, 1);   // saved twice on the same land: one line, in the newer color
-    out.push({ p, color: PIN_COLORS[i % PIN_COLORS.length] });
+    out.push({ p, color: pinColor(p, i) });
   });
   return out;
 }
@@ -917,6 +926,7 @@ function landNote(p) {
     where = m < 5 ? `, same place aimed ${p.req.brg}° ${compassName(p.req.brg)}`
       : `, ${m < 1000 ? `${short || "under 10"} ${u()}` : fmtKm(+(m / 1000).toFixed(1))} away`;
   }
+  if (p.ab) return `<b class="ab-a">A</b> The ground ${does(p.land, p.horizon)}. <b class="ab-b">B</b> It ${does(last.profile, last.summary.horizon_deg)}.`;
   return `<b>Now:</b> the ground ${does(last.profile, last.summary.horizon_deg)}. <b>Saved${where}:</b> it ${does(p.land, p.horizon)}.`;
 }
 
@@ -975,7 +985,7 @@ function drawTerrain() {
       font: { color: TOWER, size: 12.5 } }],
   };
   terrCtx = { x, rel, base, du, div, k, end: end / div, saved: others };
-  $("land-legend").innerHTML = others.map(({ p, color }) => `<span class="pin-sw" style="border-color:${color}"></span>${others.length > 1 ? `Saved: ${escapeHtml(p.label)}` : "Saved land"}`).join(" ");
+  $("land-legend").innerHTML = others.map(({ p, color }) => `<span class="pin-sw" style="border-color:${color}"></span>${p.ab ? "Spot A" : others.length > 1 ? `Saved: ${escapeHtml(p.label)}` : "Saved land"}`).join(" ");
   $("land-view").hidden = far <= NEAR_M;
   segment("land-view", landView, (v) => { landView = v; drawTerrain(); });
   $("land-compare").hidden = !comparing;
@@ -1006,7 +1016,7 @@ const logR = (db) => Math.pow(0.89, -Math.max(Math.min(db, 0), -40) / 2);
 function drawPattern() {
   const d = last, R = d.req, A = d.angles;
   const series = [
-    ...pins.map((p, i) => ({ name: p.label, g: p.gain, color: PIN_COLORS[i % PIN_COLORS.length], dash: "dot", width: 2 })),
+    ...pins.map((p, i) => ({ name: p.label, g: p.gain, color: pinColor(p, i), dash: "dot", width: 2 })),
     { name: "Flat ground", g: d.flat, color: AMBER, dash: "dash", width: 2.2 },
     { name: "Your terrain", g: d.gain, color: NAVY, dash: "solid", width: 2.8 },
   ];
@@ -1085,7 +1095,7 @@ function drawPattern() {
   patternCtx = { ref };
   $("angle-pick").value = pinnedAngle ?? hoverAngle ?? d.summary.peak[1];
   Plotly.react("pattern-chart", traces, layout, PLOT_CONFIG).then(drawCursor);
-  $("pin-legend").innerHTML = pins.map((p, i) => `<span class="pin-sw" style="border-color:${PIN_COLORS[i % PIN_COLORS.length]}"></span>${escapeHtml(p.label)}`).join(" ");
+  $("pin-legend").innerHTML = pins.map((p, i) => `<span class="pin-sw" style="border-color:${pinColor(p, i)}"></span>${p.ab ? "Spot A" : escapeHtml(p.label)}`).join(" ");
 }
 
 // The current result against a saved one, in dB: over the angles signals use when both are on
@@ -1101,25 +1111,28 @@ function versusPin(p) {
     basis: f === null ? `at low angles (${R.low[0]}–${R.low[1]}°)` : `on average toward ${last.aoa.region_name}` };
 }
 
+/** Back to one spot. */
+function stopAB() { S.a = null; pins = pins.filter((p) => !p.ab); writeHash(); if (last) drawPins(); }
+
 function renderPins() {
   $("pins").innerHTML = "";
   $("pins-empty").hidden = pins.length > 0;
   const R = last.req;
   pins.forEach((p, i) => {
     const li = document.createElement("li"), v = versusPin(p);
-    li.innerHTML = `<div class="pin-top"><span class="pin-sw" style="border-color:${PIN_COLORS[i % PIN_COLORS.length]}"></span><span class="lbl">${escapeHtml(p.label)}</span>
+    li.innerHTML = `<div class="pin-top"><span class="pin-sw" style="border-color:${pinColor(p, i)}"></span><span class="lbl">${p.ab ? "Spot A, " : ""}${escapeHtml(p.label)}</span>
       <button title="Remove" aria-label="Remove">✕</button></div>
       <div class="pin-diff"><b class="${v.tone}">${sign(v.db)} dB</b><span>${v.words}, ${escapeHtml(v.basis)}.${p.fomBand !== R.band ? ` The saved one is on ${p.fomBand.toUpperCase()}.` : ""}</span></div>
       <details class="tech"${document.body.classList.contains("advanced") ? " open" : ""}><summary>Technical details</summary><p class="caption">Saved: ` +
       (p.core ? `peak ${p.core.dbi.toFixed(1)} dBi at ${p.core.deg}° (OpenHFTA range)` : `≈${p.full.dbi.toFixed(1)} dBi at ${p.full.deg}° (experimental)`) +
       `${p.core && p.full && p.full.deg !== p.core.deg ? `, full range ≈${p.full.dbi.toFixed(1)} at ${p.full.deg}°` : ""}. ` +
       `Current minus saved at low angles (${R.low[0]}–${R.low[1]}°): ${sign(v.lowDb)} dB.</p></details>`;
-    li.querySelector("button").onclick = () => { pins.splice(i, 1); drawPattern(); drawTerrain(); drawScore(); drawAnswer(); renderPins(); };
+    li.querySelector("button").onclick = () => { pins.splice(i, 1); if (p.ab) { stopAB(); return; } drawPins(); };
     $("pins").appendChild(li);
   });
 }
 
-const drawPins = () => { drawPattern(); drawTerrain(); drawScore(); drawAnswer(); renderPins(); };
+const drawPins = () => { drawAB(); drawPattern(); drawTerrain(); drawScore(); drawAnswer(); renderPins(); };
 /** A result as it is kept for comparing. at: say where it is, for telling spots apart. */
 function pinOf(d, at = false) {
   const R = d.req, hs = d.heights_ft.slice().sort((a, b) => a - b).map(fmtLen).join(" & ");
@@ -1142,6 +1155,43 @@ async function saveEarlier(spots) {
   })).catch((e) => { showError(`The earlier spot couldn't be compared. ${e.message}`); return []; });
   pins.push(...got);
   if (got.length && last) drawPins();
+}
+/** Two spots picked on a 3D map (a=lat,lon in the link): A is kept beside B, the spot of this page, always with B's settings. */
+const setupA = () => ({ ...last.req, lat: S.a[0], lon: S.a[1] }), keyA = () => (S.a && last.req.src === "map" ? JSON.stringify(payload(setupA())) : null);
+async function spotA() {
+  drawAB();
+  const key = keyA();
+  if (!key || pins.some((p) => p.ab === key)) return;
+  const req = setupA();
+  try {
+    const r = await fetch("/api/analyze", { method: "POST", headers: { "Content-Type": "application/json" }, body: key }), d = await r.json();
+    if (!r.ok) throw new Error(apiError(d.detail));
+    if (key !== keyA() || pins.some((p) => p.ab === key)) return;     // the settings changed meanwhile
+    pins.push({ ...pinOf({ ...d, req }, true), ab: key });
+    drawPins();
+  } catch (e) { if (key === keyA()) $("ab-say").textContent = `Spot A couldn't be worked out. ${e.message}`; }
+}
+/** The answer to "A or B?", over everything else. */
+function drawAB() {
+  const on = !!S.a && last.req.src === "map", p = pins.find((q) => q.ab);
+  $("ab").hidden = !on; document.body.classList.toggle("comparing-ab", on);
+  document.querySelectorAll("[data-mine]").forEach((e) => { e.textContent = on ? "Spot B" : "Your terrain"; });
+  markAB(on);
+  if (!on) return;
+  const at = (lat, lon) => `${(+lat).toFixed(5)}, ${(+lon).toFixed(5)}`;
+  $("ab-a").textContent = at(...S.a); $("ab-b").textContent = at(last.req.lat, last.req.lon);
+  if (!p) { $("ab-say").textContent = "Comparing the two spots…"; $("ab-sub").textContent = ""; return; }
+  const v = versusPin(p), n = Math.abs(v.db), even = n < LITTLE_DB, win = v.db > 0 ? "B" : "A";
+  $("ab-say").innerHTML = even ? "A and B are about the same." : `<b class="ab-${win.toLowerCase()}">${win}</b> is stronger by <b>${n.toFixed(1)} dB</b>.`;
+  $("ab-sub").textContent = `${v.basis[0].toUpperCase()}${v.basis.slice(1)}.${even ? ` The difference is ${n.toFixed(1)} dB, too small to notice.` : ""} Both use the same antenna and settings, so change anything and both update.`;
+}
+let abMarks = null;
+/** A and B on the small map. */
+function markAB(on) {
+  abMarks?.remove(); abMarks = null;
+  if (!on || !map) return;
+  const pin = (n, at) => L.marker(at, { interactive: false, zIndexOffset: 900, icon: L.divIcon({ className: "", html: `<span class="ab-pin ab-${n.toLowerCase()}">${n}</span>`, iconSize: [22, 22], iconAnchor: [11, -4] }) });
+  abMarks = L.layerGroup([pin("A", S.a), pin("B", [last.req.lat, last.req.lon])]).addTo(map);
 }
 /** A compare link in a tab that's already open: keep the setup and what's saved, save the spot shown now, and go to the new one. */
 function compareHere(spots) {
@@ -1448,6 +1498,7 @@ async function init() {
   };
 
 
+  $("ab-stop").onclick = stopAB;
   $("pin").onclick = () => { if (last) { pins.push(pinOf(last)); drawPins(); } };
   $("sweep-go").onclick = runSweep;
   bindSweepDisc();
@@ -1607,7 +1658,7 @@ function readingHtml(i, used) {
   const tone = flatWeak || Math.abs(diff) < LITTLE_DB ? "" : diff > 0 ? "pos" : "neg";
   const p = pins[pins.length - 1], sd = p && g - p.gain[i];
   return `<span><b class="big ${tone}">${sign(diff)} dB</b> vs flat${flatWeak ? " (flat has a weak spot)" : ownWeak ? " (your weak spot)" : ""}</span>` +
-    (p ? `<span><b class="big ${toneOf(sd)}">${sign(sd)} dB</b> vs ${pins.length > 1 ? "last saved" : "saved"}</span>` : "") +
+    (p ? `<span><b class="big ${toneOf(sd)}">${sign(sd)} dB</b> vs ${p.ab ? "spot A" : pins.length > 1 ? "last saved" : "saved"}</span>` : "") +
     `${at}${share || `<span class="muted">yours ${n1(g)}, flat ${n1(f)} dBi</span>`}${keep}`;
 }
 
@@ -1626,7 +1677,7 @@ function drawCursor() {
   if (!last || angle === null || !patternCtx) return;
   const i = Math.max(0, Math.min(last.angles.length - 1, Math.round(angle * 4) - 1));
   const a = last.angles[i], saved = pins[pins.length - 1];
-  const curves = [[last.flat[i], 4.5, AMBER], ...(saved ? [[saved.gain[i], 4.5, PIN_COLORS[(pins.length - 1) % PIN_COLORS.length]]] : []), [last.gain[i], 5.5, NAVY]];
+  const curves = [[last.flat[i], 4.5, AMBER], ...(saved ? [[saved.gain[i], 4.5, pinColor(saved, pins.length - 1)]] : []), [last.gain[i], 5.5, NAVY]];
   $("angle-pick").value = a;
   out.innerHTML = readingHtml(i);
   const fl = $("pattern-chart")._fullLayout;
@@ -1860,9 +1911,9 @@ function drawScore() {
   const off = q.off_beam_deg > 20 ? ` <span class="muted">(the beam is ${q.off_beam_deg}° off this region's direction)</span>` : "";
   $("fom-sub").innerHTML = `on average, toward <b>${escapeHtml(q.region_name)}</b> on ${d.req.band}${off}.<br>${q.fom_terrain_dbi.toFixed(1)} dBi over your land, ` +
     `${q.fom_flat_dbi.toFixed(1)} dBi over flat ground.` + (areaNote(d.req, q) ? `<br>${areaNote(d.req, q)}` : "") +
-    pins.filter((p) => p.fomBand === d.req.band).map((p) => { const v = versusPin(p); return `<span class="vs-saved"><b class="${v.tone}">${sign(v.db)} dB</b> compared with saved ${escapeHtml(p.label)}</span>`; }).join("");
+    pins.filter((p) => p.fomBand === d.req.band).map((p) => { const v = versusPin(p); return `<span class="vs-saved"><b class="${v.tone}">${sign(v.db)} dB</b> compared with ${p.ab ? "spot A" : `saved ${escapeHtml(p.label)}`}</span>`; }).join("");
   const A = d.angles, top = SCORE_TOP_DEG, idx = A.map((a, i) => (a <= top ? i : -1)).filter((i) => i >= 0);
-  const mine = pins.length ? "Current setup" : "Your terrain";
+  const mine = pins.some((p) => p.ab) ? "Spot B" : pins.length ? "Current setup" : "Your terrain";
   const traces = [
     { type: "bar", x: q.angles, y: q.pct, yaxis: "y2", marker: { color: "rgba(95,208,143,0.38)", line: { width: 0 } } },
     { type: "scatter", mode: "lines", x: idx.map((i) => A[i]), y: idx.map((i) => d.gain[i]), line: { color: NAVY, width: 2.6 } },
@@ -1870,10 +1921,10 @@ function drawScore() {
   ];
   const rows = [[mine, NAVY, "solid", q.fom_terrain_dbi], ["Flat ground", AMBER, "dashed", q.fom_flat_dbi]];
   pins.forEach((p, i) => {
-    const color = PIN_COLORS[i % PIN_COLORS.length], same = p.fomBand === d.req.band;
+    const color = pinColor(p, i), same = p.fomBand === d.req.band;
     if (!same) return;   // the arrival angles shown are for one band
     traces.push({ type: "scatter", mode: "lines", x: idx.map((j) => A[j]), y: idx.map((j) => p.gain[j]), line: { color, dash: "dot", width: 2 } });
-    rows.push([`Saved: ${p.label}`, color, "dotted", fomOf(p.gain, A, q.pct)]);
+    rows.push([p.ab ? "Spot A" : `Saved: ${p.label}`, color, "dotted", fomOf(p.gain, A, q.pct)]);
   });
   // the last column always reads from the current setup's side, like the score above it
   const now = rows[0][3];
