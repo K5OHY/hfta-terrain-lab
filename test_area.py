@@ -514,6 +514,12 @@ class WholeRun(unittest.TestCase):
             for why, d, at in (("scores already", {**plain, "mode": "full"}, 40), ("outside", plain, 41)):
                 with self.assertRaisesRegex(area.AreaError, why):
                     part.check(d, at, -100, "20m", 30, ["EU"], 14.2)
+            zone = [-99.985, 39.975, -99.98, 39.98]                           # a summit's small zone: all of it is scored, with a little around it
+            z = part.check(two, 39.977, -99.982, "20m", 30, [], 14.2, zone)["zone"]
+            la, lo = area.places_on(two["bounds"], two["nx"], two["ny"])
+            self.assertGreaterEqual(z["points"], 4)
+            self.assertTrue(z["use"][part._in(zone, la, lo)].all())
+            self.assertNotIn("zone", part.check(two, 39.977, -99.982, "20m", 30, [], 14.2))
             before = area.load(one["id"])                                     # one that's stopped leaves the map as it was
             job = part.Job(part.check(before, 40.03, -99.97, "20m", 30, [], 14.2)[2], before)
             job.stop.set()

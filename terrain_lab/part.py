@@ -25,8 +25,10 @@ def _in(b, lat, lon):
     return (lon >= b[0]) & (lon <= b[2]) & (lat >= b[1]) & (lat <= b[3])
 
 
-def check(d, lat, lon, band, height_ft, wanted, mhz):
-    """What a run around this spot would be, for each size: {miles: plan}. A map that has scores keeps its antenna and targets."""
+def check(d, lat, lon, band, height_ft, wanted, mhz, zone=None):
+    """What a run around this spot would be, for each size: {miles: plan}. A map that has scores keeps its antenna and targets.
+
+    zone: the west, south, east and north ends of a summit's activation zone, for one more size called "zone"."""
     if d["mode"] != "map" and not d.get("parts"):
         raise area.AreaError("This map has its scores already.")
     w, s, e, n = d["bounds"]
@@ -51,8 +53,12 @@ def check(d, lat, lon, band, height_ft, wanted, mhz):
     if d.get("cells"):
         free &= np.array([c is None for c in d["cells"]])
     ms, cores, out = area.speed(), area.workers(), {}
-    for m in MILES:
-        b = box(lat, lon, m)
+    sizes = {m: box(lat, lon, m) for m in MILES}
+    if zone:                                               # and a little around it, so that a small top gets a few squares of the grid
+        y = max(60, sp) / 111320
+        x = y / math.cos(math.radians(lat))
+        sizes["zone"] = [round(v, 6) for v in (zone[0] - x, zone[1] - y, zone[2] + x, zone[3] + y)]
+    for m, b in sizes.items():
         use = free & _in(b, la, lo)
         count = int(use.sum())
         out[m] = {**{x: d[x] for x in ("ring", "park", "km2")}, "mode": "full", "part": b, "use": use, "points": count, "spacing_m": sp, "nx": nx, "ny": ny,

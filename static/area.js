@@ -808,12 +808,19 @@ function saltNote(box, d, q) {
 // ------------------------------------------------------------------ scoring just the land around a spot of a 3D map
 let parting = null;                                        // {id: the map's, miles, done, points}: the part being scored now
 const mileText = (m) => (m === .5 ? "½ mile" : m === 1 ? "1 mile" : `${m} miles`);
-/** In the card of a clicked spot: score the land around it, on this same map. */
-function partBox(d, lat, lon) {
+/** The west, south, east and north ends of a summit's activation zone, worked out now if it wasn't yet. */
+async function zoneEnds(p) {
+  if (!p.rings) { const z = await api("/api/park/" + encodeURIComponent(p.id)); Object.assign(p, { rings: z.rings, top: z.top }); }
+  const la = p.rings[0].map((q) => q[0]), lo = p.rings[0].map((q) => q[1]);
+  return [Math.min(...lo), Math.min(...la), Math.max(...lo), Math.max(...la)];
+}
+/** In the card of a clicked spot, or of the summit p: score the land around it, on this same map. */
+function partBox(d, lat, lon, p) {
   const e = el("div", "part"), say = el("p", "caption"), sizes = el("div", "part-sizes"), wrong = (x) => { say.className = "error"; say.textContent = x instanceof TypeError ? "The app isn't answering. Is it still running?" : x.message; };
   if (parting) { e.append(el("b", "", "Scoring…")); const bar = el("div", "bar"), stop = el("button", "btn small", "Stop"); bar.append(el("i")); say.textContent = "Starting…"; stop.onclick = () => { stop.disabled = true; api(`/api/area/${parting.id}/stop`, null, "POST").catch(() => {}); }; e.append(bar, say, stop); e.dataset.running = "1"; partTell(e); return e; }
-  const ask = () => ({ lat, lon, band: S.band, height_ft: S.h, regions: S.regions.length ? S.regions : REGIONS.map((r) => r[0]) });
-  e.append(el("b", "", "Score around here"));
+  const ask = () => ({ lat, lon, band: S.band, height_ft: S.h, regions: S.regions.length ? S.regions : REGIONS.map((r) => r[0]), ...(zone && { zone }) });
+  let zone = null, no = 0;
+  e.append(el("b", "", p ? "Score this summit" : "Score around here"));
   if (d.parts) e.append(el("p", "caption", `${d.band}, dipole at ${d.height_ft} ft, like the rest of this map.`));
   else {
     const row = el("div", "part-set"), band = $("band").cloneNode(true), h = el("input");
@@ -825,16 +832,19 @@ function partBox(d, lat, lon) {
   }
   e.append(sizes, say);
   const times2 = async () => {
-    say.className = "caption"; say.textContent = "This far each way from the spot.";
+    const mine = ++no;
+    say.className = "caption"; say.textContent = p ? `Its activation zone${zone ? "" : " (being worked out)"}, or this far each way from the top.` : "This far each way from the spot.";
     try {
       const { sizes: Q } = await api(`/api/area/${d.id}/part`, ask());
-      sizes.replaceChildren(...Q.map((q) => {
-        const b = el("button", "btn small", mileText(q.miles)); b.append(el("small", "", q.points ? rangeText(q.seconds) : "done")); b.disabled = !q.points;
-        b.onclick = () => scorePart(d, { ...ask(), miles: q.miles }, e, wrong); return b;
+      if (mine !== no) return;
+      sizes.replaceChildren(...Q.sort((a, b) => (b.miles === "zone") - (a.miles === "zone")).map((q) => {
+        const b = el("button", "btn small" + (q.miles === "zone" ? " primary whole-zone" : ""), q.miles === "zone" ? "Activation zone" : mileText(q.miles)); b.append(el("small", "", q.points ? rangeText(q.seconds) : "done")); b.disabled = !q.points;
+        b.onclick = () => scorePart(d, { ...ask(), miles: q.miles }, e, wrong, p); return b;
       }));
-    } catch (x) { sizes.replaceChildren(); wrong(x); }
+    } catch (x) { if (mine === no) { sizes.replaceChildren(); wrong(x); } }
   };
   times2();
+  if (p) zoneEnds(p).then((z) => { zone = z; times2(); }, () => { ++no; times2().then(() => { if (!zone && say.className === "caption") say.textContent = "Its activation zone couldn't be worked out just now. This far each way from the top."; }); });
   return e;
 }
 /** The progress, in the card that is open now, if any. */
@@ -844,13 +854,13 @@ function partTell(e = document.querySelector(".part[data-running]")) {
   e.querySelector(".bar i").style.width = `${Math.round(part * 100)}%`;
   e.querySelector("p").textContent = done ? `${mileText(parting.miles)} each way: ${Math.round(part * 100)}%` : `${message}…`;
 }
-async function scorePart(d, ask, e, wrong) {
+async function scorePart(d, ask, e, wrong, p) {
   if (parting) return;
   e.querySelectorAll("button").forEach((b) => { b.disabled = true; });
   try { await api(`/api/area/${d.id}/part`, ask); } catch (x) { wrong(x); e.querySelectorAll("button").forEach((b) => { b.disabled = false; }); return; }
   sharpenOff();                                            // every core for this; it starts again with the new scores
   parting = { id: d.id, miles: ask.miles, done: 0, points: 0, message: "Getting the elevation" };
-  e.replaceWith(partBox(d, ask.lat, ask.lon));
+  e.replaceWith(partBox(d, ask.lat, ask.lon, p));
   let q, misses = 0;
   for (;;) {
     await new Promise((r) => setTimeout(r, 500));
@@ -862,14 +872,15 @@ async function scorePart(d, ask, e, wrong) {
   const open = document.querySelector(".part[data-running]");
   if (q.status !== "done") {
     if (current === d) sharpenOn(d);
-    if (open && current === d) { const again = partBox(d, ask.lat, ask.lon); open.replaceWith(again); if (q.error) again.append(el("p", "error", q.error)); }
+    if (open && current === d) { const again = partBox(d, ask.lat, ask.lon, p); open.replaceWith(again); if (q.error) again.append(el("p", "error", q.error)); }
     return;
   }
   list();
   if (current !== d) return;
   const now = await api("/api/area/" + d.id), eye = view3d?.eye();
   if (current !== d) return;
-  map.closePopup(); again3 = eye || "flat"; paint(now); result(now);      // the same view, now with the scores
+  map.closePopup(); again3 = eye || "flat"; if (eye && ask.miles === "zone") { const [w, so, ea, n] = ask.zone; eye.look = [ask.lat, ask.lon, Math.max(n - so, (ea - w) * Math.cos(ask.lat * Math.PI / 180)) * 111320]; }      // a zone can be too small to see from afar
+  paint(now); result(now);      // the same view, now with the scores
 }
 let again3 = null;                                         // where to look from when the 3D view opens again, or "flat" to stay on the map
 /** The card for a place on a map without scores. */
@@ -882,7 +893,7 @@ function heightCard(d, lat, lon, m) {
 }
 const inParts = (d, s) => d.parts.some(([w, a, e, n]) => s.lon >= w && s.lon <= e && s.lat >= a && s.lat <= n);
 /** Scoring more land, folded away on a card that has a score already. */
-function more(d, s) { const e = el("details", "more-part"); e.append(el("summary", "", "Color the land around here too")); e.ontoggle = () => { if (e.open && e.children.length < 2) e.append(partBox(d, s.lat, s.lon)); }; if (parting) e.open = true; return e; }
+function more(d, s) { const e = el("details", "more-part"); e.append(el("summary", "", s.summit ? "Color this summit's land too" : "Color the land around here too")); e.ontoggle = () => { if (e.open && e.children.length < 2) e.append(s.summit ? partBox(d, ...topOf(s.summit), s.summit) : partBox(d, s.lat, s.lon)); }; if (parting) e.open = true; return e; }
 /** The card for one spot: its score toward each part of the world, as meters that fill left (hurts) or right (helps) of the middle. */
 function popup(d, s, title) {
   const e = el("div", "hud"), big = el("div", "hud-big"), g = el("ul", "ways");
@@ -902,7 +913,7 @@ function popup(d, s, title) {
   water.hidden = true;
   saltAt(d, s).then((q) => saltNote(water, d, q), () => { /* the scores stand without it */ });
   way.dataset.at = `${s.lat},${s.lon}`; nearby(way);
-  e.append(g, water, ...(s.summit ? [sotaPart(s.summit)] : []), way, el("div", "hud-at", `${s.lat.toFixed(5)}, ${s.lon.toFixed(5)} · ${s.ground_ft.toLocaleString()} ft`), openSpot(d, s), el("small", "", "Or click a direction to see its full charts."), ...(d.parts && !inParts(d, s) ? [more(d, s)] : []));
+  e.append(g, water, ...(s.summit && d.parts && !inParts(d, s) ? [more(d, s)] : []), ...(s.summit ? [sotaPart(s.summit)] : []), way, el("div", "hud-at", `${s.lat.toFixed(5)}, ${s.lon.toFixed(5)} · ${s.ground_ft.toLocaleString()} ft`), openSpot(d, s), el("small", "", "Or click a direction to see its full charts."), ...(!s.summit && d.parts && !inParts(d, s) ? [more(d, s)] : []));
   return e;
 }
 
@@ -1071,9 +1082,10 @@ function sotaPart(p) {
 function summitCard(d, p, s) {
   if (s) return popup(d, s, topTitle(p));
   const e = el("div", "hud");
-  e.append(el("h3", "", topTitle(p)), el("div", "", p.failed ? "Its activation zone couldn't be worked out." : bare(d) && p.rings ? "The outline is its activation zone. It's an estimate, so check your height there." : "Working out its activation zone…"), sotaPart(p), openSpot(d, { lat: (p.top || [p.lat])[0], lon: (p.top || [0, p.lon])[1] }));
+  e.append(el("h3", "", topTitle(p)), el("div", "", p.failed ? "Its activation zone couldn't be worked out." : bare(d) && p.rings ? "The outline is its activation zone. It's an estimate, so check your height there." : "Working out its activation zone…"), ...(bare(d) || d.parts && !inParts(d, { lat: topOf(p)[0], lon: topOf(p)[1] }) ? [partBox(d, ...topOf(p), p)] : []), sotaPart(p), openSpot(d, { lat: topOf(p)[0], lon: topOf(p)[1] }));
   return e;
 }
+const topOf = (p) => p.top || [p.lat, p.lon];
 const topTitle = (p) => `${p.name}, ${p.id}`;
 /** The summits, the best scoring first, then the ones still to be scored. */
 const ranked = () => (tops?.list || []).map((p) => ({ p, s: topSpot(p) })).sort((a, b) => (b.s ? score(b.s) : -99) - (a.s ? score(a.s) : -99));
@@ -1420,7 +1432,7 @@ $("open3d").onclick = async () => {
     globe(d);
     $("open-stl").disabled = false;
     $("tall3d").value = v.auto;
-    if (again3) { $("tall3d").value = again3.tall; v.height(again3.tall); v.eye(again3); again3 = null; }
+    if (again3) { $("tall3d").value = again3.tall; v.height(again3.tall); v.eye(again3); if (again3.look) v.look(...again3.look); again3 = null; }
     if (!land) v.scores(false);
     if (tops) v.zones(tops.list.filter((p) => p.rings).map((p) => p.rings));
     if (trails || rated) v.trails(trails?.m, trails?.data, bands3());

@@ -405,3 +405,6 @@ button.tag3d { cursor: pointer; }
 .tag3d.ab-b { background: #5ec8d8; color: #06222a; }
 @media (max-width: 820px) { .pair { left: 12px; right: 12px; bottom: 150px; max-width: calc(100% - 24px); } }
 .area-map-wrap:has(> .pair:not([hidden])) .note3d { display: none; }
+.part-sizes .whole-zone { grid-column: 1 / -1; }
+.part-sizes .primary small { color: inherit; }
+.hud > .part + .sota-part { padding-top: 0; border-top: 0; }
