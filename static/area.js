@@ -49,6 +49,15 @@ const map = L.map("map", { zoomControl: true, worldCopyJump: false });
 map.attributionControl.setPrefix(false);
 const view = store.get("view");
 map.setView(view ? view.c : [31.5, -100], view ? view.z : 5);
+/** The map repeats the world sideways, so scrolling left from the US reaches a copy of Japan at -221 degrees. Moves the view the
+    same number of whole turns, which looks the same, and gives how many degrees that was. */
+function home(lng) {
+  const turn = -360 * Math.floor((lng + 180) / 360), c = map.getCenter();
+  if (turn) map.setView([c.lat, c.lng + turn], map.getZoom(), { animate: false });
+  return turn;
+}
+map.on("click", (e) => { if (!mode) e.latlng = L.latLng(e.latlng.lat, e.latlng.lng + home(e.latlng.lng)); });      // first, so every other click sees the real place
+map.on("moveend", () => { if (!mode) home(map.getCenter().lng); });      // so parks and summits show there too; not halfway through a drawing
 map.on("moveend", () => store.set("view", { c: map.getCenter(), z: map.getZoom() }));
 const LAYERS = {
   sat: () => L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}", { maxZoom: 19, attribution: "Imagery © Esri, Maxar, Earthstar Geographics" }),
@@ -92,7 +101,8 @@ function landSay() {
       : S.park ? S.park.say || S.park.id : S.spot ? `${S.spot.miles} miles across. Click the map again to move it.` : on ? "The area you marked." : "Click the map, or search at the top.";
 }
 function setRing(ring) {
-  setPlace(ring.map((p) => [p.lat, p.lng]), null);
+  const turn = home(L.latLngBounds(ring).getCenter().lng);
+  setPlace(ring.map((p) => [p.lat, p.lng + turn]), null);
   drew = Date.now();
   if (mode) { draw(mode); setTimeout(() => { if (S.ring && !polling && !mode) landCard(outline.getBounds().getCenter()); }, 60); } else landSay();
   plan();

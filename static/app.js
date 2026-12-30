@@ -674,15 +674,23 @@ function setLayer(name) {
   store.set("layer", layerName);
 }
 
+/** A spot picked on the map. The map repeats the world sideways, so scrolling left from the US reaches a copy of Japan
+    at -221 degrees: move the view the same number of whole turns, which looks the same, and use the real longitude. */
+function pick(at) {
+  const turn = -360 * Math.floor((at.lng + 180) / 360), c = map.getCenter();
+  if (turn) map.setView([c.lat, c.lng + turn], map.getZoom(), { animate: false });
+  setLocation(at.lat, at.lng + turn);
+}
+
 function initMap() {
   map = L.map("map", { zoomControl: true, attributionControl: true });
   map.attributionControl.setPrefix(false);
   marker = L.marker([S.lat, S.lon], { draggable: true, title: "Tower (drag to move)" }).addTo(map);
-  marker.on("dragend", () => { const p = marker.getLatLng(); setLocation(p.lat, p.lng); });
+  marker.on("dragend", () => pick(marker.getLatLng()));
   beam = L.polyline([], { color: TOWER, weight: 3, opacity: 0.95 }).addTo(map);
   endMark = L.circleMarker([S.lat, S.lon], { radius: 4, color: TOWER, fillColor: "#0e151c", fillOpacity: 1, weight: 2 })
     .bindTooltip("", { permanent: true, direction: "right", className: "end-label", offset: [6, 0] }).addTo(map);
-  map.on("click", (e) => setLocation(e.latlng.lat, e.latlng.lng));
+  map.on("click", (e) => pick(e.latlng));
   const saved = store.get("layer");
   segment("layers", saved in LAYERS ? saved : "sat", (v) => setLayer(v));
   setLayer(saved in LAYERS ? saved : "sat");
