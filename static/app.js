@@ -1191,7 +1191,7 @@ function drawAB() {
   if (!p) { $("ab-say").textContent = "Comparing the two spots…"; $("ab-sub").textContent = ""; return; }
   const v = versusPin(p), n = Math.abs(v.db), even = n < LITTLE_DB, win = v.db > 0 ? "B" : "A";
   $("ab-say").innerHTML = even ? "A and B are about the same." : `<b class="ab-${win.toLowerCase()}">${win}</b> is stronger by <b>${n.toFixed(1)} dB</b>.`;
-  $("ab-sub").textContent = `${v.basis[0].toUpperCase()}${v.basis.slice(1)}.${even ? ` The difference is ${n.toFixed(1)} dB, too small to notice.` : ""} Both use the same antenna and settings, so change anything and both update.`;
+  $("ab-sub").textContent = `${v.basis[0].toUpperCase()}${v.basis.slice(1)}.${even ? ` The difference is ${n.toFixed(1)} dB, too small to notice.` : ` Picking ${win} over ${win === "A" ? "B" : "A"} is like running ${Math.round(100 * 10 ** (n / 10)).toLocaleString()} watts instead of 100.`} Both use the same antenna and settings, so change anything and both update.`;
 }
 let abMarks = null;
 /** A and B on the small map. */
