@@ -13,6 +13,7 @@ import multiprocessing
 import os
 import threading
 from pathlib import Path
+from typing import Literal
 
 import uvicorn
 from fastapi import FastAPI, HTTPException, Query, Request as HTTPRequest
@@ -384,7 +385,8 @@ def area_state(key: str):
 class Around(BaseModel):
     lat: float = Field(..., ge=-90, le=90)
     lon: float = Field(..., ge=-180, le=180)
-    miles: float = 0                       # how far each way; 0 only asks how long each size would take
+    miles: float | Literal["zone"] = 0     # how far each way, or a summit's activation zone; 0 only asks how long each size would take
+    zone: tuple[float, float, float, float] | None = None      # the zone's west, south, east and north ends
     band: str = "20m"
     height_ft: float = Field(30, ge=6, le=200)
     regions: list[str] = Field([], max_length=8)
@@ -399,7 +401,7 @@ def area_part(key: str, a: Around):
     if a.band not in BANDS:
         raise HTTPException(400, "Unknown band.")
     d = _area(area.load, key)
-    plans = _area(part.check, d, a.lat, a.lon, a.band, a.height_ft, a.regions, BANDS[a.band])
+    plans = _area(part.check, d, a.lat, a.lon, a.band, a.height_ft, a.regions, BANDS[a.band], a.zone)
     if not a.miles:
         return {"sizes": [{"miles": m, "points": p["points"], "seconds": p["seconds"]} for m, p in plans.items()]}
     if a.miles not in plans:

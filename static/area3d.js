@@ -58,7 +58,7 @@ async function photo([W, S, E, N], width, height) {
  * o.patches: [{bounds: [west, south, east, north], nx, ny, cells, rings}], small grids of scores on the land, for the activation zones in SOTA mode.
  * o.aims: [{deg, text, line}], headings to point out: line for one long arrow from the best spot, else a short one at the edge.
  * o.keep: an element their labels stay off. o.turn(deg): called with the way the view faces.
- * Returns {face(deg): turn that way, target({cells, patches, pins, aims}): the same view scored toward somewhere else, land(): the land itself, for stl.js, auto, height(k), scores(on), satellite(on), trails(module, data, {bands: roads and trails by score, or thin: plain ones}) with either left out, zones(list of rings): outlines on the land, say(text), unmark(), north(), look(lat, lon, meters across to fit), free()}.
+ * Returns {face(deg): turn that way, target({cells, patches, pins, aims}): the same view scored toward somewhere else, land(): the land itself, for stl.js, auto, height(k), scores(on), satellite(on), trails(module, data, {bands: roads and trails by score, or thin: plain ones}) with either left out, zones(list of rings): outlines on the land, buildings(list), say(text), unmark(), north(), look(lat, lon, meters across to fit), free()}.
  */
 export async function open(box, d, o) {
   const { bounds: B, nx: NX, ny: NY, h: H } = await heights(d.id);
@@ -165,6 +165,46 @@ export async function open(box, d, o) {
   }
   shade();
   const ground = new T.Mesh(geo, skin); block.add(ground);
+  let town = null;
+  /** A building with a scanned roof: the roof's grid cut along its walls, and the walls up to it. */
+  const shaped = (q, rings, y0, mid, v) => {
+    const { nx, ny, h } = q.roof, [a, b] = frac(q.roof.north, q.roof.west), [c, d] = frac(q.roof.south, q.roof.east), kx = (nx - 1) / (c - a), ky = (ny - 1) / (d - b);
+    const lines = rings.map((l) => l.map(([x, y]) => [(x - a) * kx, (y - b) * ky])), high = (x, y) => { const i = Math.max(0, Math.min(nx - 2, Math.floor(x))), j = Math.max(0, Math.min(ny - 2, Math.floor(y))), s = x - i, t = y - j, p = j * nx + i; return mid + ((h[p] * (1 - s) + h[p + 1] * s) * (1 - t) + (h[p + nx] * (1 - s) + h[p + nx + 1] * s) * t) * unit; };
+    const X = (x) => (a + x / kx - .5) * w, Z = (y) => (b + y / ky - .5) * dep, put = (x, y, top = high(x, y)) => v.push(X(x), top, Z(y)), edge = new Uint8Array(nx * ny);
+    lines.forEach((l, no) => l.forEach((p, i) => {
+      const o = l[(i + 1) % l.length], n = Math.max(1, Math.ceil(Math.hypot(o[0] - p[0], o[1] - p[1])));
+      for (let m = 0; m < n; m++) {
+        const e = [p[0] + (o[0] - p[0]) * m / n, p[1] + (o[1] - p[1]) * m / n], g = [p[0] + (o[0] - p[0]) * (m + 1) / n, p[1] + (o[1] - p[1]) * (m + 1) / n];
+        put(...e, y0); put(...g); put(...g, y0); put(...e, y0); put(...e); put(...g);
+        for (let u = 0; u <= 1; u += .05) { const q = Math.floor(e[1] + (g[1] - e[1]) * u) * nx + Math.floor(e[0] + (g[0] - e[0]) * u); if (q >= 0) edge[q] = Math.max(edge[q], no ? 1 : 2); }
+      }
+    }));
+    const cut = (l, n, s, k) => { const out = []; l.forEach((p, i) => { const o = l[(i + 1) % l.length], u = (p[n] - k) * s, t = (o[n] - k) * s; if (u >= 0) out.push(p); if (u * t < 0) { const f = u / (u - t); out.push([p[0] + (o[0] - p[0]) * f, p[1] + (o[1] - p[1]) * f]); } }); return out; };
+    for (let j = 0; j < ny - 1; j++) {
+      const on = []; for (const l of lines) l.forEach((p, i) => { const o = l[(i + 1) % l.length], y = j + .5; if ((p[1] > y) !== (o[1] > y)) on.push(p[0] + (y - p[1]) / (o[1] - p[1]) * (o[0] - p[0])); }); on.sort((s, t) => s - t);
+      let row = null;
+      for (let i = 0; i < nx - 1; i++) {
+        if (edge[j * nx + i] === 2) {
+          row ||= cut(cut(lines[0], 1, 1, j), 1, -1, j + 1); const l = cut(cut(row, 0, 1, i), 0, -1, i + 1); if (l.length < 3) continue;
+          for (const t of T.ShapeUtils.triangulateShape(l.map((p) => new T.Vector2(...p)), [])) for (const n of [t[0], t[2], t[1]]) put(...l[n]);
+        } else { let in1 = false; for (const x of on) if (x < i + .5) in1 = !in1; if (in1) { put(i, j); put(i, j + 1); put(i + 1, j + 1); put(i, j); put(i + 1, j + 1); put(i + 1, j); } }
+      }
+    }
+  };
+  const city = (list) => {
+    const v = [];
+    for (const q of list) {
+      const rings = q.rings.map((l) => l.map(([la, lo]) => frac(la, lo)));
+      if (rings[0].some(([x, y]) => x < 0 || y < 0 || x > 1 || y > 1)) continue;
+      const feet = rings[0].map(([x, y]) => at(x, y)), low = Math.min(...feet), mid = feet.reduce((a, b) => a + b, 0) / feet.length, y0 = q.low ? mid + q.low * unit : low, y1 = mid + q.h * unit;
+      if (q.roof) { shaped(q, rings, low, mid, v); continue; }
+      const flat = rings.map((l) => l.map(([x, y]) => new T.Vector2((x - .5) * w, (y - .5) * dep))), all = flat.flat();
+      for (const t of T.ShapeUtils.triangulateShape(flat[0], flat.slice(1))) for (const i of [t[0], t[2], t[1]]) v.push(all[i].x, y1, all[i].y);
+      for (const l of flat) l.forEach((a, i) => { const b = l[(i + 1) % l.length]; v.push(a.x, y0, a.y, b.x, y1, b.y, b.x, y0, b.y, a.x, y0, a.y, a.x, y1, a.y, b.x, y1, b.y); });
+    }
+    const m = new T.BufferGeometry(); m.setAttribute("position", new T.Float32BufferAttribute(v, 3)); m.computeVertexNormals();
+    return m;
+  };
   const rim = [], side = [], ix = [], edge = (i, j) => { const q = j * NX + i; rim.push([P.getX(q), P.getY(q), P.getZ(q)]); };      // the cut edge of the block
   for (let i = 0; i < NX; i++) edge(i, NY - 1);
   for (let j = NY - 1; j >= 0; j--) edge(NX - 1, j);
@@ -526,6 +566,7 @@ export async function open(box, d, o) {
         }
         return out;
       },
+      frac, ground: (lat, lon) => { const [x, y] = frac(lat, lon); return at(Math.max(0, Math.min(1, x)), Math.max(0, Math.min(1, y))) / unit + lo; },
       outline(width, high) {
         const p = new Path2D();
         for (const q of rings(d)) { q.forEach(([la, lon], i) => { const [x, y] = frac(la, lon); p[i ? "lineTo" : "moveTo"](x * width, y * high); }); p.closePath(); }
@@ -549,6 +590,12 @@ export async function open(box, d, o) {
       }
       scene.background = day; dome.intensity = on ? 2.5 : 2.1; redraw(); if (on) looked();
     },
+    /** Buildings standing on the land, from buildings.js; null takes them away. They stretch with it. */
+    buildings(list) {
+      if (town) { block.remove(town); town.geometry.dispose(); town.material.dispose(); town = null; }
+      if (list?.length) { town = new T.Mesh(city(list), new T.MeshLambertMaterial({ color: "#d5d9dc", side: T.DoubleSide })); block.add(town); }
+      redraw();
+    },
     pair(to) { for (const q of two) { erase(q); marks.splice(marks.indexOf(q), 1); } two = to.map(pin); marks.push(...two); redraw(); },      // A and B, the spots being compared
     unmark() { drop(); },                                   // takes the mark on the clicked place away
     say(text) { if (here) { here.e.textContent = text; here.wide = 0; redraw(); } },      // the label of the place last clicked
@@ -562,6 +609,7 @@ export async function open(box, d, o) {
     },
     free() {
       live = false; board?.free(); for (const t of ["pointerup", "pointercancel"]) removeEventListener(t, lift); lines(null); zones([]); lay1([]); for (const l of border) { l.geometry.dispose(); l.material.dispose(); } if (day !== night) day.dispose(); for (const a of aims) unaim(a); watch.disconnect(); ctl.dispose(); box.removeEventListener("wheel", wheel, { capture: true });
+      town?.geometry.dispose(); town?.material.dispose();
       for (const q of marks) erase(q);
       for (const s of sides) s.e.remove();
       geo.dispose(); wall.dispose(); tex.dispose(); for (const n of ["nearMap", "tintMap", "fineMap", "maskMap"]) swap(n); clear.dispose(); ground.material.dispose(); R.dispose(); R.forceContextLoss(); R.domElement.remove();

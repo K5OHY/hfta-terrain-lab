@@ -8,6 +8,8 @@ HF Terrain Lab's own code is under the MIT License ([LICENSE](LICENSE)). These p
 | --- | --- | --- |
 | Leaflet 1.9.4 (Vladimir Agafonkin, CloudMade) | `static/vendor/leaflet/` | BSD 2-Clause; notice kept in `leaflet.js` |
 | three.js r180 with its OrbitControls and wide lines (three.js authors) | `static/vendor/three/` | MIT, [three-LICENSE.txt](static/vendor/three/three-LICENSE.txt) |
+| Manifold 4.0.0 (The Manifold Authors) | `static/vendor/manifold/` | Apache-2.0, [LICENSE](static/vendor/manifold/LICENSE) |
+| laz-perf 0.0.7 (Howard Butler, Hobu, Inc. and contributors) | `static/vendor/laz-perf/` | Apache-2.0, [LICENSE](static/vendor/laz-perf/LICENSE) |
 | Plotly.js 4.2.0 (Plotly, Inc.) | `static/vendor/plotly.min.js` | MIT; notice kept in the file |
 | Inter typeface (The Inter Project Authors) | `static/vendor/fonts/inter-*.woff2` | SIL Open Font License 1.1, [Inter-OFL.txt](static/vendor/fonts/Inter-OFL.txt) |
 | IBM Plex Mono typeface (IBM Corp.) | `static/vendor/fonts/ibm-plex-mono-*.woff2` | SIL Open Font License 1.1, [IBM-Plex-Mono-OFL.txt](static/vendor/fonts/IBM-Plex-Mono-OFL.txt) |
@@ -33,6 +35,8 @@ The downloads also hold what the app needs to run: Python, the packages above, O
 - **Where the sea is** (`terrain_lab/data/sea.npz`, made by `tools/make_sea.py`): Natural Earth 1:10m ocean (public domain). The shoreline itself comes from ESA WorldCover, above.
 - **Map tiles:** Esri World Imagery, USGS The National Map, OpenStreetMap contributors (ODbL), OpenTopoMap (CC-BY-SA). Shown with attribution on the map.
 - **Trails, camping areas, peaks and water** in "Analyze an area": OpenStreetMap contributors (ODbL), asked live from the public Overpass servers (`static/trails.js`).
+- **Buildings** in the 3D view and in 3D prints: Overture Maps Foundation, from OpenStreetMap contributors, Microsoft, Google, Esri and others (ODbL), read live from Overture's public files on Amazon (`static/buildings.js`). Prints made with them need the same credit.
+- **Roof and stadium shapes:** USGS 3D Elevation Program laser scans (public domain), read live from the public `usgs-lidar-public` files on Amazon (`static/scan.js`). Where the scans are (`static/scans.json`, made by `tools/make_scans.py`): simplified from [hobuinc/usgs-lidar](https://github.com/hobuinc/usgs-lidar).
 - **Geocoding:** OpenStreetMap Nominatim.
 - **World map outline** (`static/vendor/world.json`, drawn by `static/azimap.js` beside Aim at): simplified from Natural Earth (public domain).
 - **Arrival-angle statistics** (`terrain_lab/data/aoa_grid.npz`, and `aoa_grid_long.npz` for the long path): computed by this project with VOACAP (`tools/build_aoa_grid.py`). They are not N6BV's `.PRN` files; those were used only for the comparison in [AOA_STATS.md](AOA_STATS.md).
