@@ -25,7 +25,10 @@ const clash = Math.max(...laid.flatMap((l) => l.flatMap((a, i) => l.slice(i + 1)
 const reach = put.flat().map((q) => [q.piece.box[0][0] + q.dx, q.piece.box[0][1] + q.dy, q.piece.box[1][0] + q.dx, q.piece.box[1][1] + q.dy]);
 const apart = Math.min(...jig.slice(1).map((p) => solid(p).minGap(solid(jig[0]), 5)));
 const file = Buffer.from(await P.threemf(put[0], "A & B", ["#111111", "#222222", "#333333"])).toString("base64");
-process.stdout.write(JSON.stringify({ jig: tell(jig), lay: tell(lay), tray: tell([P.tray(M, size, o, true)]), whole, shared, clash, reach, apart, file, placed: put.flat().length, stl: P.stl(put[0], "x").byteLength, same: JSON.stringify(P.jigsaw(100, 4, 4, 9)) === JSON.stringify(P.jigsaw(100, 4, 4, 9)), other: JSON.stringify(P.jigsaw(100, 4, 4, 9)) === JSON.stringify(P.jigsaw(100, 4, 4, 8)), grids: [16, 36, 60, 100, 256].map((k) => P.grid(k)) }));
+const sq = (x, y, a, b) => [[x, y], [x, y + b], [x + a, y + b], [x + a, y]], house = (x, y, a, b, low, top, hole) => ({ rings: hole ? [sq(x, y, a, b), hole] : [sq(x, y, a, b)], box: [x, y, x + a, y + b], low, top });
+const city = { ...land, houses: [house(10, 10, 6, 8, 2, 30), house(16, 10, 5, 5, 2, 24), house(23, 70, 12, 12, 2, 40, sq(26, 73, 6, 6)), house(97, 50, 9, 5, 2, 20)] }, cutTown = (o) => { const a = []; P.cutJigsaw(M, city, o, (p) => a.push(p)); return a; };
+const town = cutTown(o), one = cutTown({ ...o, rows: 1, cols: 1, gap: 0, numbers: false, colors: 1 }), oneTwo = cutTown({ ...o, rows: 1, cols: 1, gap: 0, numbers: false, colors: 2 });
+process.stdout.write(JSON.stringify({ town: tell(town), one: tell(one), oneTwo: tell(oneTwo), jig: tell(jig), lay: tell(lay), tray: tell([P.tray(M, size, o, true)]), whole, shared, clash, reach, apart, file, placed: put.flat().length, stl: P.stl(put[0], "x").byteLength, same: JSON.stringify(P.jigsaw(100, 4, 4, 9)) === JSON.stringify(P.jigsaw(100, 4, 4, 9)), other: JSON.stringify(P.jigsaw(100, 4, 4, 9)) === JSON.stringify(P.jigsaw(100, 4, 4, 8)), grids: [16, 36, 60, 100, 256].map((k) => P.grid(k)) }));
 """
 
 
@@ -51,6 +54,18 @@ class Puzzle(unittest.TestCase):
         self.assertGreater(total, .95 * self.d["whole"])
         self.assertAlmostEqual(self.d["apart"], .2, delta=.03)
         self.assertEqual(self.d["shared"], list(range(1, 21)))
+
+    def test_buildings_stand_on_the_land(self):
+        for p in self.d["town"] + self.d["one"] + self.d["oneTwo"]:
+            self.assertEqual(p["open"], 0, p["name"])
+        (one,), (two,) = self.d["one"], self.d["oneTwo"]
+        self.assertAlmostEqual(one["vol"], two["vol"], delta=1)                    # the same print in one color or two
+        self.assertEqual(two["colors"], [0, 1])
+        self.assertGreater(one["vol"], self.d["whole"] + 48 * 12 + 25 * 6 + 108 * 22)
+        self.assertAlmostEqual(one["box"][1][2], 40, places=3)
+        self.assertAlmostEqual(one["box"][1][0], 100, places=3)                    # cut off at the edge of the land
+        self.assertIn(2, {c for p in self.d["town"] for c in p["colors"]})
+        self.assertGreater(sum(p["vol"] for p in self.d["town"]), sum(p["vol"] for p in self.d["jig"]))
 
     def test_same_number_cuts_the_same_puzzle(self):
         self.assertTrue(self.d["same"])

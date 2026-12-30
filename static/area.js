@@ -960,6 +960,25 @@ async function showTrails(on) {
   }
 }
 for (const id of ["trails", "trails3d"]) $(id).onchange = () => { store.set("trails", $(id).checked); showTrails($(id).checked); };
+/** Buildings in the 3D view, and so in what is printed from it. */
+let houses = null, houseNo = 0;
+const tallTo = (k) => { view3d.height(k); $("tall3d").value = k; followStretch?.(); };
+async function showHouses(on) {
+  const d = current, no = ++houseNo, say = (t) => { if (view3d) $("note3d").textContent = t; };
+  $("houses3d").checked = on;
+  if (!on || !d) { if (view3d) { view3d.buildings(null); tallTo(view3d.auto); say(moves()); } return; }
+  if (houses?.id !== d.id) {
+    say("Getting buildings…");
+    try {
+      const m = await import("/static/buildings.js?v=1"), list = await m.load(d.bounds, (k) => { if (no === houseNo) say(`Getting buildings… ${k}`); });
+      if (no !== houseNo || current !== d) return;
+      houses = { id: d.id, list, credit: m.CREDIT };
+    } catch (e) { console.error(e); if (no === houseNo) { $("houses3d").checked = false; say(e.message); } return; }
+  }
+  if (view3d) { if (houses.list.length) tallTo(1); view3d.buildings(houses.list); }      // hills stretched 4 times would make towers of the houses
+  say(houses.list.length ? `${houses.list.length.toLocaleString()} buildings. ${houses.credit}.` : "No buildings are mapped here.");
+}
+$("houses3d").onchange = () => showHouses($("houses3d").checked);
 // ------------------------------------------------------------------ roads and trails colored by score
 const css = (v) => `rgb(${color(v)})`, ROADS = [[false, "#9fe3ee"], [true, "#ffd9a0"]];
 /** What the 3D view draws: {bands} by score, {thin} plain lines, or nothing yet. */
@@ -1394,23 +1413,23 @@ async function print3d(on) {
   $("stl").hidden = !on;
   $("open-stl").setAttribute("aria-expanded", on);
 }
-$("open-stl").onclick = () => print3d($("stl").hidden);
-$("get-stl").onclick = async () => { if (!view3d) await $("open3d").onclick(); print3d(true); };
+$("open-stl").onclick = () => ($("houses3d").checked ? puzzle3d("one") : print3d($("stl").hidden));      // only the puzzle maker can print buildings
+$("get-stl").onclick = async () => { if (!view3d) await $("open3d").onclick(); if ($("houses3d").checked) puzzle3d("one"); else print3d(true); };
 /** The puzzle maker, over the whole page. */
 let puzzle = null;
-async function puzzle3d() {
+async function puzzle3d(type) {
   const v = view3d, d = current, box = $("puzzle");
   if (!v || box.open) return;
   print3d(false); asking++; info3d();
   box.replaceChildren(el("p", "", "Opening…")); box.showModal();
   try {
-    const m = await import("/static/puzzle.js?v=1"), name = titleOf(d);
+    const m = await import("/static/puzzle.js?v=2"), town = $("houses3d").checked && houses?.id === d.id ? houses : null, name = titleOf(d);
     if (v !== view3d || !box.open) return;
-    puzzle = m.open(box, { ...v.land(), name, credit: "K5OHY HF Terrain Lab", file: name.normalize("NFD").replace(/[^\w]+/g, "-").toLowerCase() }, { get: () => store.get("puzzle"), set: (x) => store.set("puzzle", x) }, () => box.close());
+    puzzle = m.open(box, { ...v.land(), name, houses: town?.list, credit: "K5OHY HF Terrain Lab" + (town ? `. ${town.credit}` : ""), file: name.normalize("NFD").replace(/[^\w]+/g, "-").toLowerCase() }, { get: () => store.get("puzzle"), set: (x) => store.set("puzzle", x) }, () => box.close(), type);
   } catch (e) { console.error(e); if (box.open) box.close(); alertLine("The puzzle maker couldn't be opened."); }
 }
 $("puzzle").onclose = () => { puzzle?.free(); puzzle = null; };
-$("open-puzzle").onclick = puzzle3d;
+$("open-puzzle").onclick = () => puzzle3d();
 $("get-puzzle").onclick = async () => { if (!view3d) await $("open3d").onclick(); puzzle3d(); };
 /** Score a place someone clicked and hand its details to show(element, spot), first a note that it's being worked out. */
 async function askSpot(d, lat, lon, show, title = "This spot") {
@@ -1440,7 +1459,7 @@ $("open3d").onclick = async () => {
   $("note3d").textContent = "Building the 3D view…";
   $("scores3d").checked = land; $("sat3d").checked = false;
   try {
-    const m = await import("/static/area3d.js?v=19");
+    const m = await import("/static/area3d.js?v=20");
     const v = await m.open($("view3d"), d, { color, sota: SOTA, looked: (...seen) => sharp?.look(...seen), ...look3(d, shown), keep: $("comp"), turn: turned, label: (q) => (bare(d) ? `${Math.round(q.m * 3.28084).toLocaleString()} ft` : q.db === null ? "Working…" : `About ${sign(q.db)} dB`), pick: (q) => { if (q.spot) { asking++; info3d(popup(d, q.spot, q.title)); last3d = { s: q.spot, title: q.title }; } else if (q.summit) { asking++; info3d(summitCard(d, q.summit, null)); } else if (q.sea) seaCard(d, q.sea, (e, s) => { info3d(e); last3d = s && { s, title: e.firstChild.textContent }; }); else { last3d = null; ask3d(d, q); } } });
     if (no !== opening) { v.free(); return; }
     view3d = v;
@@ -1454,6 +1473,7 @@ $("open3d").onclick = async () => {
     if (tops) v.zones(tops.list.filter((p) => p.rings).map((p) => p.rings));
     if (trails || rated) v.trails(trails?.m, trails?.data, bands3());
     $("note3d").textContent = moves();
+    if (houses?.id === d.id && $("houses3d").checked) { v.height(1); $("tall3d").value = 1; v.buildings(houses.list); } else $("houses3d").checked = false;
     if (store.get("photo") ?? (d.mode !== "full" || !!d.parts)) { $("sat3d").checked = true; photo3d(); }
   } catch (e) {
     if (no !== opening) return;

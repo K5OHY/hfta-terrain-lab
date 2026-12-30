@@ -117,19 +117,27 @@ export function bands(top, colors) {
   return Array.from({ length: colors - 1 }, (_, i) => Math.round((FLOOR + (top - FLOOR) * (i + 1) / colors) / STEP) * STEP);
 }
 
-/** Jigsaw pieces of the land. o: {rows, cols, seed, gap, numbers, colors, share: [i, of] to cut only every so many}. Calls got(piece) for each: {name, row, col, x, y: its middle, box, parts: [{v, f, color}], use: mm3 of plastic}. */
+/** Buildings over a piece's ground as one solid. list: land.houses, [{rings, box: [x0, y0, x1, y1], low, top}], sunk a little into the land. Outlines go counterclockwise and holes clockwise. */
+function town(M, list, { min, max }) {
+  const mine = list.filter((q) => q.box[0] < max[0] && q.box[2] > min[0] && q.box[1] < max[1] && q.box[3] > min[1]);
+  return mine.length ? M.Manifold.union(mine.map((q) => new M.CrossSection(q.rings.map((r, i) => ((area(r) > 0) === !i ? r : [...r].reverse()))).extrude(q.top - q.low).translate([0, 0, q.low]))) : null;
+}
+
+/** Jigsaw pieces of the land, or all of it as one with 1 row and column. Buildings, if land has any, get the last color. o: {rows, cols, seed, gap, numbers, colors, share: [i, of] to cut only every so many}. Calls got(piece) for each: {name, row, col, x, y: its middle, box, parts: [{v, f, color}], use: mm3 of plastic}. */
 export function cutJigsaw(M, land, o, got) {
-  const all = jigsaw(land.size, o.rows, o.cols, o.seed), cut = bands(land.top, o.colors);
+  const all = jigsaw(land.size, o.rows, o.cols, o.seed), houses = land.houses || [], cut = bands(land.top, houses.length ? Math.max(1, o.colors - 1) : o.colors), roof = houses.reduce((s, q) => Math.max(s, q.top), land.top) + 5;
   all.forEach((p, no) => {
     if (o.share && no % o.share[1] !== o.share[0]) return;
     const shape = new M.CrossSection([p.ring]).offset(-o.gap / 2, "Round"), b = shape.bounds(), n = land.n, c = n / land.size, fit = (x) => Math.max(0, Math.min(n, x));
     const mine = block(M, land, fit(Math.floor(b.min[0] * c) - 1), fit(Math.ceil(b.max[0] * c) + 1), fit(Math.floor((land.size - b.max[1]) * c) - 1), fit(Math.ceil((land.size - b.min[1]) * c) + 1));
-    let solid = mine.intersect(shape.extrude(land.top + 5));
+    const post = shape.extrude(roof), city = town(M, houses, b)?.intersect(post), single = all.length === 1; let solid = mine.intersect(post);
+    const over = city && o.colors > 1 ? city.subtract(solid) : null; if (city && !over) solid = solid.add(city);
     if (o.numbers) solid = stamp(M, solid, shape, no + 1);
-    const use = plastic(solid), bounds = solid.boundingBox(), parts = []; let left = solid;
+    const use = plastic(over ? solid.add(over) : solid), bounds = solid.boundingBox(), parts = []; let left = solid;
     for (let i = 0; i < cut.length; i++) { const [up, dn] = left.splitByPlane([0, 0, 1], cut[i]); if (dn.numTri()) parts.push({ ...plain(dn), color: i }); left = up; }
     if (left.numTri()) parts.push({ ...plain(left), color: cut.length });
-    got({ name: `Piece ${no + 1}`, no: no + 1, row: p.row, col: p.col, x: (p.col + .5) * land.size / o.cols, y: land.size - (p.row + .5) * land.size / o.rows, z: 0, box: [bounds.min, bounds.max], parts, use }, no + 1, all.length);
+    if (over?.numTri()) { parts.push({ ...plain(over), color: o.colors - 1 }); bounds.max = bounds.max.map((x, i) => Math.max(x, over.boundingBox().max[i])); }
+    got({ name: single ? "Land" : `Piece ${no + 1}`, no: no + 1, row: p.row, col: p.col, x: (p.col + .5) * land.size / o.cols, y: land.size - (p.row + .5) * land.size / o.rows, z: 0, box: [bounds.min, bounds.max], parts, use }, no + 1, all.length);
   });
 }
 

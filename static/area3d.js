@@ -58,7 +58,7 @@ async function photo([W, S, E, N], width, height) {
  * o.patches: [{bounds: [west, south, east, north], nx, ny, cells, rings}], small grids of scores on the land, for the activation zones in SOTA mode.
  * o.aims: [{deg, text, line}], headings to point out: line for one long arrow from the best spot, else a short one at the edge.
  * o.keep: an element their labels stay off. o.turn(deg): called with the way the view faces.
- * Returns {face(deg): turn that way, target({cells, patches, pins, aims}): the same view scored toward somewhere else, land(): the land itself, for stl.js, auto, height(k), scores(on), satellite(on), trails(module, data, {bands: roads and trails by score, or thin: plain ones}) with either left out, zones(list of rings): outlines on the land, say(text), unmark(), north(), look(lat, lon, meters across to fit), free()}.
+ * Returns {face(deg): turn that way, target({cells, patches, pins, aims}): the same view scored toward somewhere else, land(): the land itself, for stl.js, auto, height(k), scores(on), satellite(on), trails(module, data, {bands: roads and trails by score, or thin: plain ones}) with either left out, zones(list of rings): outlines on the land, buildings(list), say(text), unmark(), north(), look(lat, lon, meters across to fit), free()}.
  */
 export async function open(box, d, o) {
   const { bounds: B, nx: NX, ny: NY, h: H } = await heights(d.id);
@@ -165,6 +165,20 @@ export async function open(box, d, o) {
   }
   shade();
   const ground = new T.Mesh(geo, skin); block.add(ground);
+  let town = null;
+  const city = (list) => {
+    const v = [];
+    for (const q of list) {
+      const rings = q.rings.map((l) => l.map(([la, lo]) => frac(la, lo)));
+      if (rings[0].some(([x, y]) => x < 0 || y < 0 || x > 1 || y > 1)) continue;
+      const feet = rings[0].map(([x, y]) => at(x, y)), low = Math.min(...feet), mid = feet.reduce((a, b) => a + b, 0) / feet.length, y0 = q.low ? mid + q.low * unit : low, y1 = mid + q.h * unit;
+      const flat = rings.map((l) => l.map(([x, y]) => new T.Vector2((x - .5) * w, (y - .5) * dep))), all = flat.flat();
+      for (const t of T.ShapeUtils.triangulateShape(flat[0], flat.slice(1))) for (const i of [t[0], t[2], t[1]]) v.push(all[i].x, y1, all[i].y);
+      for (const l of flat) l.forEach((a, i) => { const b = l[(i + 1) % l.length]; v.push(a.x, y0, a.y, b.x, y1, b.y, b.x, y0, b.y, a.x, y0, a.y, a.x, y1, a.y, b.x, y1, b.y); });
+    }
+    const m = new T.BufferGeometry(); m.setAttribute("position", new T.Float32BufferAttribute(v, 3)); m.computeVertexNormals();
+    return m;
+  };
   const rim = [], side = [], ix = [], edge = (i, j) => { const q = j * NX + i; rim.push([P.getX(q), P.getY(q), P.getZ(q)]); };      // the cut edge of the block
   for (let i = 0; i < NX; i++) edge(i, NY - 1);
   for (let j = NY - 1; j >= 0; j--) edge(NX - 1, j);
@@ -526,6 +540,7 @@ export async function open(box, d, o) {
         }
         return out;
       },
+      frac,
       outline(width, high) {
         const p = new Path2D();
         for (const q of rings(d)) { q.forEach(([la, lon], i) => { const [x, y] = frac(la, lon); p[i ? "lineTo" : "moveTo"](x * width, y * high); }); p.closePath(); }
@@ -549,6 +564,12 @@ export async function open(box, d, o) {
       }
       scene.background = day; dome.intensity = on ? 2.5 : 2.1; redraw(); if (on) looked();
     },
+    /** Buildings standing on the land, from buildings.js; null takes them away. They stretch with it. */
+    buildings(list) {
+      if (town) { block.remove(town); town.geometry.dispose(); town.material.dispose(); town = null; }
+      if (list?.length) { town = new T.Mesh(city(list), new T.MeshLambertMaterial({ color: "#d5d9dc", side: T.DoubleSide })); block.add(town); }
+      redraw();
+    },
     pair(to) { for (const q of two) { erase(q); marks.splice(marks.indexOf(q), 1); } two = to.map(pin); marks.push(...two); redraw(); },      // A and B, the spots being compared
     unmark() { drop(); },                                   // takes the mark on the clicked place away
     say(text) { if (here) { here.e.textContent = text; here.wide = 0; redraw(); } },      // the label of the place last clicked
@@ -562,6 +583,7 @@ export async function open(box, d, o) {
     },
     free() {
       live = false; board?.free(); for (const t of ["pointerup", "pointercancel"]) removeEventListener(t, lift); lines(null); zones([]); lay1([]); for (const l of border) { l.geometry.dispose(); l.material.dispose(); } if (day !== night) day.dispose(); for (const a of aims) unaim(a); watch.disconnect(); ctl.dispose(); box.removeEventListener("wheel", wheel, { capture: true });
+      town?.geometry.dispose(); town?.material.dispose();
       for (const q of marks) erase(q);
       for (const s of sides) s.e.remove();
       geo.dispose(); wall.dispose(); tex.dispose(); for (const n of ["nearMap", "tintMap", "fineMap", "maskMap"]) swap(n); clear.dispose(); ground.material.dispose(); R.dispose(); R.forceContextLoss(); R.domElement.remove();
