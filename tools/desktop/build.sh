@@ -11,7 +11,8 @@ for f in openhfta/*.so openhfta/*.dll openhfta/*.dylib; do [ -f "$f" ] && ADD+=(
 echo "${HFTA_VERSION:-}" > terrain_lab/data/version.txt          # so a published copy can tell when a newer one is out
 "$PY" -m PyInstaller --noconfirm --clean --console --name HF-Terrain-Lab "${ADD[@]}" \
   --add-data "static${SEP}static" --add-data "terrain_lab/data${SEP}terrain_lab/data" \
-  --collect-submodules terrain_lab --collect-submodules uvicorn --collect-all rasterio desktop.py
+  --collect-submodules terrain_lab --collect-submodules uvicorn --collect-all rasterio \
+  --collect-submodules attr --collect-submodules attrs desktop.py      # rasterio needs attrs, which loads its parts by name since 26.2
 cp LICENSE THIRD_PARTY_NOTICES.md dist/HF-Terrain-Lab/
 cp openhfta/LICENSE dist/HF-Terrain-Lab/OpenHFTA-LICENSE
 # the license texts of everything packed in
