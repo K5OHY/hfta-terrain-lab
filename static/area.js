@@ -1161,9 +1161,11 @@ async function showSummits(on, asked = false) {
     say(`${d.count > d.zones.length ? `The ${d.zones.length} highest of ${d.count} summits. ` : ""}The score is the best place in each activation zone. Zones are estimates, so check your height there.`);
     return;
   }
+  const had = tops?.id === d.id ? tops.list : [];          // the same map with new scores: its zones are known already
   tops = null; draw(); say("Looking for summits…");
   try {
-    const j = await api(`/api/area/${d.id}/summits`), mine = { id: d.id, list: j.summits.filter((p) => bare(d) || p.id !== d.park) };
+    const j = await api(`/api/area/${d.id}/summits`), mine = { id: d.id, list: j.summits.filter((p) => bare(d) || d.parts || p.id !== d.park) };      // where a summit's zone is the whole map, the map's own outline shows it
+    for (const p of mine.list) { const q = had.find((x) => x.id === p.id); if (q?.rings) Object.assign(p, { rings: q.rings, top: q.top }); }
     if (no !== topNo || current !== d) return;
     tops = mine; draw();
     if (!mine.list.length) { say(j.count || !asked ? "" : "No SOTA summits in this area."); return; }
@@ -1174,9 +1176,11 @@ async function showSummits(on, asked = false) {
     await Promise.all([0, 1, 2].map(async () => {
       for (let p; (p = todo.shift());) {
         try {
-          const z = await api("/api/park/" + encodeURIComponent(p.id));
-          if (no !== topNo) return;
-          Object.assign(p, { rings: z.rings, top: z.top });
+          if (!p.rings) {
+            const z = await api("/api/park/" + encodeURIComponent(p.id));
+            if (no !== topNo) return;
+            Object.assign(p, { rings: z.rings, top: z.top });
+          }
           if (!bare(d)) p.got = await api(`/api/area/${d.id}/spots`, { places: placesIn(p) });
         } catch (e) { console.error(e); }
         if (no !== topNo) return;
