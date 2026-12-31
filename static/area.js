@@ -735,14 +735,33 @@ function labLink(d, s, t) {
   const p = new URLSearchParams({ lat: s.lat, lon: s.lon, brg: t.deg, ant: "dipole", band: d.band, h: d.height_ft, region: t.id === "POP" ? "US" : t.id });
   return "/#" + p;
 }
-/** Comparing two spots: press Compare on one (A, purple), click another (B, blue), and both open together in HF Terrain Lab, in the same colors. */
+/** Comparing two spots: press Compare on one (A, purple), then click another (B, blue), and the bar says right there which is better.
+    That one click ends it: the next spots clicked are plain spots again. Try another spot keeps A. The full charts open in HF Terrain Lab, in the same colors. */
 let pair = null;                                           // {a, b: {lat, lon, d: its map, s: the spot} or null}
 const samePair = (p, q) => !!p && !!q && p.lat === q.lat && p.lon === q.lon, pairPins = L.layerGroup().addTo(map);
 const spotUrl = ({ d, s, lat, lon }) => { const t = d.targets?.find((q) => q.id === to) || d.targets?.[0]; return s.each && t ? labLink(d, { lat, lon }, t) : "/#" + new URLSearchParams({ lat, lon }); };
 const spotDb = ({ s }) => (s.each && Number.isFinite(score(s)) ? `${sign(score(s))} dB` : "");
 const pairUrl = () => `${spotUrl(pair.b)}&a=${pair.a.lat},${pair.a.lon}`;
 const pairBadge = (n) => el("b", `ab-pin ab-${n.toLowerCase()}`, n);
-function pairGo(small) { const a = el("a", "btn primary" + (small ? " small" : ""), "Compare A and B"); a.href = pairUrl(); a.target = "_blank"; a.title = "Opens a new HF Terrain Lab tab with both spots"; return a; }
+/** {diff: how many dB B is ahead of A, toward: where to, or "" for the average, same: the parts of the world both have scores for}. Null if their scores can't be set side by side. */
+function pairSays() {
+  const { a, b } = pair, ids = (q) => (q.s.each ? q.d.targets.map((t) => t.id).filter((k) => Number.isFinite(q.s.each[k])) : []), A = ids(a), B = ids(b);
+  if (!Number.isFinite(a.s.each && score(a.s)) || !Number.isFinite(b.s.each && score(b.s)) || a.d.band !== b.d.band || a.d.height_ft !== b.d.height_ft || !to && A.slice().sort().join() !== B.slice().sort().join()) return null;
+  return { diff: score(b.s) - score(a.s), toward: to ? NAMES[to] : "", same: A.filter((k) => B.includes(k)) };
+}
+/** Who wins, in words. */
+function pairWins(v, card) {
+  const e = el("span", "pair-wins"), n = Math.abs(v.diff);
+  if (n < 1) e.append("About the same", ...(card ? [" as", pairBadge("A")] : [])); else e.append(pairBadge(v.diff > 0 ? "B" : "A"), ` is better by ${n.toFixed(1)} dB`);
+  return e;
+}
+/** Both spots toward each part of the world, the better one lit where it matters. */
+function pairTable(same) {
+  const t = el("table", "pair-ways"), row = (first, cells) => { const r = el("tr"); r.append(first, ...cells); return r; }, { a, b } = pair;
+  t.append(row(el("td"), same.map((k) => el("th", "", SHORT[k] || NAMES[k]))));
+  for (const [n, q, other] of [["A", a, b], ["B", b, a]]) { const h = el("th"); h.append(pairBadge(n)); t.append(row(h, same.map((k) => el("td", q.s.each[k] - other.s.each[k] >= 1 ? `win ab-${n.toLowerCase()}` : "", sign(q.s.each[k]))))); }
+  return t;
+}
 function pairDraw() {
   const bar = $("pair"), spots = pair ? [["A", pair.a], ["B", pair.b]].filter((q) => q[1]) : [];
   bar.hidden = !pair; pairPins.clearLayers();
@@ -750,16 +769,28 @@ function pairDraw() {
   const [w, south, e, n3] = current?.bounds || [0, 0, 0, 0];         // the other spot can be on another map
   view3d?.pair(spots.filter(([, q]) => q.lat >= south && q.lat <= n3 && q.lon >= w && q.lon <= e).map(([n, q]) => ({ lat: q.lat, lon: q.lon, kind: `ab ab-${n.toLowerCase()}`, text: `${n}  ${spotDb(q)}`.trim() })));
   document.querySelectorAll(".open-spot").forEach((e) => e.redo?.());
+  document.querySelector(".area-map-wrap").classList.toggle("picking", !!pair && !pair.b);
   if (!pair) return;
-  const say = (n, q) => { const e = el("span", "pair-spot"); e.append(pairBadge(n), el("span", "", q ? spotDb(q) || `${q.lat}, ${q.lon}` : "Click your second spot")); if (!q) e.classList.add("next"); return e; };
-  const x = el("button", "pair-x", "×"); x.type = "button"; x.title = "Stop comparing (Esc)"; x.setAttribute("aria-label", "Stop comparing"); x.onclick = pairStop;
-  bar.replaceChildren(say("A", pair.a), say("B", pair.b), ...(pair.b ? [pairGo()] : []), x);
+  const x = el("button", "pair-x", "×"), v = pair.b && pairSays(), out = []; x.type = "button"; x.title = "Stop comparing (Esc)"; x.setAttribute("aria-label", "Stop comparing"); x.onclick = pairStop;
+  if (!pair.b) { const e = el("span", "pair-spot"); e.append(pairBadge("A"), el("span", "", spotDb(pair.a) || `${pair.a.lat}, ${pair.a.lon}`)); out.push(e, el("b", "", "Now click the spot to compare it with")); }
+  else {
+    const way = pair.b.d.targets?.find((t) => t.id === to) || pair.b.d.targets?.[0], row = el("div", "pair-do"), again = el("button", "pair-again", "Try another spot"), full = el("a", "btn small" + (v ? "" : " primary"), v ? `Charts toward ${way.id === "POP" ? "the US" : SHORT[way.id] || way.name}` : "See which is better");
+    if (v) {
+      row.append(pairWins(v)); out.push(row, el("span", "pair-say", `${v.toward ? `Toward ${v.toward}` : "On average, all directions"}. ${Math.abs(v.diff) < 1 ? "Less than 1 dB is too small to notice." : `Like running ${Math.round(100 * 10 ** (Math.abs(v.diff) / 10)).toLocaleString()} watts instead of 100.`}`));
+      if (v.same.length > 1) out.push(pairTable(v.same));
+    } else out.push(el("span", "pair-say", "Both spots are picked. HF Terrain Lab works out which is better."), row);
+    again.type = "button"; again.title = "Keep A and pick another spot to compare it with"; again.onclick = () => { pair.b = null; pairDraw(); };
+    full.href = pairUrl(); full.target = "_blank"; full.title = "Opens both spots in HF Terrain Lab";
+    row.append(full, again);
+  }
+  bar.classList.toggle("done", !!pair.b);
+  bar.replaceChildren(...out, x);
 }
 function pairStop() { pair = null; pairDraw(); }
-/** A card is on show: while comparing, its spot is B. */
+/** A card is on show: its spot is B, if a second spot is being picked. */
 function pairSeen(card) {
   const q = card?.querySelector?.(".open-spot")?.spot;
-  if (!q || !pair || samePair(q, pair.a) || samePair(q, pair.b)) return;
+  if (!q || !pair || pair.b || samePair(q, pair.a)) return;
   pair.b = q; view3d?.unmark(); pairDraw();
 }
 map.on("popupopen", (e) => pairSeen(e.popup.getElement()));
@@ -778,11 +809,11 @@ function openSpot(d, s) {
   e.spot = here;
   const row = el("div", "open-row"); e.append(row);
   e.redo = () => {
-    const a = pair && samePair(here, pair.a), b = pair && samePair(here, pair.b), open = el("a", "btn small" + (pair ? "" : " primary"), "Open in HF Terrain Lab");
+    const a = pair && samePair(here, pair.a), b = pair && samePair(here, pair.b), open = el("a", "btn small primary", "Open in HF Terrain Lab"), v = b && pairSays();
     open.href = spotUrl(here); open.target = "_blank";
     const add = el("button", "btn small", "Compare with another spot"); add.type = "button";
     add.onclick = () => { pair = { a: here, b: null }; view3d?.unmark(); pairDraw(); };
-    row.replaceChildren(...(a ? [pairBadge("A"), el("span", "", "This is spot A. Now click another spot.")] : b ? [pairBadge("B"), pairGo(true)] : [open, add]));
+    row.replaceChildren(...(a ? [pairBadge("A"), el("span", "", pair.b ? "This is spot A." : "This is spot A. Now click another spot.")] : b ? [...(v ? [] : [pairBadge("B")]), v ? pairWins(v, true) : el("span", "", "This is spot B.")] : [open, add]));
   };
   e.redo();
   return e;
