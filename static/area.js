@@ -1477,7 +1477,7 @@ async function puzzle3d(type) {
   print3d(false); asking++; info3d();
   box.replaceChildren(el("p", "", "Opening…")); box.showModal();
   try {
-    const m = await import("/static/puzzle.js?v=3"), town = $("houses3d").checked && houses?.id === d.id ? houses : null, name = titleOf(d);
+    const m = await import("/static/puzzle.js?v=4"), town = $("houses3d").checked && houses?.id === d.id ? houses : null, name = titleOf(d);
     if (v !== view3d || !box.open) return;
     puzzle = m.open(box, { ...v.land(), name, houses: town?.list, credit: "K5OHY HF Terrain Lab" + (town ? `. ${town.credit}` : ""), file: name.normalize("NFD").replace(/[^\w]+/g, "-").toLowerCase() }, { get: () => store.get("puzzle"), set: (x) => store.set("puzzle", x) }, () => box.close(), type);
   } catch (e) { console.error(e); if (box.open) box.close(); alertLine("The puzzle maker couldn't be opened."); }

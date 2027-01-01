@@ -237,7 +237,8 @@ async function zip(files) {
   return new Uint8Array(await new Blob([...out, ...list, e]).arrayBuffer());
 }
 
-/** One plate as a 3MF project for Bambu Studio and OrcaSlicer: every piece an object of its own, its parts set to the filaments 1 to 4. */
+/** One plate as a 3MF for Bambu Studio and OrcaSlicer: every piece an object of its own, its parts set to the filaments 1 to 4 and named after them.
+ *  It must not say it's from Bambu Studio or carry project_settings.config: they then open it as a whole project, and every setting that isn't in it, such as the printer, nozzle and layer height, is reset to a default instead of left as it was. */
 export async function threemf(plate, title, colors) {
   const esc = (s) => s.replace(/[<>&"]/g, (c) => `&#${c.charCodeAt(0)};`), objects = [], items = [], set = []; let id = 0;
   for (const { piece, dx, dy } of plate) {
@@ -251,14 +252,13 @@ export async function threemf(plate, title, colors) {
     const no = ++id, name = `<metadata key="name" value="${esc(piece.name)}"/>`;
     objects.push(`<object id="${no}" type="model" name="${esc(piece.name)}"><components>${mine.map(([k]) => `<component objectid="${k}"/>`).join("")}</components></object>`);
     items.push(`<item objectid="${no}" transform="1 0 0 0 1 0 0 0 1 ${dx.toFixed(3)} ${dy.toFixed(3)} 0" printable="1"/>`);
-    set.push(`<object id="${no}">${name}<metadata key="extruder" value="${mine[0][1]}"/>${mine.map(([k, c]) => `<part id="${k}" subtype="normal_part">${name}<metadata key="extruder" value="${c}"/></part>`).join("")}</object>`);
+    set.push(`<object id="${no}">${name}<metadata key="extruder" value="${mine[0][1]}"/>${mine.map(([k, c]) => `<part id="${k}" subtype="normal_part"><metadata key="name" value="${esc(`${piece.name}, color ${c} ${colors[c - 1] || ""}`.trim())}"/><metadata key="extruder" value="${c}"/></part>`).join("")}</object>`);
   }
   const xml = '<?xml version="1.0" encoding="UTF-8"?>\n';
   return zip([
     ["[Content_Types].xml", xml + '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="model" ContentType="application/vnd.ms-package.3dmanufacturing-3dmodel+xml"/><Default Extension="config" ContentType="text/xml"/></Types>'],
     ["_rels/.rels", xml + '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Target="/3D/3dmodel.model" Id="rel-1" Type="http://schemas.microsoft.com/3dmanufacturing/2013/01/3dmodel"/></Relationships>'],
-    ["3D/3dmodel.model", `${xml}<model unit="millimeter" xml:lang="en-US" xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02" xmlns:BambuStudio="http://schemas.bambulab.com/package/2021"><metadata name="Application">BambuStudio-02.00.00.00</metadata><metadata name="BambuStudio:3mfVersion">1</metadata><metadata name="Title">${esc(title)}</metadata><metadata name="Designer">K5OHY HF Terrain Lab</metadata><resources>${objects.join("\n")}</resources><build>${items.join("")}</build></model>`],
+    ["3D/3dmodel.model", `${xml}<model unit="millimeter" xml:lang="en-US" xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02"><metadata name="Application">K5OHY HF Terrain Lab</metadata><metadata name="Title">${esc(title)}</metadata><metadata name="Designer">K5OHY HF Terrain Lab</metadata><resources>${objects.join("\n")}</resources><build>${items.join("")}</build></model>`],
     ["Metadata/model_settings.config", `${xml}<config>${set.join("\n")}</config>`],
-    ["Metadata/project_settings.config", JSON.stringify({ version: "02.00.00.00", name: "project_settings", from: "project", filament_colour: colors, filament_type: colors.map(() => "PLA") })],
   ]);
 }

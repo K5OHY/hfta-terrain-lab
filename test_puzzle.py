@@ -101,7 +101,10 @@ class Puzzle(unittest.TestCase):
         self.assertTrue(all(i.get("objectid") in ids for i in m.iter(ns + "item")))
         parts = E.fromstring(z.read("Metadata/model_settings.config"))
         self.assertTrue(all(p.get("id") in ids for p in parts.iter("part")))
-        self.assertEqual(len(json.loads(z.read("Metadata/project_settings.config"))["filament_colour"]), 3)
+        self.assertEqual({e.get("value") for p in parts.iter("part") for e in p if e.get("key") == "extruder"}, {"1", "2", "3"})
+        # Either of these makes Bambu Studio open it as a whole project and reset the person's printer and nozzle
+        self.assertNotIn("Metadata/project_settings.config", z.namelist())
+        self.assertNotIn(b"BambuStudio", z.read("3D/3dmodel.model"))
 
 
 if __name__ == "__main__":

@@ -1,7 +1,7 @@
 // The puzzle maker: a full screen over the 3D map that cuts the land into pieces, shows them apart and saves them for a 3D printer.
 import * as T from "./vendor/three/three.module.min.js";
 import { OrbitControls } from "./vendor/three/OrbitControls.js";
-import { FLOOR, grid, plates, stl, threemf } from "./puzzle-cut.js?v=2";
+import { FLOOR, grid, plates, stl, threemf } from "./puzzle-cut.js?v=3";
 import { coarser } from "./scan.js?v=1";
 import { frame } from "./stl.js?v=3";
 
@@ -161,7 +161,7 @@ export function open(box, land, kept, close, type) {
     const team = o.kind !== "jigsaw" ? 1 : Math.max(1, Math.min(4, (navigator.hardwareConcurrency || 2) - 1)), got = [], whole = print(); let done = 0, home = 0;
     const sorry = () => { if (mine === no && live) { rest(); say.hidden = false; say.textContent = single ? "The print couldn't be made. Try another size." : "The puzzle couldn't be cut. Try fewer pieces or another size."; } };
     workers = Array.from({ length: team }, (_, i) => {
-      const w = new Worker(new URL("./puzzle-worker.js?v=2", import.meta.url), { type: "module" });
+      const w = new Worker(new URL("./puzzle-worker.js?v=3", import.meta.url), { type: "module" });
       w.onerror = (e) => { console.error(e.message); sorry(); };
       w.onmessage = ({ data: m }) => {
         if (m.no !== no || !live) return;
@@ -199,7 +199,7 @@ export function open(box, land, kept, close, type) {
       const t = plate[0].piece.tray, what = list.length === 1 ? (o.kind === "one" ? "Download print" : "Download puzzle") : t ? "Download tray" : `Download plate ${i + 1}`, b = el("button", { type: "button", className: "btn primary" }, el("span", { textContent: what }));
       if (lay && color) { const dot = el("i"); dot.style.background = theInks()[plate[0].piece.parts[0].color]; b.append(dot); }
       b.onclick = () => save(b, plate, `${lay ? "layers" : o.kind === "one" ? "print" : `puzzle-${o.seed}-${mine.length}-pieces`}-${o.size}mm${lay ? "" : `-hills-${tall.toFixed(1)}x`}${t ? "-tray" : list.length > 1 ? `-plate-${i + 1}` : ""}`, color && !t); return b;
-    }), el("small", { textContent: color ? "3MF files for Bambu Studio and OrcaSlicer. No supports needed." : "STL files for any 3D printer. No supports needed." }), ...(o.kind === "jigsaw" ? [el("p", { className: "pz-lost" }, el("b", { textContent: `Puzzle number ${o.seed}.` }), " Lost a piece? Type this number under More options, with the same settings, to cut it again. It's in the file name too.")] : []));
+    }), el("small", { textContent: color ? `3MF files for Bambu Studio and OrcaSlicer. No supports needed. They keep your own printer and nozzle settings, but not the colors: set filaments 1 to ${o.colors} to yours, 1 is the lowest.` : "STL files for any 3D printer. No supports needed." }), ...(o.kind === "jigsaw" ? [el("p", { className: "pz-lost" }, el("b", { textContent: `Puzzle number ${o.seed}.` }), " Lost a piece? Type this number under More options, with the same settings, to cut it again. It's in the file name too.")] : []));
   }
   /** The box of the piece someone clicked. */
   function chosen() {
