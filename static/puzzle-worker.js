@@ -1,6 +1,6 @@
 // Cuts puzzles beside the page, so that it stays quick. In: {no, kind, land, o, tray, bed}; out: {no, all} for each piece, then {no, pieces} or {no, error}.
 import Manifold from "./vendor/manifold/manifold.js";
-import { cutJigsaw, cutLayers, tray } from "./puzzle-cut.js?v=2";
+import { cutJigsaw, cutLayers, tray } from "./puzzle-cut.js?v=3";
 
 const ready = Manifold().then((m) => (m.setup(), m));
 onmessage = async ({ data: { no, kind, land, o, tray: base } }) => {
